@@ -1,0 +1,11 @@
+# MkDocs 文档站点依赖
+mkdocs>=1.6.0
+mkdocs-material>=9.5.0
+pymdown-extensions>=10.7.0
+mkdocs-git-revision-date-localized-plugin>=1.2.0
+
+# Read the Docs 主题 (内置主题, 无需额外安装)
+# theme: readthedocs 是 mkdocs 内置主题
+
+# 若使用 Material 主题替代 readthedocs, 取消下面注释:
+# mkdocs-material>=9.5.0

@@ -1,0 +1,60 @@
+server:
+  port: 8081
+
+spring:
+  profiles:
+    active: hbase
+  application:
+    name: db-course-crowd
+  jackson:
+    date-format: yyyy-MM-dd HH:mm:ss
+    time-zone: Asia/Shanghai
+    default-property-inclusion: non_null
+    serialization:
+      write-dates-as-timestamps: false
+  data:
+    redis:
+      host: localhost
+      port: 6379
+      timeout: 5000
+      lettuce:
+        pool:
+          max-active: 16
+          max-idle: 8
+          min-idle: 2
+
+# ========== MyBatis ==========
+mybatis:
+  mapper-locations: classpath:mapper/*.xml
+  type-aliases-package: com.db.course.common.entity
+  configuration:
+    map-underscore-to-camel-case: true
+    log-impl: org.apache.ibatis.logging.stdout.StdOutImpl
+
+# ========== Crowd-specific settings ==========
+crowd:
+  storage: hbase
+  graph: neo4j
+  ad-store: mongo
+
+# ========== Actuator & Metrics ==========
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus
+      base-path: /actuator
+  endpoint:
+    health:
+      show-details: always
+      probes:
+        enabled: true
+  metrics:
+    export:
+      prometheus:
+        enabled: true
+        step: 30s
+    tags:
+      application: ${spring.application.name}
+      storage: ${crowd.storage}
+      graph: ${crowd.graph}

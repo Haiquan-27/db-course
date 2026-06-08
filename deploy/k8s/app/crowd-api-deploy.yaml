@@ -1,0 +1,124 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: crowd-api-svc
+  namespace: cdp-course
+  labels:
+    app: crowd-api
+spec:
+  type: ClusterIP
+  ports:
+    - name: http
+      port: 8081
+      targetPort: 8081
+  selector:
+    app: crowd-api
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: crowd-api
+  namespace: cdp-course
+  labels:
+    app: crowd-api
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: crowd-api
+  strategy:
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  template:
+    metadata:
+      labels:
+        app: crowd-api
+    spec:
+      containers:
+        - name: crowd-api
+          image: registry.bbt.sspu.edu.cn/db-course/crowd-api:latest
+          ports:
+            - containerPort: 8081
+              name: http
+          env:
+            - name: SPRING_PROFILES_ACTIVE
+              value: "hbase"
+            - name: SERVER_PORT
+              value: "8081"
+            - name: MYSQL_HOST
+              valueFrom:
+                configMapKeyRef:
+                  name: db-course-config
+                  key: mysql-host
+            - name: MYSQL_PORT
+              valueFrom:
+                configMapKeyRef:
+                  name: db-course-config
+                  key: mysql-port
+            - name: MYSQL_DATABASE
+              valueFrom:
+                configMapKeyRef:
+                  name: db-course-config
+                  key: mysql-database-crowd
+            - name: MYSQL_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: db-course-secrets
+                  key: mysql-password
+            - name: REDIS_HOST
+              valueFrom:
+                configMapKeyRef:
+                  name: db-course-config
+                  key: redis-host
+            - name: REDIS_PORT
+              valueFrom:
+                configMapKeyRef:
+                  name: db-course-config
+                  key: redis-port
+            - name: HBASE_ZOOKEEPER_QUORUM
+              valueFrom:
+                configMapKeyRef:
+                  name: db-course-config
+                  key: hbase-zk-quorum
+            - name: NEO4J_URI
+              valueFrom:
+                configMapKeyRef:
+                  name: db-course-config
+                  key: neo4j-uri
+            - name: NEO4J_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: db-course-secrets
+                  key: neo4j-password
+            - name: MONGODB_URI
+              valueFrom:
+                configMapKeyRef:
+                  name: db-course-config
+                  key: mongodb-uri
+            - name: KAFKA_BOOTSTRAP
+              valueFrom:
+                configMapKeyRef:
+                  name: db-course-config
+                  key: kafka-bootstrap
+          resources:
+            requests:
+              cpu: 500m
+              memory: 512Mi
+            limits:
+              cpu: 2000m
+              memory: 2Gi
+          livenessProbe:
+            httpGet:
+              path: /actuator/health
+              port: 8081
+            initialDelaySeconds: 60
+            periodSeconds: 20
+            timeoutSeconds: 5
+          readinessProbe:
+            httpGet:
+              path: /actuator/health
+              port: 8081
+            initialDelaySeconds: 30
+            periodSeconds: 15
+            timeoutSeconds: 3

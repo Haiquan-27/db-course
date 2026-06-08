@@ -1,0 +1,29 @@
+import { createApp } from 'vue'
+import { createPinia } from 'pinia'
+import ElementPlus from 'element-plus'
+import 'element-plus/dist/index.css'
+import zhCn from 'element-plus/dist/locale/zh-cn.mjs'
+import App from './App.vue'
+import router from './router'
+import { DineTracker } from './sdk/dine-tracker'
+
+const app = createApp(App)
+const pinia = createPinia()
+
+app.use(pinia)
+app.use(ElementPlus, { locale: zhCn })
+app.use(router)
+
+// 创建埋点 SDK 实例
+const tracker = new DineTracker({
+  apiBase: '/api/v1',
+  trackEndpoint: '/api/v1/track/event',
+  autoTrack: true,
+  batchSize: 10,
+  flushInterval: 5000
+})
+
+app.provide('$tracker', tracker)
+app.config.globalProperties.$tracker = tracker
+
+app.mount('#app')

@@ -1,0 +1,59 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: jmx-exporter-config
+  namespace: cdp-course
+data:
+  kafka.yml: |
+    lowercaseOutputName: true
+    rules:
+    - pattern: kafka.server<type=(.+), name=(.+)PerSec><>Count
+      name: kafka_server_$1_$2_total
+    - pattern: kafka.server<type=(.+), name=(.+)><>Value
+      name: kafka_server_$1_$2
+    - pattern: kafka.server<type=(.+), name=(.+)><>MeanRate
+      name: kafka_server_$1_$2_mean_rate
+    - pattern: kafka.network<type=(.+), name=(.+)><>Value
+      name: kafka_network_$1_$2
+    - pattern: kafka.log<type=(.+), name=(.+)><>Value
+      name: kafka_log_$1_$2
+    - pattern: kafka.consumer<type=(.+), name=(.+)><>Value
+      name: kafka_consumer_$1_$2
+    - pattern: kafka.producer<type=(.+), name=(.+)><>Value
+      name: kafka_producer_$1_$2
+    - pattern: kafka.controller<type=(.+), name=(.+)><>Value
+      name: kafka_controller_$1_$2
+
+  hbase.yml: |
+    lowercaseOutputName: true
+    rules:
+    - pattern: Hadoop<service=HBase, name=RegionServer, sub=(\w+)><>(\w+)
+      name: hbase_regionserver_$1_$2
+    - pattern: Hadoop<service=HBase, name=RegionServer, sub=(\w+)><>(\w+)\.(\w+)
+      name: hbase_regionserver_$1_$2_$3
+    - pattern: Hadoop<service=HBase, name=Master, sub=(\w+)><>(\w+)
+      name: hbase_master_$1_$2
+    - pattern: Hadoop<service=HBase, name=Master, sub=(\w+)><>(\w+)\.(\w+)
+      name: hbase_master_$1_$2_$3
+
+  hadoop.yml: |
+    lowercaseOutputName: true
+    rules:
+    - pattern: Hadoop<service=HDFS, name=NameNode, sub=(\w+)><>(\w+)
+      name: hdfs_namenode_$1_$2
+    - pattern: Hadoop<service=HDFS, name=DataNode, sub=(\w+)><>(\w+)
+      name: hdfs_datanode_$1_$2
+    - pattern: Hadoop<service=YARN, name=ResourceManager, sub=(\w+)><>(\w+)
+      name: yarn_resourcemanager_$1_$2
+    - pattern: Hadoop<service=YARN, name=NodeManager, sub=(\w+)><>(\w+)
+      name: yarn_nodemanager_$1_$2
+    - pattern: Hadoop<service=YARN, name=HistoryServer, sub=(\w+)><>(\w+)
+      name: yarn_historyserver_$1_$2
+    - pattern: Hadoop<service=(\w+), name=(\w+), sub=(\w+)><>(\w+)
+      name: hadoop_$1_$2_$3_$4
+    - pattern: java.lang<type=Memory><>(\w+)
+      name: jvm_memory_$1
+    - pattern: java.lang<type=GarbageCollector, name=(\w+)><>(\w+)
+      name: jvm_gc_$1_$2
+    - pattern: java.lang<type=Threading><>(\w+)
+      name: jvm_thread_$1

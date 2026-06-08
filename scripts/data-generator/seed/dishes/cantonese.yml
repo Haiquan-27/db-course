@@ -1,0 +1,1263 @@
+# 粤菜菜品种子数据 - 180道菜品
+cuisine: 粤菜
+dishes:
+  - name: "鲍汁凤爪"
+    image_url: "/img/dish/cantonese-01.svg"
+    category: "点心"
+    price: [28, 48]
+    popularity: 0.82
+    tags: [招牌, 软糯, 经典]
+    description: "鲍汁焖煮凤爪，软糯入味胶原满满"
+  - name: "虾饺皇"
+    image_url: "/img/dish/cantonese-02.svg"
+    category: "点心"
+    price: [32, 58]
+    popularity: 0.95
+    tags: [招牌, 经典, 必点]
+    description: "水晶虾饺皮薄馅大，鲜虾弹牙鲜美多汁"
+  - name: "干蒸烧卖"
+    image_url: "/img/dish/cantonese-03.svg"
+    category: "点心"
+    price: [28, 48]
+    popularity: 0.88
+    tags: [招牌, 经典, 鲜]
+    description: "猪肉虾仁烧卖，金黄饱满鲜嫩多汁"
+  - name: "叉烧包"
+    image_url: "/img/dish/cantonese-04.svg"
+    category: "点心"
+    price: [22, 38]
+    popularity: 0.85
+    tags: [招牌, 经典, 甜咸]
+    description: "叉烧包松软香甜，叉烧馅料咸甜适中"
+  - name: "流沙包"
+    image_url: "/img/dish/cantonese-05.svg"
+    category: "点心"
+    price: [22, 36]
+    popularity: 0.9
+    tags: [招牌, 流心, 甜]
+    description: "流沙包奶黄流心，咸甜交织口感丝滑"
+  - name: "奶黄包"
+    image_url: "/img/dish/cantonese-06.svg"
+    category: "点心"
+    price: [18, 28]
+    popularity: 0.78
+    tags: [甜, 经典, 早餐]
+    description: "奶黄包松软香甜，奶香浓郁"
+  - name: "肠粉"
+    image_url: "/img/dish/cantonese-07.svg"
+    category: "点心"
+    price: [18, 32]
+    popularity: 0.92
+    tags: [招牌, 滑, 经典]
+    description: "布拉肠粉嫩滑，酱香甜美豉油提鲜"
+  - name: "鲜虾肠粉"
+    image_url: "/img/dish/cantonese-08.svg"
+    category: "点心"
+    price: [26, 42]
+    popularity: 0.88
+    tags: [招牌, 鲜, 滑]
+    description: "鲜虾肠粉虾仁饱满，粉皮嫩滑"
+  - name: "牛肉肠粉"
+    image_url: "/img/dish/cantonese-09.svg"
+    category: "点心"
+    price: [24, 38]
+    popularity: 0.78
+    tags: [鲜, 滑, 招牌]
+    description: "牛肉肠粉牛肉嫩滑，米香浓郁"
+  - name: "韭黄虾肠"
+    image_url: "/img/dish/cantonese-10.svg"
+    category: "点心"
+    price: [28, 45]
+    popularity: 0.76
+    tags: [鲜, 韭黄, 经典]
+    description: "韭黄鲜虾肠粉，清香鲜美口感丰富"
+  - name: "豉汁蒸排骨"
+    image_url: "/img/dish/cantonese-11.svg"
+    category: "点心"
+    price: [26, 42]
+    popularity: 0.82
+    tags: [招牌, 豉香, 经典]
+    description: "豉汁蒸排骨嫩滑，豆豉蒜香入味"
+  - name: "凤爪"
+    image_url: "/img/dish/cantonese-12.svg"
+    category: "点心"
+    price: [24, 38]
+    popularity: 0.85
+    tags: [招牌, 软糯, 经典]
+    description: "豉汁蒸凤爪软烂，入口即化胶原丰富"
+  - name: "金钱肚"
+    image_url: "/img/dish/cantonese-13.svg"
+    category: "点心"
+    price: [28, 48]
+    popularity: 0.8
+    tags: [招牌, 脆, 经典]
+    description: "金钱肚蜂窝状吸汁，脆嫩鲜美"
+  - name: "糯米鸡"
+    image_url: "/img/dish/cantonese-14.svg"
+    category: "点心"
+    price: [22, 36]
+    popularity: 0.78
+    tags: [糯, 香, 经典]
+    description: "荷叶糯米鸡，糯米软糯馅料丰富"
+  - name: "蛋挞"
+    image_url: "/img/dish/cantonese-15.svg"
+    category: "点心"
+    price: [16, 26]
+    popularity: 0.9
+    tags: [招牌, 酥, 甜]
+    description: "酥皮蛋挞层层酥脆，蛋液嫩滑香甜"
+  - name: "榴莲酥"
+    image_url: "/img/dish/cantonese-16.svg"
+    category: "点心"
+    price: [22, 38]
+    popularity: 0.82
+    tags: [招牌, 酥, 榴莲]
+    description: "酥皮榴莲酥外酥里软，榴莲浓郁"
+  - name: "叉烧酥"
+    image_url: "/img/dish/cantonese-17.svg"
+    category: "点心"
+    price: [20, 34]
+    popularity: 0.8
+    tags: [酥, 甜咸, 招牌]
+    description: "叉烧酥层层酥脆，叉烧馅咸甜可口"
+  - name: "菠萝包"
+    image_url: "/img/dish/cantonese-18.svg"
+    category: "点心"
+    price: [12, 20]
+    popularity: 0.78
+    tags: [甜, 经典, 早餐]
+    description: "菠萝包酥皮香甜，夹黄油更佳"
+  - name: "鸡仔饼"
+    image_url: "/img/dish/cantonese-19.svg"
+    category: "点心"
+    price: [14, 22]
+    popularity: 0.6
+    tags: [酥, 咸甜, 传统]
+    description: "鸡仔饼咸甜酥脆，广州传统点心"
+  - name: "煎堆"
+    image_url: "/img/dish/cantonese-20.svg"
+    category: "点心"
+    price: [12, 20]
+    popularity: 0.58
+    tags: [甜, 糯, 炸]
+    description: "煎堆糯米炸至金黄，外酥里糯"
+  - name: "咸水角"
+    image_url: "/img/dish/cantonese-21.svg"
+    category: "点心"
+    price: [12, 20]
+    popularity: 0.62
+    tags: [咸, 炸, 传统]
+    description: "咸水角外脆里糯，猪肉韭菜馅料"
+  - name: "萝卜糕"
+    image_url: "/img/dish/cantonese-22.svg"
+    category: "点心"
+    price: [14, 22]
+    popularity: 0.72
+    tags: [香, 经典, 早餐]
+    description: "煎萝卜糕外焦里嫩，萝卜丝鲜美"
+  - name: "马蹄糕"
+    image_url: "/img/dish/cantonese-23.svg"
+    category: "点心"
+    price: [12, 18]
+    popularity: 0.68
+    tags: [甜, 清爽, Q弹]
+    description: "马蹄糕晶莹剔透，清甜爽口"
+  - name: "芋头糕"
+    image_url: "/img/dish/cantonese-24.svg"
+    category: "点心"
+    price: [14, 22]
+    popularity: 0.65
+    tags: [香, 糯, 经典]
+    description: "芋头糕芋香浓郁，煎至金黄更美味"
+  - name: "伦教糕"
+    image_url: "/img/dish/cantonese-25.svg"
+    category: "点心"
+    price: [12, 18]
+    popularity: 0.55
+    tags: [甜, 经典, 传统]
+    description: "伦教糕清甜爽口，米香四溢"
+  - name: "虾饺"
+    image_url: "/img/dish/cantonese-26.svg"
+    category: "点心"
+    price: [32, 58]
+    popularity: 0.92
+    tags: [招牌, 经典, 必点]
+    description: "水晶虾饺皮薄透亮，虾仁Q弹鲜美"
+  - name: "灌汤饺"
+    image_url: "/img/dish/cantonese-27.svg"
+    category: "点心"
+    price: [28, 48]
+    popularity: 0.72
+    tags: [汤, 鲜, 经典]
+    description: "灌汤饺皮薄馅多，汤汁鲜美"
+  - name: "鲜竹卷"
+    image_url: "/img/dish/cantonese-28.svg"
+    category: "点心"
+    price: [22, 36]
+    popularity: 0.7
+    tags: [鲜, 腐皮, 经典]
+    description: "腐皮鲜竹卷，馅料鲜美腐皮嫩滑"
+  - name: "春卷"
+    image_url: "/img/dish/cantonese-29.svg"
+    category: "点心"
+    price: [18, 28]
+    popularity: 0.74
+    tags: [酥, 香, 炸]
+    description: "鲜炸春卷外酥里嫩，馅料鲜美"
+  - name: "煎饺"
+    image_url: "/img/dish/cantonese-30.svg"
+    category: "点心"
+    price: [18, 28]
+    popularity: 0.7
+    tags: [香, 脆, 经典]
+    description: "煎饺底部焦脆，馅料鲜美多汁"
+  - name: "烧鹅"
+    image_url: "/img/dish/cantonese-31.svg"
+    category: "烧腊"
+    price: [48, 88]
+    popularity: 0.95
+    tags: [招牌, 经典, 必点]
+    description: "明炉烧鹅皮脆肉嫩，蘸酸梅酱更佳"
+  - name: "叉烧"
+    image_url: "/img/dish/cantonese-32.svg"
+    category: "烧腊"
+    price: [38, 68]
+    popularity: 0.92
+    tags: [招牌, 甜, 经典]
+    description: "蜜汁叉烧色泽红亮，甜香可口肥瘦适中"
+  - name: "烧肉"
+    image_url: "/img/dish/cantonese-33.svg"
+    category: "烧腊"
+    price: [36, 62]
+    popularity: 0.85
+    tags: [招牌, 脆, 经典]
+    description: "脆皮烧肉皮脆肉嫩，三层分明"
+  - name: "白切鸡"
+    image_url: "/img/dish/cantonese-34.svg"
+    category: "烧腊"
+    price: [42, 76]
+    popularity: 0.9
+    tags: [招牌, 鲜, 经典]
+    description: "白切鸡皮爽肉滑，姜葱蘸料点睛"
+  - name: "豉油鸡"
+    image_url: "/img/dish/cantonese-35.svg"
+    category: "烧腊"
+    price: [38, 68]
+    popularity: 0.82
+    tags: [招牌, 豉油, 鲜]
+    description: "豉油鸡色泽红亮，酱香浓郁肉质嫩滑"
+  - name: "卤水拼盘"
+    image_url: "/img/dish/cantonese-36.svg"
+    category: "烧腊"
+    price: [42, 72]
+    popularity: 0.8
+    tags: [卤水, 经典, 招牌]
+    description: "卤水拼盘丰富，鹅翼鹅掌豆腐入味"
+  - name: "烧鸭"
+    image_url: "/img/dish/cantonese-37.svg"
+    category: "烧腊"
+    price: [38, 68]
+    popularity: 0.78
+    tags: [香, 经典, 招牌]
+    description: "烧鸭皮脆肉嫩，配酸梅酱解腻"
+  - name: "蜜汁叉烧"
+    image_url: "/img/dish/cantonese-38.svg"
+    category: "烧腊"
+    price: [42, 72]
+    popularity: 0.88
+    tags: [招牌, 甜, 经典]
+    description: "蜜汁叉烧肥瘦相间，蜜甜焦香"
+  - name: "烧排骨"
+    image_url: "/img/dish/cantonese-39.svg"
+    category: "烧腊"
+    price: [38, 65]
+    popularity: 0.76
+    tags: [香, 经典, 招牌]
+    description: "烧排骨焦香入味，蜜汁甜香"
+  - name: "卤水鹅翼"
+    image_url: "/img/dish/cantonese-40.svg"
+    category: "烧腊"
+    price: [28, 48]
+    popularity: 0.7
+    tags: [卤水, 香, 经典]
+    description: "卤水鹅翼入味，肉质紧实越嚼越香"
+  - name: "卤水豆腐"
+    image_url: "/img/dish/cantonese-41.svg"
+    category: "烧腊"
+    price: [14, 22]
+    popularity: 0.62
+    tags: [卤水, 素菜, 经典]
+    description: "卤水豆腐嫩滑，卤香四溢"
+  - name: "卤水鸭肾"
+    image_url: "/img/dish/cantonese-42.svg"
+    category: "烧腊"
+    price: [26, 42]
+    popularity: 0.66
+    tags: [卤水, 脆, 经典]
+    description: "卤水鸭肾脆嫩，下酒佳品"
+  - name: "白灼虾"
+    image_url: "/img/dish/cantonese-43.svg"
+    category: "海鲜"
+    price: [48, 88]
+    popularity: 0.88
+    tags: [招牌, 鲜, 经典]
+    description: "白灼基围虾鲜甜，蘸豉油更鲜美"
+  - name: "清蒸鲈鱼"
+    image_url: "/img/dish/cantonese-44.svg"
+    category: "海鲜"
+    price: [52, 98]
+    popularity: 0.92
+    tags: [招牌, 鲜, 经典]
+    description: "清蒸鲈鱼肉质嫩滑，葱丝豉油提鲜"
+  - name: "清蒸石斑"
+    image_url: "/img/dish/cantonese-45.svg"
+    category: "海鲜"
+    price: [128, 288]
+    popularity: 0.78
+    tags: [高档, 鲜, 招牌]
+    description: "清蒸石斑鱼肉细嫩，鲜甜无比"
+  - name: "蒜蓉蒸龙虾"
+    image_url: "/img/dish/cantonese-46.svg"
+    category: "海鲜"
+    price: [168, 388]
+    popularity: 0.72
+    tags: [高档, 蒜香, 招牌]
+    description: "蒜蓉蒸龙虾肉弹牙，蒜香四溢"
+  - name: "姜葱炒蟹"
+    image_url: "/img/dish/cantonese-47.svg"
+    category: "海鲜"
+    price: [88, 168]
+    popularity: 0.8
+    tags: [招牌, 鲜, 经典]
+    description: "姜葱炒蟹香气扑鼻，蟹肉鲜甜"
+  - name: "避风塘炒蟹"
+    image_url: "/img/dish/cantonese-48.svg"
+    category: "海鲜"
+    price: [98, 188]
+    popularity: 0.78
+    tags: [招牌, 酥, 香]
+    description: "避风塘炒蟹蒜香酥脆，蟹肉鲜美"
+  - name: "椒盐濑尿虾"
+    image_url: "/img/dish/cantonese-49.svg"
+    category: "海鲜"
+    price: [68, 128]
+    popularity: 0.75
+    tags: [椒盐, 酥, 招牌]
+    description: "椒盐濑尿虾外壳酥脆，虾肉鲜甜"
+  - name: "蒜蓉蒸扇贝"
+    image_url: "/img/dish/cantonese-50.svg"
+    category: "海鲜"
+    price: [32, 58]
+    popularity: 0.82
+    tags: [蒜香, 鲜, 经典]
+    description: "蒜蓉蒸扇贝粉丝垫底，鲜美多汁"
+  - name: "蒜蓉蒸生蚝"
+    image_url: "/img/dish/cantonese-51.svg"
+    category: "海鲜"
+    price: [28, 52]
+    popularity: 0.78
+    tags: [蒜香, 鲜, 烤]
+    description: "蒜蓉蒸生蚝肥美多汁，蒜香浓郁"
+  - name: "豉汁蒸鱼头"
+    image_url: "/img/dish/cantonese-52.svg"
+    category: "海鲜"
+    price: [42, 78]
+    popularity: 0.72
+    tags: [豉香, 鲜, 经典]
+    description: "豉汁蒸鱼头嫩滑，豆豉蒜香入味"
+  - name: "清蒸多宝鱼"
+    image_url: "/img/dish/cantonese-53.svg"
+    category: "海鲜"
+    price: [68, 128]
+    popularity: 0.8
+    tags: [鲜, 嫩, 招牌]
+    description: "清蒸多宝鱼肉质细嫩，鲜美无比"
+  - name: "油焖大虾"
+    image_url: "/img/dish/cantonese-54.svg"
+    category: "海鲜"
+    price: [58, 108]
+    popularity: 0.76
+    tags: [鲜, 香, 经典]
+    description: "油焖大虾色泽红亮，虾肉弹牙"
+  - name: "干煎虾碌"
+    image_url: "/img/dish/cantonese-55.svg"
+    category: "海鲜"
+    price: [52, 98]
+    popularity: 0.72
+    tags: [干香, 鲜, 经典]
+    description: "干煎虾碌虾壳酥脆，虾肉鲜甜"
+  - name: "椒盐鱿鱼"
+    image_url: "/img/dish/cantonese-56.svg"
+    category: "海鲜"
+    price: [28, 48]
+    popularity: 0.7
+    tags: [酥, 椒盐, 经典]
+    description: "椒盐鱿鱼外酥里嫩，椒盐咸香"
+  - name: "西芹百合炒腰果"
+    image_url: "/img/dish/cantonese-57.svg"
+    category: "海鲜"
+    price: [28, 46]
+    popularity: 0.68
+    tags: [清淡, 素, 健康]
+    description: "西芹百合腰果，清爽鲜美养生"
+  - name: "豉汁蒸白鳝"
+    image_url: "/img/dish/cantonese-58.svg"
+    category: "海鲜"
+    price: [58, 108]
+    popularity: 0.72
+    tags: [豉香, 鲜, 招牌]
+    description: "豉汁蒸白鳝肉嫩，豆豉蒜香提味"
+  - name: "清蒸花蟹"
+    image_url: "/img/dish/cantonese-59.svg"
+    category: "海鲜"
+    price: [88, 168]
+    popularity: 0.74
+    tags: [鲜, 招牌, 经典]
+    description: "清蒸花蟹原汁原味，蟹肉鲜甜"
+  - name: "干贝扒豆苗"
+    image_url: "/img/dish/cantonese-60.svg"
+    category: "海鲜"
+    price: [32, 56]
+    popularity: 0.6
+    tags: [鲜, 清淡, 经典]
+    description: "干贝扒豆苗鲜美，清爽蔬菜"
+  - name: "虾子柚皮"
+    image_url: "/img/dish/cantonese-61.svg"
+    category: "海鲜"
+    price: [28, 48]
+    popularity: 0.5
+    tags: [特色, 传统, 稀有]
+    description: "虾子柚皮软糯，传统功夫粤菜"
+  - name: "清炒菜心"
+    image_url: "/img/dish/cantonese-62.svg"
+    category: "热菜"
+    price: [22, 36]
+    popularity: 0.78
+    tags: [清淡, 素菜, 经典]
+    description: "清炒菜心翠绿鲜嫩，广东家常菜"
+  - name: "蒜蓉炒芥兰"
+    image_url: "/img/dish/cantonese-63.svg"
+    category: "热菜"
+    price: [24, 38]
+    popularity: 0.76
+    tags: [蒜香, 素菜, 经典]
+    description: "蒜蓉芥兰脆嫩，清爽可口"
+  - name: "虾酱炒通菜"
+    image_url: "/img/dish/cantonese-64.svg"
+    category: "热菜"
+    price: [24, 38]
+    popularity: 0.72
+    tags: [虾酱, 素菜, 特色]
+    description: "虾酱炒通菜咸香，东南亚风味"
+  - name: "椒丝腐乳空心菜"
+    image_url: "/img/dish/cantonese-65.svg"
+    category: "热菜"
+    price: [22, 36]
+    popularity: 0.7
+    tags: [腐乳, 素菜, 经典]
+    description: "腐乳空心菜咸香独特，开胃下饭"
+  - name: "干炒牛河"
+    image_url: "/img/dish/cantonese-66.svg"
+    category: "热菜"
+    price: [28, 48]
+    popularity: 0.88
+    tags: [招牌, 经典, 主食]
+    description: "干炒牛河锅气十足，牛肉嫩滑河粉焦香"
+  - name: "湿炒牛河"
+    image_url: "/img/dish/cantonese-67.svg"
+    category: "热菜"
+    price: [28, 48]
+    popularity: 0.72
+    tags: [鲜, 滑, 经典]
+    description: "湿炒牛河芡汁浓郁，河粉嫩滑"
+  - name: "星洲炒米"
+    image_url: "/img/dish/cantonese-68.svg"
+    category: "热菜"
+    price: [26, 44]
+    popularity: 0.68
+    tags: [咖喱, 经典, 特色]
+    description: "星洲炒米粉咖喱味，配料丰富"
+  - name: "扬州炒饭"
+    image_url: "/img/dish/cantonese-69.svg"
+    category: "热菜"
+    price: [28, 48]
+    popularity: 0.76
+    tags: [经典, 主食, 招牌]
+    description: "扬州炒饭粒粒分明，虾仁叉烧火腿"
+  - name: "虾仁炒蛋"
+    image_url: "/img/dish/cantonese-70.svg"
+    category: "热菜"
+    price: [28, 46]
+    popularity: 0.74
+    tags: [鲜, 嫩, 家常]
+    description: "虾仁炒蛋嫩滑，虾仁弹牙老少皆宜"
+  - name: "凉瓜炒牛肉"
+    image_url: "/img/dish/cantonese-71.svg"
+    category: "热菜"
+    price: [28, 48]
+    popularity: 0.76
+    tags: [苦瓜, 鲜, 经典]
+    description: "凉瓜炒牛肉苦中回甘，牛肉嫩滑"
+  - name: "豆腐火腩煲"
+    image_url: "/img/dish/cantonese-72.svg"
+    category: "热菜"
+    price: [32, 58]
+    popularity: 0.72
+    tags: [煲, 香, 经典]
+    description: "豆腐火腩煲香气四溢，豆腐吸汁入味"
+  - name: "鱼香茄子煲"
+    image_url: "/img/dish/cantonese-73.svg"
+    category: "热菜"
+    price: [28, 46]
+    popularity: 0.78
+    tags: [煲, 香, 下饭]
+    description: "鱼香茄子煲咸鲜微辣，茄子软糯"
+  - name: "柱侯牛腩煲"
+    image_url: "/img/dish/cantonese-74.svg"
+    category: "热菜"
+    price: [42, 78]
+    popularity: 0.8
+    tags: [招牌, 柱侯, 经典]
+    description: "柱侯牛腩煲牛腩软烂，酱香浓郁"
+  - name: "枝竹羊腩煲"
+    image_url: "/img/dish/cantonese-75.svg"
+    category: "热菜"
+    price: [48, 88]
+    popularity: 0.74
+    tags: [煲, 鲜, 冬]
+    description: "枝竹羊腩煲暖身，腐竹吸汁羊肉鲜嫩"
+  - name: "啫啫鸡煲"
+    image_url: "/img/dish/cantonese-76.svg"
+    category: "热菜"
+    price: [38, 68]
+    popularity: 0.82
+    tags: [招牌, 啫啫, 香]
+    description: "啫啫鸡煲锅气十足，鸡肉焦香酱汁浓郁"
+  - name: "啫啫鱼头煲"
+    image_url: "/img/dish/cantonese-77.svg"
+    category: "热菜"
+    price: [42, 76]
+    popularity: 0.76
+    tags: [啫啫, 鲜, 香]
+    description: "啫啫鱼头煲蒜香四溢，鱼头嫩滑"
+  - name: "虾籽竹笋"
+    image_url: "/img/dish/cantonese-78.svg"
+    category: "热菜"
+    price: [32, 56]
+    popularity: 0.62
+    tags: [鲜, 清淡, 春季]
+    description: "虾籽竹笋鲜美，时令清爽"
+  - name: "南乳藕片"
+    image_url: "/img/dish/cantonese-79.svg"
+    category: "热菜"
+    price: [22, 36]
+    popularity: 0.64
+    tags: [南乳, 脆, 素菜]
+    description: "南乳藕片脆嫩，腐乳风味独特"
+  - name: "腰果肉丁"
+    image_url: "/img/dish/cantonese-80.svg"
+    category: "热菜"
+    price: [28, 48]
+    popularity: 0.7
+    tags: [脆, 香, 经典]
+    description: "腰果肉丁腰果酥脆，肉丁嫩滑"
+  - name: "西柠煎软鸡"
+    image_url: "/img/dish/cantonese-81.svg"
+    category: "热菜"
+    price: [32, 56]
+    popularity: 0.66
+    tags: [柠檬, 酸, 鲜]
+    description: "西柠煎软鸡柠檬清香，酸甜开胃"
+  - name: "椒盐豆腐"
+    image_url: "/img/dish/cantonese-82.svg"
+    category: "热菜"
+    price: [20, 34]
+    popularity: 0.7
+    tags: [椒盐, 素菜, 脆]
+    description: "椒盐豆腐外酥里嫩，咸香可口"
+  - name: "琵琶豆腐"
+    image_url: "/img/dish/cantonese-83.svg"
+    category: "热菜"
+    price: [22, 38]
+    popularity: 0.6
+    tags: [清淡, 嫩, 传统]
+    description: "琵琶豆腐造型精致，清淡鲜美"
+  - name: "老少平安"
+    image_url: "/img/dish/cantonese-84.svg"
+    category: "热菜"
+    price: [22, 36]
+    popularity: 0.62
+    tags: [清淡, 嫩, 经典]
+    description: "老少平安豆腐鱼蓉，嫩滑易消化"
+  - name: "豆豉鲮鱼油麦菜"
+    image_url: "/img/dish/cantonese-85.svg"
+    category: "热菜"
+    price: [22, 38]
+    popularity: 0.78
+    tags: [豆豉, 经典, 素菜]
+    description: "豆豉鲮鱼油麦菜咸香，广东经典家常菜"
+  - name: "咸鱼鸡粒炒饭"
+    image_url: "/img/dish/cantonese-86.svg"
+    category: "热菜"
+    price: [28, 48]
+    popularity: 0.72
+    tags: [咸鱼, 香, 经典]
+    description: "咸鱼鸡粒炒饭咸香，粒粒分明"
+  - name: "梅菜扣肉"
+    image_url: "/img/dish/cantonese-87.svg"
+    category: "热菜"
+    price: [38, 68]
+    popularity: 0.78
+    tags: [招牌, 香, 经典]
+    description: "梅菜扣肉五花肉软糯，梅菜咸香解腻"
+  - name: "荔芋扣肉"
+    image_url: "/img/dish/cantonese-88.svg"
+    category: "热菜"
+    price: [38, 68]
+    popularity: 0.74
+    tags: [芋香, 糯, 经典]
+    description: "荔芋扣肉芋头软糯，五花肉入口即化"
+  - name: "清远白切鸡"
+    image_url: "/img/dish/cantonese-89.svg"
+    category: "热菜"
+    price: [42, 78]
+    popularity: 0.85
+    tags: [招牌, 鲜, 经典]
+    description: "清远鸡白切皮爽肉滑，鸡味浓郁"
+  - name: "脆皮烧腩仔"
+    image_url: "/img/dish/cantonese-90.svg"
+    category: "热菜"
+    price: [38, 68]
+    popularity: 0.78
+    tags: [脆皮, 香, 招牌]
+    description: "脆皮烧腩仔皮脆如玻璃，肉嫩多汁"
+  - name: "洋葱猪扒"
+    image_url: "/img/dish/cantonese-91.svg"
+    category: "热菜"
+    price: [28, 48]
+    popularity: 0.68
+    tags: [洋葱, 香, 家常]
+    description: "洋葱猪扒洋葱甜香，猪扒嫩滑"
+  - name: "金针菇肥牛卷"
+    image_url: "/img/dish/cantonese-92.svg"
+    category: "热菜"
+    price: [32, 56]
+    popularity: 0.74
+    tags: [鲜, 香, 流行]
+    description: "金针菇肥牛卷鲜美多汁"
+  - name: "蒜蓉蒸丝瓜"
+    image_url: "/img/dish/cantonese-93.svg"
+    category: "热菜"
+    price: [22, 36]
+    popularity: 0.66
+    tags: [蒜香, 清淡, 素菜]
+    description: "蒜蓉蒸丝瓜清爽，夏日时令"
+  - name: "虾胶酿豆腐"
+    image_url: "/img/dish/cantonese-94.svg"
+    category: "热菜"
+    price: [28, 48]
+    popularity: 0.7
+    tags: [鲜, 嫩, 经典]
+    description: "虾胶酿豆腐嫩滑，虾鲜豆香"
+  - name: "东江酿豆腐"
+    image_url: "/img/dish/cantonese-95.svg"
+    category: "热菜"
+    price: [26, 44]
+    popularity: 0.72
+    tags: [客家, 鲜, 经典]
+    description: "东江酿豆腐肉馅填入，豆腐嫩滑"
+  - name: "咸蛋蒸肉饼"
+    image_url: "/img/dish/cantonese-96.svg"
+    category: "热菜"
+    price: [24, 40]
+    popularity: 0.72
+    tags: [咸蛋, 鲜, 家常]
+    description: "咸蛋蒸肉饼咸香，下饭神器"
+  - name: "清炒豆苗"
+    image_url: "/img/dish/cantonese-97.svg"
+    category: "热菜"
+    price: [26, 42]
+    popularity: 0.7
+    tags: [清淡, 鲜, 时令]
+    description: "清炒豆苗翠绿鲜嫩，清爽可口"
+  - name: "罗汉斋"
+    image_url: "/img/dish/cantonese-98.svg"
+    category: "热菜"
+    price: [28, 48]
+    popularity: 0.64
+    tags: [素菜, 经典, 清淡]
+    description: "罗汉斋多种蔬菜，清爽养生"
+  - name: "鼎湖上素"
+    image_url: "/img/dish/cantonese-99.svg"
+    category: "热菜"
+    price: [32, 58]
+    popularity: 0.62
+    tags: [素菜, 高档, 经典]
+    description: "鼎湖上素精选菇菌，素菜之冠"
+  - name: "红烧豆腐"
+    image_url: "/img/dish/cantonese-100.svg"
+    category: "热菜"
+    price: [18, 28]
+    popularity: 0.68
+    tags: [家常, 素菜, 经典]
+    description: "红烧豆腐嫩滑入味，家常美味"
+  - name: "葱花炒蛋"
+    image_url: "/img/dish/cantonese-101.svg"
+    category: "热菜"
+    price: [16, 24]
+    popularity: 0.66
+    tags: [家常, 鲜, 经典]
+    description: "葱花炒蛋简单，葱香蛋香完美结合"
+  - name: "腐乳通菜"
+    image_url: "/img/dish/cantonese-102.svg"
+    category: "热菜"
+    price: [20, 32]
+    popularity: 0.68
+    tags: [腐乳, 素菜, 经典]
+    description: "腐乳通菜咸香，广东家常素菜"
+  - name: "虾仁炒西芹"
+    image_url: "/img/dish/cantonese-103.svg"
+    category: "热菜"
+    price: [28, 46]
+    popularity: 0.64
+    tags: [清淡, 鲜, 健康]
+    description: "虾仁西芹清爽，低脂健康"
+  - name: "干烧伊面"
+    image_url: "/img/dish/cantonese-104.svg"
+    category: "热菜"
+    price: [28, 46]
+    popularity: 0.72
+    tags: [招牌, 主食, 经典]
+    description: "干烧伊面韭黄冬菇，面香浓郁"
+  - name: "牛腩面"
+    image_url: "/img/dish/cantonese-105.svg"
+    category: "热菜"
+    price: [26, 44]
+    popularity: 0.78
+    tags: [招牌, 主食, 经典]
+    description: "牛腩面汤浓肉烂，面条劲道"
+  - name: "云吞面"
+    image_url: "/img/dish/cantonese-106.svg"
+    category: "热菜"
+    price: [22, 38]
+    popularity: 0.85
+    tags: [招牌, 经典, 鲜]
+    description: "云吞面汤鲜味美，云吞皮薄馅大"
+  - name: "艇仔粥"
+    image_url: "/img/dish/cantonese-107.svg"
+    category: "热菜"
+    price: [18, 32]
+    popularity: 0.8
+    tags: [招牌, 粥, 经典]
+    description: "艇仔粥配料丰富，鱼片鱿鱼花生"
+  - name: "及第粥"
+    image_url: "/img/dish/cantonese-108.svg"
+    category: "热菜"
+    price: [18, 32]
+    popularity: 0.72
+    tags: [粥, 经典, 早餐]
+    description: "及第粥猪杂新鲜，粥底绵滑"
+  - name: "皮蛋瘦肉粥"
+    image_url: "/img/dish/cantonese-109.svg"
+    category: "热菜"
+    price: [16, 28]
+    popularity: 0.82
+    tags: [经典, 粥, 早餐]
+    description: "皮蛋瘦肉粥绵滑，咸香可口"
+  - name: "柴鱼花生粥"
+    image_url: "/img/dish/cantonese-110.svg"
+    category: "热菜"
+    price: [14, 24]
+    popularity: 0.62
+    tags: [粥, 鲜, 传统]
+    description: "柴鱼花生粥鲜美，传统广州味道"
+  - name: "砂锅粥"
+    image_url: "/img/dish/cantonese-111.svg"
+    category: "热菜"
+    price: [28, 52]
+    popularity: 0.78
+    tags: [招牌, 鲜, 暖]
+    description: "砂锅粥现熬，膏蟹虾仁鲜美无比"
+  - name: "膏蟹粥"
+    image_url: "/img/dish/cantonese-112.svg"
+    category: "热菜"
+    price: [58, 128]
+    popularity: 0.72
+    tags: [鲜, 高档, 招牌]
+    description: "膏蟹粥蟹黄满满，粥底鲜美绵滑"
+  - name: "象拔蚌粥"
+    image_url: "/img/dish/cantonese-113.svg"
+    category: "热菜"
+    price: [88, 188]
+    popularity: 0.6
+    tags: [高档, 鲜, 招牌]
+    description: "象拔蚌粥鲜美至极，食材名贵"
+  - name: "清补凉汤"
+    image_url: "/img/dish/cantonese-114.svg"
+    category: "汤品"
+    price: [22, 38]
+    popularity: 0.72
+    tags: [清热, 养生, 经典]
+    description: "清补凉汤清热祛湿，夏日养生"
+  - name: "老火靓汤"
+    image_url: "/img/dish/cantonese-115.svg"
+    category: "汤品"
+    price: [32, 58]
+    popularity: 0.88
+    tags: [招牌, 滋补, 经典]
+    description: "广式老火靓汤慢炖数小时，汤浓味醇"
+  - name: "霸王花煲猪骨"
+    image_url: "/img/dish/cantonese-116.svg"
+    category: "汤品"
+    price: [28, 48]
+    popularity: 0.74
+    tags: [清热, 鲜, 经典]
+    description: "霸王花煲猪骨清甜，润肺止咳"
+  - name: "胡萝卜玉米排骨汤"
+    image_url: "/img/dish/cantonese-117.svg"
+    category: "汤品"
+    price: [24, 42]
+    popularity: 0.78
+    tags: [清甜, 鲜, 家常]
+    description: "胡萝卜玉米排骨汤，清甜鲜美老少皆宜"
+  - name: "莲藕排骨汤"
+    image_url: "/img/dish/cantonese-118.svg"
+    category: "汤品"
+    price: [26, 44]
+    popularity: 0.76
+    tags: [鲜, 糯, 经典]
+    description: "莲藕排骨汤藕糯汤鲜，秋冬滋补"
+  - name: "冬瓜薏米煲鸭"
+    image_url: "/img/dish/cantonese-119.svg"
+    category: "汤品"
+    price: [28, 48]
+    popularity: 0.68
+    tags: [祛湿, 鲜, 夏季]
+    description: "冬瓜薏米煲鸭祛湿，夏日清爽"
+  - name: "粉葛赤小豆鲮鱼汤"
+    image_url: "/img/dish/cantonese-120.svg"
+    category: "汤品"
+    price: [28, 48]
+    popularity: 0.66
+    tags: [祛湿, 鲜, 经典]
+    description: "粉葛赤小豆鲮鱼汤，祛湿下火"
+  - name: "椰子鸡汤"
+    image_url: "/img/dish/cantonese-121.svg"
+    category: "汤品"
+    price: [32, 58]
+    popularity: 0.8
+    tags: [鲜, 甜, 招牌]
+    description: "椰子鸡汤清甜鲜美，椰香浓郁"
+  - name: "花旗参炖竹丝鸡"
+    image_url: "/img/dish/cantonese-122.svg"
+    category: "汤品"
+    price: [36, 68]
+    popularity: 0.74
+    tags: [滋补, 参, 经典]
+    description: "花旗参炖乌鸡，补气养阴"
+  - name: "火腿冬瓜汤"
+    image_url: "/img/dish/cantonese-123.svg"
+    category: "汤品"
+    price: [22, 38]
+    popularity: 0.66
+    tags: [鲜, 清淡, 夏季]
+    description: "火腿冬瓜汤清爽鲜美"
+  - name: "番茄薯仔排骨汤"
+    image_url: "/img/dish/cantonese-124.svg"
+    category: "汤品"
+    price: [22, 38]
+    popularity: 0.72
+    tags: [家常, 鲜, 开胃]
+    description: "番茄薯仔排骨汤，酸甜鲜香"
+  - name: "木瓜雪耳糖水"
+    image_url: "/img/dish/cantonese-125.svg"
+    category: "甜品"
+    price: [16, 28]
+    popularity: 0.78
+    tags: [甜, 润, 经典]
+    description: "木瓜雪耳糖水清甜，滋润养颜"
+  - name: "杨枝甘露"
+    image_url: "/img/dish/cantonese-126.svg"
+    category: "甜品"
+    price: [18, 32]
+    popularity: 0.88
+    tags: [招牌, 甜, 芒果]
+    description: "杨枝甘露芒果柚子西米，酸甜清爽"
+  - name: "双皮奶"
+    image_url: "/img/dish/cantonese-127.svg"
+    category: "甜品"
+    price: [14, 24]
+    popularity: 0.85
+    tags: [招牌, 奶香, 经典]
+    description: "双皮奶奶香浓郁，入口丝滑"
+  - name: "姜撞奶"
+    image_url: "/img/dish/cantonese-128.svg"
+    category: "甜品"
+    price: [14, 24]
+    popularity: 0.78
+    tags: [姜, 奶香, 经典]
+    description: "姜撞奶姜味暖身，奶香丝滑"
+  - name: "红豆沙"
+    image_url: "/img/dish/cantonese-129.svg"
+    category: "甜品"
+    price: [12, 20]
+    popularity: 0.72
+    tags: [甜, 经典, 暖]
+    description: "红豆沙陈皮提味，清甜暖胃"
+  - name: "绿豆沙"
+    image_url: "/img/dish/cantonese-130.svg"
+    category: "甜品"
+    price: [12, 20]
+    popularity: 0.74
+    tags: [甜, 经典, 清凉]
+    description: "绿豆沙海带提味，清甜消暑"
+  - name: "芝麻糊"
+    image_url: "/img/dish/cantonese-131.svg"
+    category: "甜品"
+    price: [12, 20]
+    popularity: 0.78
+    tags: [招牌, 香, 经典]
+    description: "芝麻糊香浓丝滑，补血养发"
+  - name: "杏仁糊"
+    image_url: "/img/dish/cantonese-132.svg"
+    category: "甜品"
+    price: [14, 24]
+    popularity: 0.7
+    tags: [杏仁, 香, 经典]
+    description: "杏仁糊香滑润肺，清甜可口"
+  - name: "核桃糊"
+    image_url: "/img/dish/cantonese-133.svg"
+    category: "甜品"
+    price: [14, 24]
+    popularity: 0.68
+    tags: [核桃, 香, 经典]
+    description: "核桃糊香浓，补脑益智"
+  - name: "芒果布甸"
+    image_url: "/img/dish/cantonese-134.svg"
+    category: "甜品"
+    price: [16, 26]
+    popularity: 0.8
+    tags: [甜, 芒果, 经典]
+    description: "芒果布甸滑嫩，芒果香甜"
+  - name: "椰汁西米露"
+    image_url: "/img/dish/cantonese-135.svg"
+    category: "甜品"
+    price: [14, 24]
+    popularity: 0.76
+    tags: [甜, 椰香, 经典]
+    description: "椰汁西米露清甜，西米Q弹"
+  - name: "香芒糯米糍"
+    image_url: "/img/dish/cantonese-136.svg"
+    category: "甜品"
+    price: [16, 26]
+    popularity: 0.7
+    tags: [甜, 糯, 芒果]
+    description: "香芒糯米糍软糯，芒果清甜"
+  - name: "桂花糕"
+    image_url: "/img/dish/cantonese-137.svg"
+    category: "甜品"
+    price: [12, 20]
+    popularity: 0.68
+    tags: [甜, 桂花, 清爽]
+    description: "桂花糕晶莹剔透，桂花飘香"
+  - name: "陈皮红豆沙"
+    image_url: "/img/dish/cantonese-138.svg"
+    category: "甜品"
+    price: [14, 22]
+    popularity: 0.72
+    tags: [陈皮, 甜, 经典]
+    description: "陈皮红豆沙陈皮提香，清甜细腻"
+  - name: "莲子百合红豆沙"
+    image_url: "/img/dish/cantonese-139.svg"
+    category: "甜品"
+    price: [14, 24]
+    popularity: 0.7
+    tags: [甜, 养生, 经典]
+    description: "莲子百合红豆沙，清心安神"
+  - name: "清蒸桂花鱼"
+    image_url: "/img/dish/cantonese-140.svg"
+    category: "海鲜"
+    price: [58, 108]
+    popularity: 0.76
+    tags: [鲜, 嫩, 招牌]
+    description: "清蒸桂花鱼肉质细嫩，清鲜味美"
+  - name: "避风塘炒虾"
+    image_url: "/img/dish/cantonese-141.svg"
+    category: "海鲜"
+    price: [58, 108]
+    popularity: 0.74
+    tags: [酥, 蒜香, 招牌]
+    description: "避风塘炒虾蒜香酥脆，虾肉弹牙"
+  - name: "蒜蓉粉丝蒸扇贝"
+    image_url: "/img/dish/cantonese-142.svg"
+    category: "海鲜"
+    price: [32, 58]
+    popularity: 0.8
+    tags: [蒜香, 鲜, 经典]
+    description: "蒜蓉粉丝蒸扇贝鲜美多汁"
+  - name: "鼓椒炒蛏子"
+    image_url: "/img/dish/cantonese-143.svg"
+    category: "海鲜"
+    price: [36, 62]
+    popularity: 0.7
+    tags: [辣, 鲜, 经典]
+    description: "鼓椒炒蛏子香辣鲜美，蛏肉肥嫩"
+  - name: "美极中虾"
+    image_url: "/img/dish/cantonese-144.svg"
+    category: "海鲜"
+    price: [48, 88]
+    popularity: 0.72
+    tags: [鲜, 酱香, 招牌]
+    description: "美极中虾酱香浓郁，虾壳酥脆"
+  - name: "清蒸大闸蟹"
+    image_url: "/img/dish/cantonese-145.svg"
+    category: "海鲜"
+    price: [88, 188]
+    popularity: 0.74
+    tags: [鲜, 秋季, 高档]
+    description: "清蒸大闸蟹蟹黄膏满，鲜美至极"
+  - name: "蒜蓉蒸蛏子"
+    image_url: "/img/dish/cantonese-146.svg"
+    category: "海鲜"
+    price: [32, 56]
+    popularity: 0.68
+    tags: [蒜香, 鲜, 经典]
+    description: "蒜蓉蒸蛏子鲜嫩多汁，蒜香四溢"
+  - name: "椒盐九肚鱼"
+    image_url: "/img/dish/cantonese-147.svg"
+    category: "海鲜"
+    price: [28, 48]
+    popularity: 0.66
+    tags: [酥, 椒盐, 经典]
+    description: "椒盐九肚鱼外酥里嫩，入口即化"
+  - name: "香煎马鲛鱼"
+    image_url: "/img/dish/cantonese-148.svg"
+    category: "海鲜"
+    price: [32, 58]
+    popularity: 0.64
+    tags: [香, 煎, 经典]
+    description: "香煎马鲛鱼外焦里嫩，鱼肉紧实"
+  - name: "豉汁炒花甲"
+    image_url: "/img/dish/cantonese-149.svg"
+    category: "海鲜"
+    price: [26, 44]
+    popularity: 0.72
+    tags: [豉香, 鲜, 经典]
+    description: "豉汁炒花甲鲜香，豆豉提味"
+  - name: "豉油皇炒面"
+    image_url: "/img/dish/cantonese-150.svg"
+    category: "热菜"
+    price: [24, 40]
+    popularity: 0.72
+    tags: [招牌, 主食, 经典]
+    description: "豉油皇炒面锅气十足，简单美味"
+  - name: "黑椒牛柳粒"
+    image_url: "/img/dish/cantonese-151.svg"
+    category: "热菜"
+    price: [38, 68]
+    popularity: 0.74
+    tags: [黑椒, 嫩, 招牌]
+    description: "黑椒牛柳粒黑椒香浓，牛肉嫩滑"
+  - name: "香茅猪扒"
+    image_url: "/img/dish/cantonese-152.svg"
+    category: "热菜"
+    price: [28, 48]
+    popularity: 0.66
+    tags: [香茅, 鲜, 特色]
+    description: "香茅猪扒香茅清新，猪扒嫩滑"
+  - name: "椒盐猪扒"
+    image_url: "/img/dish/cantonese-153.svg"
+    category: "热菜"
+    price: [28, 46]
+    popularity: 0.64
+    tags: [椒盐, 香, 经典]
+    description: "椒盐猪扒咸香酥脆"
+  - name: "窝蛋牛肉饭"
+    image_url: "/img/dish/cantonese-154.svg"
+    category: "热菜"
+    price: [26, 44]
+    popularity: 0.7
+    tags: [主食, 煲, 经典]
+    description: "窝蛋牛肉饭牛肉嫩滑，鸡蛋拌饭"
+  - name: "臘味饭"
+    image_url: "/img/dish/cantonese-155.svg"
+    category: "热菜"
+    price: [28, 48]
+    popularity: 0.72
+    tags: [腊味, 香, 主食]
+    description: "腊味饭腊肉腊肠腊鸭，油香四溢"
+  - name: "煲仔饭"
+    image_url: "/img/dish/cantonese-156.svg"
+    category: "热菜"
+    price: [28, 52]
+    popularity: 0.8
+    tags: [招牌, 煲, 经典]
+    description: "煲仔饭米饭焦香，腊味排骨滑鸡"
+  - name: "生炒排骨"
+    image_url: "/img/dish/cantonese-157.svg"
+    category: "热菜"
+    price: [32, 56]
+    popularity: 0.7
+    tags: [甜酸, 经典, 招牌]
+    description: "生炒排骨酸甜可口，外酥里嫩"
+  - name: "骨香鸡"
+    image_url: "/img/dish/cantonese-158.svg"
+    category: "热菜"
+    price: [36, 62]
+    popularity: 0.64
+    tags: [香, 鲜, 经典]
+    description: "骨香鸡骨肉分离，鸡肉鲜嫩"
+  - name: "豉汁蒸鲮鱼球"
+    image_url: "/img/dish/cantonese-159.svg"
+    category: "热菜"
+    price: [28, 48]
+    popularity: 0.62
+    tags: [豉香, 弹, 经典]
+    description: "豉汁蒸鲮鱼球弹牙，鲜美入味"
+  - name: "虾籽捞面"
+    image_url: "/img/dish/cantonese-160.svg"
+    category: "热菜"
+    price: [22, 38]
+    popularity: 0.68
+    tags: [鲜, 主食, 经典]
+    description: "虾籽捞面虾籽鲜香，竹升面爽滑"
+  - name: "姜葱捞面"
+    image_url: "/img/dish/cantonese-161.svg"
+    category: "热菜"
+    price: [18, 28]
+    popularity: 0.64
+    tags: [姜葱, 主食, 经典]
+    description: "姜葱捞面葱香四溢，简单鲜美"
+  - name: "鲜虾云吞"
+    image_url: "/img/dish/cantonese-162.svg"
+    category: "热菜"
+    price: [22, 38]
+    popularity: 0.82
+    tags: [招牌, 鲜, 经典]
+    description: "鲜虾云吞皮薄馅大，鲜虾弹牙"
+  - name: "水饺"
+    image_url: "/img/dish/cantonese-163.svg"
+    category: "热菜"
+    price: [20, 34]
+    popularity: 0.72
+    tags: [鲜, 经典, 主食]
+    description: "水饺皮薄馅多，鲜美多汁"
+  - name: "鱼蛋粉"
+    image_url: "/img/dish/cantonese-164.svg"
+    category: "热菜"
+    price: [18, 30]
+    popularity: 0.68
+    tags: [鲜, 主食, 经典]
+    description: "鱼蛋粉鱼蛋弹牙，汤鲜味美"
+  - name: "三宝粉"
+    image_url: "/img/dish/cantonese-165.svg"
+    category: "热菜"
+    price: [18, 30]
+    popularity: 0.62
+    tags: [鲜, 主食, 经典]
+    description: "三宝粉鱼蛋鱼皮牛肉丸"
+  - name: "牛腩粉"
+    image_url: "/img/dish/cantonese-166.svg"
+    category: "热菜"
+    price: [22, 38]
+    popularity: 0.74
+    tags: [招牌, 主食, 经典]
+    description: "牛腩粉牛腩软烂，汤浓味美"
+  - name: "猪手面"
+    image_url: "/img/dish/cantonese-167.svg"
+    category: "热菜"
+    price: [22, 38]
+    popularity: 0.7
+    tags: [胶原, 主食, 经典]
+    description: "猪手面猪手软糯，胶原满满"
+  - name: "虾子面"
+    image_url: "/img/dish/cantonese-168.svg"
+    category: "热菜"
+    price: [18, 30]
+    popularity: 0.64
+    tags: [鲜, 主食, 经典]
+    description: "虾子面虾籽添鲜，面香弹牙"
+  - name: "烧鹅濑粉"
+    image_url: "/img/dish/cantonese-169.svg"
+    category: "热菜"
+    price: [26, 44]
+    popularity: 0.72
+    tags: [招牌, 鲜, 经典]
+    description: "烧鹅濑粉烧鹅皮脆，濑粉爽滑"
+  - name: "白灼菜心"
+    image_url: "/img/dish/cantonese-170.svg"
+    category: "热菜"
+    price: [18, 28]
+    popularity: 0.72
+    tags: [清淡, 素菜, 经典]
+    description: "白灼菜心脆嫩鲜甜，广东家常菜"
+  - name: "薑汁炒芥兰"
+    image_url: "/img/dish/cantonese-171.svg"
+    category: "热菜"
+    price: [22, 36]
+    popularity: 0.66
+    tags: [姜, 素菜, 经典]
+    description: "薑汁炒芥兰姜香祛寒"
+  - name: "上汤娃娃菜"
+    image_url: "/img/dish/cantonese-172.svg"
+    category: "热菜"
+    price: [22, 36]
+    popularity: 0.7
+    tags: [鲜, 清淡, 经典]
+    description: "上汤娃娃菜皮蛋咸蛋提鲜"
+  - name: "蒜蓉豆苗"
+    image_url: "/img/dish/cantonese-173.svg"
+    category: "热菜"
+    price: [24, 38]
+    popularity: 0.64
+    tags: [蒜香, 鲜, 时令]
+    description: "蒜蓉豆苗翠绿鲜嫩"
+  - name: "虾子冬笋"
+    image_url: "/img/dish/cantonese-174.svg"
+    category: "热菜"
+    price: [32, 56]
+    popularity: 0.6
+    tags: [鲜, 时令, 经典]
+    description: "虾子冬笋鲜美脆嫩，春季限定"
+  - name: "蟹肉扒西兰花"
+    image_url: "/img/dish/cantonese-175.svg"
+    category: "热菜"
+    price: [32, 58]
+    popularity: 0.62
+    tags: [鲜, 清淡, 经典]
+    description: "蟹肉扒西兰花鲜美清爽"
+  - name: "鲜竹笙扒时蔬"
+    image_url: "/img/dish/cantonese-176.svg"
+    category: "热菜"
+    price: [28, 48]
+    popularity: 0.58
+    tags: [鲜, 养生, 经典]
+    description: "鲜竹笙扒时蔬清爽养生"
+  - name: "金华玉树鸡"
+    image_url: "/img/dish/cantonese-177.svg"
+    category: "热菜"
+    price: [38, 68]
+    popularity: 0.66
+    tags: [金华, 火腿, 经典]
+    description: "金华玉树鸡火腿鸡片，精致粤菜"
+  - name: "脆皮炸子鸡"
+    image_url: "/img/dish/cantonese-178.svg"
+    category: "热菜"
+    price: [42, 76]
+    popularity: 0.74
+    tags: [脆皮, 香, 招牌]
+    description: "脆皮炸子鸡皮脆肉嫩，经典宴席菜"
+  - name: "江南百花鸡"
+    image_url: "/img/dish/cantonese-179.svg"
+    category: "热菜"
+    price: [42, 76]
+    popularity: 0.62
+    tags: [精致, 传统, 高档]
+    description: "江南百花鸡虾胶酿入鸡皮，手工菜"
+  - name: "清炖狮子头"
+    image_url: "/img/dish/cantonese-180.svg"
+    category: "热菜"
+    price: [36, 62]
+    popularity: 0.68
+    tags: [鲜, 嫩, 经典]
+    description: "清炖狮子头肥而不腻，汤清味美"

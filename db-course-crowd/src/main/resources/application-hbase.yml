@@ -1,0 +1,14 @@
+crowd:
+  storage: hbase
+
+spring:
+  data:
+    redis:
+      host: localhost
+      port: 6379
+
+hbase:
+  zookeeper:
+    quorum: localhost
+  namespace: crowd
+  table: crowd_packet

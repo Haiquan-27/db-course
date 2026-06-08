@@ -1,0 +1,28 @@
+# Data Generator profiles
+# Each profile defines the generation parameters for different scenarios.
+# QPS values control the maximum throughput for event playback to the API.
+
+profiles:
+  demo:
+    description: "Small demo dataset for development and smoke tests"
+    total_users: 1000
+    days: 3
+    workers: 1
+    max_qps: 5
+    batch_size: 10
+
+  lab:
+    description: "Lab-scale dataset for classroom exercises"
+    total_users: 500000
+    days: 7
+    workers: 4
+    max_qps: 20
+    batch_size: 50
+
+  full_day:
+    description: "Full production-scale dataset (50M users, 1 day, high throughput)"
+    total_users: 50000000
+    days: 1
+    workers: 16
+    max_qps: 200
+    batch_size: 200

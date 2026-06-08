@@ -1,0 +1,184 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: hbase-master-svc
+  namespace: cdp-course
+  labels:
+    app: hbase-master
+spec:
+  type: ClusterIP
+  ports:
+    - name: web
+      port: 16010
+      targetPort: 16010
+    - name: rpc
+      port: 16000
+      targetPort: 16000
+    - name: jmx
+      port: 9308
+      targetPort: 9308
+  selector:
+    app: hbase-master
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: hbase-regionserver-headless-svc
+  namespace: cdp-course
+  labels:
+    app: hbase-regionserver
+spec:
+  type: ClusterIP
+  clusterIP: None
+  ports:
+    - name: rpc
+      port: 16020
+      targetPort: 16020
+    - name: jmx
+      port: 9309
+      targetPort: 9309
+  selector:
+    app: hbase-regionserver
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: hbase-master
+  namespace: cdp-course
+  labels:
+    app: hbase-master
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: hbase-master
+  template:
+    metadata:
+      labels:
+        app: hbase-master
+    spec:
+      containers:
+        - name: hbase-master
+          image: harisekhon/hbase:2.5.5
+          command: ["hbase", "master", "start"]
+          ports:
+            - containerPort: 16010
+              name: web
+            - containerPort: 16000
+              name: rpc
+            - containerPort: 9308
+              name: jmx
+          env:
+            - name: HBASE_ZOOKEEPER_QUORUM
+              value: "zookeeper-svc"
+            - name: HBASE_ZOOKEEPER_PROPERTY_CLIENTPORT
+              value: "2181"
+            - name: HBASE_CLUSTER_DISTRIBUTED
+              value: "true"
+            - name: HBASE_ROOTDIR
+              value: "hdfs://hdfs-namenode-svc:9000/hbase"
+            - name: HBASE_MANAGES_ZK
+              value: "false"
+            - name: HBASE_REGIONSERVERS
+              value: "hbase-regionserver-0.hbase-regionserver-headless-svc,hbase-regionserver-1.hbase-regionserver-headless-svc,hbase-regionserver-2.hbase-regionserver-headless-svc"
+          resources:
+            requests:
+              cpu: 500m
+              memory: 1Gi
+            limits:
+              cpu: 2000m
+              memory: 4Gi
+          livenessProbe:
+            tcpSocket:
+              port: 16010
+            initialDelaySeconds: 60
+            periodSeconds: 20
+          readinessProbe:
+            tcpSocket:
+              port: 16010
+            initialDelaySeconds: 30
+            periodSeconds: 15
+        - name: jmx-exporter
+          image: bitnami/jmx-exporter:1.0.1
+          ports:
+            - containerPort: 9308
+              name: metrics
+          command: ["java", "-jar", "jmx_prometheus_httpserver.jar", "9308", "/etc/jmx-exporter/hbase.yml"]
+          volumeMounts:
+            - name: jmx-config
+              mountPath: /etc/jmx-exporter
+      volumes:
+        - name: jmx-config
+          configMap:
+            name: jmx-exporter-config
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: hbase-regionserver
+  namespace: cdp-course
+  labels:
+    app: hbase-regionserver
+spec:
+  serviceName: hbase-regionserver-headless-svc
+  replicas: 3
+  selector:
+    matchLabels:
+      app: hbase-regionserver
+  template:
+    metadata:
+      labels:
+        app: hbase-regionserver
+    spec:
+      containers:
+        - name: hbase-regionserver
+          image: harisekhon/hbase:2.5.5
+          command: ["hbase", "regionserver", "start"]
+          ports:
+            - containerPort: 16020
+              name: rpc
+            - containerPort: 16030
+              name: web
+          env:
+            - name: HBASE_ZOOKEEPER_QUORUM
+              value: "zookeeper-svc"
+            - name: HBASE_ZOOKEEPER_PROPERTY_CLIENTPORT
+              value: "2181"
+            - name: HBASE_CLUSTER_DISTRIBUTED
+              value: "true"
+            - name: HBASE_ROOTDIR
+              value: "hdfs://hdfs-namenode-svc:9000/hbase"
+            - name: HBASE_MANAGES_ZK
+              value: "false"
+          volumeMounts:
+            - name: data
+              mountPath: /hbase-data
+          resources:
+            requests:
+              cpu: 1000m
+              memory: 2Gi
+            limits:
+              cpu: 4000m
+              memory: 8Gi
+        - name: jmx-exporter
+          image: bitnami/jmx-exporter:1.0.1
+          ports:
+            - containerPort: 9309
+              name: metrics
+          command: ["java", "-jar", "jmx_prometheus_httpserver.jar", "9309", "/etc/jmx-exporter/hbase.yml"]
+          volumeMounts:
+            - name: jmx-config
+              mountPath: /etc/jmx-exporter
+      volumes:
+        - name: jmx-config
+          configMap:
+            name: jmx-exporter-config
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes:
+          - ReadWriteOnce
+        resources:
+          requests:
+            storage: 50Gi

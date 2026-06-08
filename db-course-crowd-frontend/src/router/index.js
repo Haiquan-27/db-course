@@ -1,0 +1,49 @@
+import { createRouter, createWebHashHistory } from 'vue-router'
+
+const routes = [
+  {
+    path: '/',
+    redirect: '/admin/campaigns'
+  },
+  {
+    path: '/admin',
+    redirect: '/admin/campaigns'
+  },
+  {
+    path: '/admin/campaigns',
+    name: 'CampaignList',
+    component: () => import('../views/admin/CampaignList.vue'),
+    meta: { title: '广告投放管理' }
+  },
+  {
+    path: '/admin/campaigns/new',
+    name: 'CampaignCreate',
+    component: () => import('../views/admin/CampaignCreate.vue'),
+    meta: { title: '创建广告投放' }
+  },
+  {
+    path: '/admin/campaigns/:id/report',
+    name: 'CampaignReport',
+    component: () => import('../views/admin/CampaignReport.vue'),
+    meta: { title: '投放数据报表' }
+  },
+  {
+    path: '/dashboard',
+    name: 'RealtimeBoard',
+    component: () => import('../views/dashboard/RealTimeBoard.vue'),
+    meta: { title: '实时数据看板' }
+  },
+  {
+    path: '/benchmark',
+    name: 'StorageBenchmark',
+    component: () => import('../views/StorageBenchmark.vue'),
+    meta: { title: '存储性能对比' }
+  }
+]
+
+const router = createRouter({
+  history: createWebHashHistory(),
+  routes
+})
+
+export default router

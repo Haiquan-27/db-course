@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 200" width="300" height="200">
+  <defs>
+    <linearGradient id="bg-drinks-10" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0e7c6b" />
+      <stop offset="100%" stop-color="#2980b9" />
+    </linearGradient>
+    <filter id="shadow-10">
+      <feDropShadow dx="0" dy="2" stdDeviation="3" flood-color="rgba(0,0,0,0.15)" />
+    </filter>
+  </defs>
+  <rect width="300" height="200" rx="12" fill="url(#bg-drinks-10)" />
+  <circle cx="150" cy="100" r="60" fill="rgba(255,255,255,0.12)" />
+  <text x="150" y="110" text-anchor="middle" dominant-baseline="central" font-size="52" filter="url(#shadow-10)">🍹</text>
+  <rect x="60" y="155" width="180" height="28" rx="14" fill="rgba(0,0,0,0.15)" />
+  <text x="150" y="174" text-anchor="middle" font-size="13" font-weight="600" fill="#ffffff" font-family="Arial, sans-serif">饮品 · 10</text>
+</svg>

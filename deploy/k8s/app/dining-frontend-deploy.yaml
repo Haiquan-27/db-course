@@ -1,0 +1,59 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: dining-frontend-svc
+  namespace: cdp-course
+  labels:
+    app: dining-frontend
+spec:
+  type: ClusterIP
+  ports:
+    - name: http
+      port: 5173
+      targetPort: 5173
+  selector:
+    app: dining-frontend
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: dining-frontend
+  namespace: cdp-course
+  labels:
+    app: dining-frontend
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: dining-frontend
+  template:
+    metadata:
+      labels:
+        app: dining-frontend
+    spec:
+      containers:
+        - name: dining-frontend
+          image: registry.bbt.sspu.edu.cn/db-course/dining-frontend:latest
+          ports:
+            - containerPort: 5173
+              name: http
+          env:
+            - name: VITE_API_BASE
+              value: "/api/v1"
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+          livenessProbe:
+            tcpSocket:
+              port: 5173
+            initialDelaySeconds: 30
+            periodSeconds: 20
+          readinessProbe:
+            tcpSocket:
+              port: 5173
+            initialDelaySeconds: 15
+            periodSeconds: 15

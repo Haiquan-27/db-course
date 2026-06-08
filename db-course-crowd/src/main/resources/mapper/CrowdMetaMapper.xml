@@ -1,0 +1,169 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.db.course.crowd.mapper.CrowdMetaMapper">
+
+    <!-- ========== t_crowd_meta CRUD ========== -->
+
+    <select id="selectByCrowdId" resultType="com.db.course.common.entity.CrowdMeta">
+        SELECT crowd_id, name, description, dimensions, user_count,
+               gen_time, expire_time, storage_type
+        FROM t_crowd_meta
+        WHERE crowd_id = #{crowdId}
+    </select>
+
+    <insert id="insertCrowdMeta">
+        INSERT INTO t_crowd_meta (crowd_id, name, description, dimensions, user_count,
+                                  gen_time, expire_time, storage_type)
+        VALUES (#{crowdId}, #{name}, #{description}, #{dimensions}, #{userCount},
+                #{genTime}, #{expireTime}, #{storageType})
+    </insert>
+
+    <update id="updateCrowdMeta">
+        UPDATE t_crowd_meta
+        SET name = #{name},
+            description = #{description},
+            dimensions = #{dimensions},
+            user_count = #{userCount},
+            expire_time = #{expireTime},
+            storage_type = #{storageType}
+        WHERE crowd_id = #{crowdId}
+    </update>
+
+    <!-- ========== Crowd User Queries (MySQL profile) ========== -->
+
+    <select id="selectCrowdUsers" resultType="com.db.course.common.dto.CrowdUserVO">
+        SELECT
+            cu.user_id,
+            cu.device_id,
+            cu.tags,
+            cu.add_time
+        FROM t_crowd_user cu
+        WHERE cu.crowd_id = #{crowdId}
+        ORDER BY cu.user_id
+        LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="countCrowdUsers" resultType="long">
+        SELECT COUNT(*) FROM t_crowd_user WHERE crowd_id = #{crowdId}
+    </select>
+
+    <select id="selectAllCrowdUserIds" resultType="string">
+        SELECT cu.user_id
+        FROM t_crowd_user cu
+        WHERE cu.crowd_id = #{crowdId}
+        ORDER BY cu.user_id
+    </select>
+
+    <!-- ========== Recursive CTE Graph Traversal (mysql-graph profile) ========== -->
+
+    <select id="recursiveGraphExpand" resultType="string">
+        WITH RECURSIVE graph_traversal AS (
+            -- Base: find users in the seed crowd
+            SELECT cu.user_id, 0 AS current_depth
+            FROM t_crowd_user cu
+            WHERE cu.crowd_id = #{seedCrowdId}
+
+            UNION DISTINCT
+
+            -- Recursive: traverse edges
+            SELECT e.user_b AS user_id, gt.current_depth + 1
+            FROM graph_traversal gt
+            JOIN t_user_graph_edge e ON e.user_a = gt.user_id
+            WHERE gt.current_depth &lt; #{depth}
+              AND (#{expandType} = 'both' OR e.relationship_type = #{expandType})
+        )
+        SELECT DISTINCT user_id
+        FROM graph_traversal
+        WHERE current_depth > 0
+        LIMIT #{limit}
+    </select>
+
+    <select id="recursiveSimilarUsers" resultType="string">
+        WITH RECURSIVE path_traversal AS (
+            SELECT e.user_b AS user_id, 1 AS current_depth
+            FROM t_user_graph_edge e
+            WHERE e.user_a = #{userId}
+
+            UNION DISTINCT
+
+            SELECT e.user_b AS user_id, pt.current_depth + 1
+            FROM path_traversal pt
+            JOIN t_user_graph_edge e ON e.user_a = pt.user_id
+            WHERE pt.current_depth &lt; #{depth}
+        )
+        SELECT DISTINCT user_id
+        FROM path_traversal
+        LIMIT #{limit}
+    </select>
+
+    <!-- ========== JSON_EXTRACT Ad Creative Queries (mysql-json profile) ========== -->
+
+    <resultMap id="adCreativeResultMap" type="com.db.course.crowd.model.AdCreative">
+        <id property="id" column="id" />
+        <result property="adId" column="ad_id" />
+        <result property="advertiserId" column="advertiser_id" />
+        <result property="campaignId" column="campaign_id" />
+        <result property="title" column="title" />
+        <result property="status" column="status" />
+        <result property="createTime" column="create_time" />
+        <result property="updateTime" column="update_time" />
+    </resultMap>
+
+    <select id="selectAdCreativeByAdId" resultMap="adCreativeResultMap">
+        SELECT
+            id,
+            ad_id,
+            advertiser_id,
+            campaign_id,
+            title,
+            JSON_EXTRACT(content, '$.type') AS content_type,
+            JSON_EXTRACT(content, '$.images') AS content_images,
+            JSON_EXTRACT(content, '$.text') AS content_text,
+            JSON_EXTRACT(content, '$.landing_url') AS landing_url,
+            JSON_EXTRACT(targeting, '$.crowd_ids') AS target_crowd_ids,
+            JSON_EXTRACT(targeting, '$.cities') AS target_cities,
+            JSON_EXTRACT(targeting, '$.budget_type') AS budget_type,
+            JSON_EXTRACT(targeting, '$.bid_price') AS bid_price,
+            JSON_EXTRACT(stats, '$.impressions') AS impressions,
+            JSON_EXTRACT(stats, '$.clicks') AS clicks,
+            JSON_EXTRACT(stats, '$.orders') AS orders,
+            JSON_EXTRACT(stats, '$.spend') AS spend,
+            JSON_EXTRACT(stats, '$.ctr') AS ctr,
+            status,
+            create_time,
+            update_time
+        FROM t_ad_creative
+        WHERE ad_id = #{adId}
+    </select>
+
+    <select id="selectAdCreativesByAdvertiser" resultMap="adCreativeResultMap">
+        SELECT
+            id,
+            ad_id,
+            advertiser_id,
+            campaign_id,
+            title,
+            JSON_EXTRACT(content, '$.type') AS content_type,
+            JSON_EXTRACT(content, '$.images') AS content_images,
+            JSON_EXTRACT(content, '$.text') AS content_text,
+            JSON_EXTRACT(content, '$.landing_url') AS landing_url,
+            JSON_EXTRACT(targeting, '$.crowd_ids') AS target_crowd_ids,
+            JSON_EXTRACT(targeting, '$.cities') AS target_cities,
+            JSON_EXTRACT(targeting, '$.budget_type') AS budget_type,
+            JSON_EXTRACT(targeting, '$.bid_price') AS bid_price,
+            JSON_EXTRACT(stats, '$.impressions') AS impressions,
+            JSON_EXTRACT(stats, '$.clicks') AS clicks,
+            JSON_EXTRACT(stats, '$.orders') AS orders,
+            JSON_EXTRACT(stats, '$.spend') AS spend,
+            JSON_EXTRACT(stats, '$.ctr') AS ctr,
+            status,
+            create_time,
+            update_time
+        FROM t_ad_creative
+        WHERE advertiser_id = #{advertiserId}
+        ORDER BY create_time DESC
+        LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+</mapper>

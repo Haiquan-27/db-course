@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.db.course.dining.mapper.MenuItemMapper">
+
+    <resultMap id="MenuItemWithRestaurantMap" type="com.db.course.dining.vo.MenuItemVO">
+        <id column="dish_id" property="dishId"/>
+        <result column="name" property="name"/>
+        <result column="image_url" property="imageUrl"/>
+        <result column="price" property="price"/>
+        <result column="original_price" property="originalPrice"/>
+        <result column="description" property="description"/>
+        <result column="tags" property="tags"/>
+        <result column="sales_count" property="salesCount"/>
+        <result column="like_count" property="likeCount"/>
+        <result column="is_recommended" property="isRecommended"/>
+        <result column="category_id" property="categoryId"/>
+        <result column="category_name" property="categoryName"/>
+    </resultMap>
+
+    <select id="selectHotDishesWithRestaurant" resultMap="MenuItemWithRestaurantMap">
+        SELECT m.dish_id, m.name, m.image_url, m.price, m.original_price,
+               m.description, m.tags, m.sales_count, m.like_count,
+               m.is_recommended, m.category_id,
+               c.name AS category_name
+        FROM t_menu_item m
+        JOIN t_restaurant r ON m.restaurant_id = r.restaurant_id
+        LEFT JOIN t_menu_category c ON m.category_id = c.category_id
+        WHERE m.is_available = 1 AND r.is_open = 1
+        <if test="city != null and city != ''">AND r.city = #{city}</if>
+        ORDER BY m.sales_count DESC, m.like_count DESC
+        LIMIT #{limit}
+    </select>
+
+</mapper>

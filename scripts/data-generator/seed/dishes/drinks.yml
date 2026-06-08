@@ -1,0 +1,703 @@
+# 饮品菜品种子数据
+cuisine: 饮品
+dishes:
+  - name: "招牌奶茶"
+    image_url: "/img/dish/drinks-01.svg"
+    category: "茶饮"
+    price: [12, 22]
+    popularity: 0.92
+    tags: [招牌, 经典, 甜]
+    description: "招牌奶茶茶香浓郁，珍珠Q弹顺滑"
+  - name: "珍珠奶茶"
+    image_url: "/img/dish/drinks-02.svg"
+    category: "茶饮"
+    price: [12, 22]
+    popularity: 0.9
+    tags: [招牌, 经典, 流行]
+    description: "珍珠奶茶波霸Q弹，奶茶醇厚"
+  - name: "椰果奶茶"
+    image_url: "/img/dish/drinks-03.svg"
+    category: "茶饮"
+    price: [12, 22]
+    popularity: 0.82
+    tags: [经典, 果味, 甜]
+    description: "椰果奶茶清甜Q弹，口感丰富"
+  - name: "布丁奶茶"
+    image_url: "/img/dish/drinks-04.svg"
+    category: "茶饮"
+    price: [14, 24]
+    popularity: 0.8
+    tags: [经典, 滑, 甜]
+    description: "布丁奶茶嫩滑布丁，甜蜜满足"
+  - name: "红豆奶茶"
+    image_url: "/img/dish/drinks-05.svg"
+    category: "茶饮"
+    price: [14, 24]
+    popularity: 0.78
+    tags: [经典, 红豆, 甜]
+    description: "红豆奶茶绵密香甜，经典搭配"
+  - name: "抹茶拿铁"
+    image_url: "/img/dish/drinks-06.svg"
+    category: "茶饮"
+    price: [16, 28]
+    popularity: 0.84
+    tags: [招牌, 抹茶, 奶香]
+    description: "抹茶拿铁茶香奶浓，微苦回甘"
+  - name: "乌龙奶茶"
+    image_url: "/img/dish/drinks-07.svg"
+    category: "茶饮"
+    price: [14, 24]
+    popularity: 0.78
+    tags: [乌龙, 经典, 茶香]
+    description: "乌龙奶茶茶香四溢，清爽不腻"
+  - name: "绿茶奶茶"
+    image_url: "/img/dish/drinks-08.svg"
+    category: "茶饮"
+    price: [12, 22]
+    popularity: 0.74
+    tags: [绿茶, 经典, 清新]
+    description: "绿茶奶茶清新茶香，口感轻盈"
+  - name: "黑糖珍珠奶茶"
+    image_url: "/img/dish/drinks-09.svg"
+    category: "茶饮"
+    price: [16, 28]
+    popularity: 0.88
+    tags: [招牌, 黑糖, 流行]
+    description: "黑糖珍珠鲜奶挂壁，焦香甜美"
+  - name: "四季春茶"
+    image_url: "/img/dish/drinks-10.svg"
+    category: "茶饮"
+    price: [8, 16]
+    popularity: 0.72
+    tags: [茶, 清爽, 经典]
+    description: "四季春茶清香回甘，解腻清爽"
+  - name: "铁观音奶茶"
+    image_url: "/img/dish/drinks-11.svg"
+    category: "茶饮"
+    price: [14, 24]
+    popularity: 0.7
+    tags: [铁观音, 经典, 醇厚]
+    description: "铁观音奶茶茶韵醇厚，回味悠长"
+  - name: "茉莉绿茶"
+    image_url: "/img/dish/drinks-12.svg"
+    category: "茶饮"
+    price: [8, 16]
+    popularity: 0.76
+    tags: [花茶, 清爽, 经典]
+    description: "茉莉绿茶茉莉飘香，清雅怡人"
+  - name: "桂花乌龙"
+    image_url: "/img/dish/drinks-13.svg"
+    category: "茶饮"
+    price: [10, 18]
+    popularity: 0.72
+    tags: [桂花, 乌龙, 花香]
+    description: "桂花乌龙桂花香，秋日限定"
+  - name: "蜂蜜绿茶"
+    image_url: "/img/dish/drinks-14.svg"
+    category: "茶饮"
+    price: [10, 18]
+    popularity: 0.7
+    tags: [蜂蜜, 健康, 清爽]
+    description: "蜂蜜绿茶清甜，润喉养颜"
+  - name: "柠檬绿茶"
+    image_url: "/img/dish/drinks-15.svg"
+    category: "茶饮"
+    price: [10, 18]
+    popularity: 0.78
+    tags: [柠檬, 清爽, 经典]
+    description: "柠檬绿茶清爽解腻，夏日首选"
+  - name: "金桔柠檬茶"
+    image_url: "/img/dish/drinks-16.svg"
+    category: "茶饮"
+    price: [12, 20]
+    popularity: 0.82
+    tags: [金桔, 柠檬, 招牌]
+    description: "金桔柠檬茶酸甜爽口，维C满满"
+  - name: "百香果绿茶"
+    image_url: "/img/dish/drinks-17.svg"
+    category: "茶饮"
+    price: [14, 22]
+    popularity: 0.8
+    tags: [百香果, 果茶, 招牌]
+    description: "百香果绿茶酸甜清香，果香四溢"
+  - name: "芒果绿茶"
+    image_url: "/img/dish/drinks-18.svg"
+    category: "茶饮"
+    price: [14, 24]
+    popularity: 0.76
+    tags: [芒果, 果茶, 甜]
+    description: "芒果绿茶热带风情，芒果香甜"
+  - name: "葡萄果茶"
+    image_url: "/img/dish/drinks-19.svg"
+    category: "茶饮"
+    price: [14, 24]
+    popularity: 0.74
+    tags: [葡萄, 果茶, 流行]
+    description: "葡萄果茶果肉饱满，茶香清雅"
+  - name: "水蜜桃乌龙"
+    image_url: "/img/dish/drinks-20.svg"
+    category: "茶饮"
+    price: [14, 24]
+    popularity: 0.78
+    tags: [蜜桃, 乌龙, 招牌]
+    description: "水蜜桃乌龙蜜桃香甜，乌龙解腻"
+  - name: "荔枝红茶"
+    image_url: "/img/dish/drinks-21.svg"
+    category: "茶饮"
+    price: [14, 24]
+    popularity: 0.72
+    tags: [荔枝, 红茶, 夏季]
+    description: "荔枝红茶荔枝清甜，红茶醇厚"
+  - name: "芝士奶盖茶"
+    image_url: "/img/dish/drinks-22.svg"
+    category: "茶饮"
+    price: [18, 32]
+    popularity: 0.84
+    tags: [招牌, 芝士, 流行]
+    description: "芝士奶盖茶咸奶盖搭配清茶，网红"
+  - name: "芝士莓莓"
+    image_url: "/img/dish/drinks-23.svg"
+    category: "茶饮"
+    price: [18, 32]
+    popularity: 0.8
+    tags: [芝士, 草莓, 招牌]
+    description: "芝士莓莓草莓冰沙奶盖，甜蜜"
+  - name: "芝士芒芒"
+    image_url: "/img/dish/drinks-24.svg"
+    category: "茶饮"
+    price: [18, 32]
+    popularity: 0.78
+    tags: [芝士, 芒果, 招牌]
+    description: "芝士芒芒芒果冰沙奶盖，热带"
+  - name: "杨枝甘露"
+    image_url: "/img/dish/drinks-25.svg"
+    category: "茶饮"
+    price: [16, 28]
+    popularity: 0.86
+    tags: [招牌, 芒果, 经典]
+    description: "杨枝甘露芒果柚子西米露，经典"
+  - name: "鲜榨橙汁"
+    image_url: "/img/dish/drinks-26.svg"
+    category: "果汁"
+    price: [16, 28]
+    popularity: 0.82
+    tags: [鲜榨, 经典, 维C]
+    description: "鲜榨橙汁酸甜，维C满满"
+  - name: "鲜榨西瓜汁"
+    image_url: "/img/dish/drinks-27.svg"
+    category: "果汁"
+    price: [12, 22]
+    popularity: 0.8
+    tags: [鲜榨, 夏季, 清爽]
+    description: "鲜榨西瓜汁清甜解暑，夏日必备"
+  - name: "鲜榨苹果汁"
+    image_url: "/img/dish/drinks-28.svg"
+    category: "果汁"
+    price: [16, 26]
+    popularity: 0.74
+    tags: [鲜榨, 健康, 经典]
+    description: "鲜榨苹果汁清甜爽口"
+  - name: "鲜榨葡萄汁"
+    image_url: "/img/dish/drinks-29.svg"
+    category: "果汁"
+    price: [16, 28]
+    popularity: 0.7
+    tags: [鲜榨, 紫, 抗氧化]
+    description: "鲜榨葡萄汁浓郁鲜甜，花青素"
+  - name: "鲜榨芒果汁"
+    image_url: "/img/dish/drinks-30.svg"
+    category: "果汁"
+    price: [18, 30]
+    popularity: 0.78
+    tags: [鲜榨, 芒果, 热带]
+    description: "鲜榨芒果汁浓稠香甜，热带风情"
+  - name: "鲜榨菠萝汁"
+    image_url: "/img/dish/drinks-31.svg"
+    category: "果汁"
+    price: [14, 24]
+    popularity: 0.72
+    tags: [鲜榨, 菠萝, 酸甜]
+    description: "鲜榨菠萝汁酸甜清爽"
+  - name: "鲜榨雪梨汁"
+    image_url: "/img/dish/drinks-32.svg"
+    category: "果汁"
+    price: [14, 24]
+    popularity: 0.68
+    tags: [鲜榨, 润肺, 清甜]
+    description: "鲜榨雪梨汁清甜润肺，秋季"
+  - name: "鲜榨石榴汁"
+    image_url: "/img/dish/drinks-33.svg"
+    category: "果汁"
+    price: [18, 32]
+    popularity: 0.66
+    tags: [鲜榨, 石榴, 抗氧化]
+    description: "鲜榨石榴汁红宝石色，酸甜"
+  - name: "鲜榨胡萝卜汁"
+    image_url: "/img/dish/drinks-34.svg"
+    category: "果汁"
+    price: [14, 24]
+    popularity: 0.6
+    tags: [鲜榨, 健康, 蔬菜]
+    description: "鲜榨胡萝卜汁清甜，维生素A"
+  - name: "鲜榨番茄汁"
+    image_url: "/img/dish/drinks-35.svg"
+    category: "果汁"
+    price: [12, 22]
+    popularity: 0.62
+    tags: [鲜榨, 健康, 经典]
+    description: "鲜榨番茄汁酸甜，西红柿原味"
+  - name: "西瓜冰沙"
+    image_url: "/img/dish/drinks-36.svg"
+    category: "果汁"
+    price: [14, 24]
+    popularity: 0.74
+    tags: [冰沙, 夏季, 果味]
+    description: "西瓜冰沙清凉冰爽，消暑"
+  - name: "芒果冰沙"
+    image_url: "/img/dish/drinks-37.svg"
+    category: "果汁"
+    price: [16, 28]
+    popularity: 0.76
+    tags: [冰沙, 芒果, 甜]
+    description: "芒果冰沙浓郁香甜，冰爽"
+  - name: "草莓冰沙"
+    image_url: "/img/dish/drinks-38.svg"
+    category: "果汁"
+    price: [16, 28]
+    popularity: 0.74
+    tags: [冰沙, 草莓, 甜]
+    description: "草莓冰沙粉嫩清甜，少女心"
+  - name: "蓝莓冰沙"
+    image_url: "/img/dish/drinks-39.svg"
+    category: "果汁"
+    price: [18, 30]
+    popularity: 0.68
+    tags: [冰沙, 蓝莓, 抗氧化]
+    description: "蓝莓冰沙酸甜，花青素丰富"
+  - name: "牛油果奶昔"
+    image_url: "/img/dish/drinks-40.svg"
+    category: "果汁"
+    price: [18, 32]
+    popularity: 0.76
+    tags: [招牌, 奶昔, 健康]
+    description: "牛油果奶昔浓稠绵密，健康"
+  - name: "草莓奶昔"
+    image_url: "/img/dish/drinks-41.svg"
+    category: "果汁"
+    price: [16, 28]
+    popularity: 0.74
+    tags: [奶昔, 草莓, 经典]
+    description: "草莓奶昔香甜丝滑"
+  - name: "香蕉奶昔"
+    image_url: "/img/dish/drinks-42.svg"
+    category: "果汁"
+    price: [14, 24]
+    popularity: 0.7
+    tags: [奶昔, 香蕉, 经典]
+    description: "香蕉奶昔浓稠香甜，饱腹"
+  - name: "芒果奶昔"
+    image_url: "/img/dish/drinks-43.svg"
+    category: "果汁"
+    price: [16, 28]
+    popularity: 0.76
+    tags: [奶昔, 芒果, 招牌]
+    description: "芒果奶昔热带香甜，丝滑"
+  - name: "椰子水"
+    image_url: "/img/dish/drinks-44.svg"
+    category: "果汁"
+    price: [14, 24]
+    popularity: 0.74
+    tags: [清爽, 椰子, 天然]
+    description: "椰子水天然电解质，清爽解渴"
+  - name: "芦荟汁"
+    image_url: "/img/dish/drinks-45.svg"
+    category: "果汁"
+    price: [12, 22]
+    popularity: 0.66
+    tags: [清爽, 芦荟, 健康]
+    description: "芦荟汁清甜，美容养颜"
+  - name: "美式咖啡"
+    image_url: "/img/dish/drinks-46.svg"
+    category: "咖啡"
+    price: [18, 30]
+    popularity: 0.84
+    tags: [经典, 咖啡, 提神]
+    description: "美式咖啡黑咖啡纯粹，提神必备"
+  - name: "拿铁咖啡"
+    image_url: "/img/dish/drinks-47.svg"
+    category: "咖啡"
+    price: [22, 36]
+    popularity: 0.86
+    tags: [经典, 咖啡, 奶香]
+    description: "拿铁咖啡浓缩牛奶，顺滑香浓"
+  - name: "卡布奇诺"
+    image_url: "/img/dish/drinks-48.svg"
+    category: "咖啡"
+    price: [22, 36]
+    popularity: 0.82
+    tags: [经典, 咖啡, 奶泡]
+    description: "卡布奇诺咖啡奶泡平衡，经典意式"
+  - name: "摩卡咖啡"
+    image_url: "/img/dish/drinks-49.svg"
+    category: "咖啡"
+    price: [24, 40]
+    popularity: 0.78
+    tags: [巧克力, 咖啡, 甜]
+    description: "摩卡咖啡巧克力酱拿铁，甜蜜"
+  - name: "焦糖玛奇朵"
+    image_url: "/img/dish/drinks-50.svg"
+    category: "咖啡"
+    price: [24, 40]
+    popularity: 0.8
+    tags: [焦糖, 咖啡, 甜]
+    description: "焦糖玛奇朵焦糖香甜，层层风味"
+  - name: "拿铁咖啡"
+    image_url: "/img/dish/drinks-51.svg"
+    category: "咖啡"
+    price: [22, 36]
+    popularity: 0.82
+    tags: [咖啡, 奶香, 经典]
+    description: "拿铁咖啡牛奶咖啡和谐交融"
+  - name: "冰拿铁"
+    image_url: "/img/dish/drinks-52.svg"
+    category: "咖啡"
+    price: [24, 38]
+    popularity: 0.8
+    tags: [冰, 咖啡, 经典]
+    description: "冰拿铁冰爽奶咖，夏日提神"
+  - name: "冰美式"
+    image_url: "/img/dish/drinks-53.svg"
+    category: "咖啡"
+    price: [20, 32]
+    popularity: 0.78
+    tags: [冰, 咖啡, 清爽]
+    description: "冰美式冰爽黑咖啡，零卡提神"
+  - name: "冷萃咖啡"
+    image_url: "/img/dish/drinks-54.svg"
+    category: "咖啡"
+    price: [24, 40]
+    popularity: 0.76
+    tags: [冷萃, 咖啡, 顺滑]
+    description: "冷萃咖啡低温萃取，顺滑低酸"
+  - name: "馥芮白"
+    image_url: "/img/dish/drinks-55.svg"
+    category: "咖啡"
+    price: [24, 38]
+    popularity: 0.78
+    tags: [咖啡, 奶香, 顺滑]
+    description: "馥芮白丝绒奶泡，咖啡浓郁"
+  - name: "澳白咖啡"
+    image_url: "/img/dish/drinks-56.svg"
+    category: "咖啡"
+    price: [26, 42]
+    popularity: 0.74
+    tags: [咖啡, 澳式, 精品]
+    description: "澳白咖啡醇厚，奶泡细腻"
+  - name: "生椰拿铁"
+    image_url: "/img/dish/drinks-57.svg"
+    category: "咖啡"
+    price: [24, 40]
+    popularity: 0.84
+    tags: [招牌, 椰奶, 流行]
+    description: "生椰拿铁椰奶咖啡，清甜醇厚"
+  - name: "厚乳拿铁"
+    image_url: "/img/dish/drinks-58.svg"
+    category: "咖啡"
+    price: [24, 40]
+    popularity: 0.78
+    tags: [招牌, 厚乳, 流行]
+    description: "厚乳拿铁奶味浓郁，醇厚"
+  - name: "燕麦拿铁"
+    image_url: "/img/dish/drinks-59.svg"
+    category: "咖啡"
+    price: [24, 40]
+    popularity: 0.76
+    tags: [燕麦, 健康, 植物奶]
+    description: "燕麦拿铁谷物香，植物基健康"
+  - name: "西班牙拿铁"
+    image_url: "/img/dish/drinks-60.svg"
+    category: "咖啡"
+    price: [26, 42]
+    popularity: 0.72
+    tags: [西班牙, 炼乳, 甜]
+    description: "西班牙拿铁炼乳甜香，浓郁"
+  - name: "青岛啤酒"
+    image_url: "/img/dish/drinks-61.svg"
+    category: "酒类"
+    price: [8, 16]
+    popularity: 0.82
+    tags: [经典, 国产, 啤酒]
+    description: "青岛啤酒百年经典，醇厚爽口"
+  - name: "雪花啤酒"
+    image_url: "/img/dish/drinks-62.svg"
+    category: "酒类"
+    price: [6, 12]
+    popularity: 0.8
+    tags: [经典, 国产, 清爽]
+    description: "雪花啤酒清爽畅饮"
+  - name: "哈尔滨啤酒"
+    image_url: "/img/dish/drinks-63.svg"
+    category: "酒类"
+    price: [6, 12]
+    popularity: 0.74
+    tags: [经典, 东北, 冰爽]
+    description: "哈尔滨啤酒冰爽畅饮"
+  - name: "百威啤酒"
+    image_url: "/img/dish/drinks-64.svg"
+    category: "酒类"
+    price: [10, 18]
+    popularity: 0.78
+    tags: [进口, 经典, 啤酒]
+    description: "百威啤酒美式拉格，清爽"
+  - name: "科罗娜啤酒"
+    image_url: "/img/dish/drinks-65.svg"
+    category: "酒类"
+    price: [12, 22]
+    popularity: 0.76
+    tags: [进口, 墨西哥, 青柠]
+    description: "科罗娜啤酒加青柠，墨西哥风情"
+  - name: "福佳白啤酒"
+    image_url: "/img/dish/drinks-66.svg"
+    category: "酒类"
+    price: [14, 24]
+    popularity: 0.74
+    tags: [进口, 比利时, 精酿]
+    description: "福佳白啤酒果香，比利时小麦"
+  - name: "1664啤酒"
+    image_url: "/img/dish/drinks-67.svg"
+    category: "酒类"
+    price: [14, 26]
+    popularity: 0.76
+    tags: [进口, 法式, 精酿]
+    description: "1664啤酒法式优雅，柑橘香"
+  - name: "精酿小麦啤"
+    image_url: "/img/dish/drinks-68.svg"
+    category: "酒类"
+    price: [16, 30]
+    popularity: 0.72
+    tags: [精酿, IPA, 工艺]
+    description: "精酿小麦啤酒花香，口感浓郁"
+  - name: "精酿IPA"
+    image_url: "/img/dish/drinks-69.svg"
+    category: "酒类"
+    price: [18, 34]
+    popularity: 0.7
+    tags: [精酿, 苦, 酒花香]
+    description: "精酿IPA酒花香，苦味回甘"
+  - name: "梅子酒"
+    image_url: "/img/dish/drinks-70.svg"
+    category: "酒类"
+    price: [16, 28]
+    popularity: 0.78
+    tags: [甜, 果酒, 经典]
+    description: "梅子酒酸甜青梅味，微醺"
+  - name: "桃子酒"
+    image_url: "/img/dish/drinks-71.svg"
+    category: "酒类"
+    price: [16, 28]
+    popularity: 0.74
+    tags: [果酒, 甜, 流行]
+    description: "桃子酒清甜桃香，适合女生"
+  - name: "柚子酒"
+    image_url: "/img/dish/drinks-72.svg"
+    category: "酒类"
+    price: [16, 28]
+    popularity: 0.7
+    tags: [果酒, 清爽, 日式]
+    description: "柚子酒清新柚香，酸甜微醺"
+  - name: "莫吉托"
+    image_url: "/img/dish/drinks-73.svg"
+    category: "酒类"
+    price: [24, 42]
+    popularity: 0.8
+    tags: [鸡尾酒, 清爽, 招牌]
+    description: "莫吉托薄荷青柠朗姆，清新微醺"
+  - name: "长岛冰茶"
+    image_url: "/img/dish/drinks-74.svg"
+    category: "酒类"
+    price: [28, 48]
+    popularity: 0.72
+    tags: [鸡尾酒, 烈, 经典]
+    description: "长岛冰茶烈酒混合，可乐味"
+  - name: "马天尼"
+    image_url: "/img/dish/drinks-75.svg"
+    category: "酒类"
+    price: [32, 58]
+    popularity: 0.66
+    tags: [鸡尾酒, 经典, 干]
+    description: "马天尼金酒味美思，007最爱"
+  - name: "威士忌"
+    image_url: "/img/dish/drinks-76.svg"
+    category: "酒类"
+    price: [28, 58]
+    popularity: 0.72
+    tags: [烈酒, 经典, 纯饮]
+    description: "威士忌单一麦芽，纯饮加冰"
+  - name: "白兰地"
+    image_url: "/img/dish/drinks-77.svg"
+    category: "酒类"
+    price: [38, 88]
+    popularity: 0.62
+    tags: [烈酒, 高档, 经典]
+    description: "白兰地葡萄蒸馏，陈年醇厚"
+  - name: "清酒"
+    image_url: "/img/dish/drinks-78.svg"
+    category: "酒类"
+    price: [22, 48]
+    popularity: 0.72
+    tags: [日式, 经典, 纯米]
+    description: "清酒纯米大吟酿，清冽甘甜"
+  - name: "红酒"
+    image_url: "/img/dish/drinks-79.svg"
+    category: "酒类"
+    price: [28, 68]
+    popularity: 0.74
+    tags: [红酒, 经典, 佐餐]
+    description: "红酒赤霞珠或黑皮诺，佐餐佳选"
+  - name: "起泡酒"
+    image_url: "/img/dish/drinks-80.svg"
+    category: "酒类"
+    price: [22, 48]
+    popularity: 0.72
+    tags: [气泡, 庆祝, 甜]
+    description: "起泡酒莫斯卡托，微甜气泡"
+  - name: "酸梅汤"
+    image_url: "/img/dish/drinks-81.svg"
+    category: "特色饮品"
+    price: [8, 16]
+    popularity: 0.84
+    tags: [经典, 解暑, 酸]
+    description: "古法酸梅汤乌梅山楂桂花，酸甜解暑"
+  - name: "老北京酸梅汤"
+    image_url: "/img/dish/drinks-82.svg"
+    category: "特色饮品"
+    price: [10, 18]
+    popularity: 0.78
+    tags: [经典, 北京, 传统]
+    description: "老北京酸梅汤冰糖桂花，传统"
+  - name: "绿豆汤"
+    image_url: "/img/dish/drinks-83.svg"
+    category: "特色饮品"
+    price: [8, 14]
+    popularity: 0.8
+    tags: [经典, 解暑, 夏季]
+    description: "冰糖绿豆汤清凉解暑，夏日必备"
+  - name: "红豆汤"
+    image_url: "/img/dish/drinks-84.svg"
+    category: "特色饮品"
+    price: [8, 14]
+    popularity: 0.72
+    tags: [甜, 经典, 暖]
+    description: "红豆汤绵密香甜，暖身暖胃"
+  - name: "姜茶"
+    image_url: "/img/dish/drinks-85.svg"
+    category: "特色饮品"
+    price: [10, 18]
+    popularity: 0.68
+    tags: [暖身, 姜, 养生]
+    description: "红糖姜茶驱寒暖身，女性之友"
+  - name: "红糖水"
+    image_url: "/img/dish/drinks-86.svg"
+    category: "特色饮品"
+    price: [8, 14]
+    popularity: 0.64
+    tags: [甜, 暖, 养生]
+    description: "红糖水暖心暖胃，传统暖饮"
+  - name: "蜂蜜柚子茶"
+    image_url: "/img/dish/drinks-87.svg"
+    category: "特色饮品"
+    price: [14, 24]
+    popularity: 0.76
+    tags: [蜂蜜, 柚子, 养生]
+    description: "蜂蜜柚子茶清甜润喉，美容"
+  - name: "罗汉果茶"
+    image_url: "/img/dish/drinks-88.svg"
+    category: "特色饮品"
+    price: [8, 16]
+    popularity: 0.6
+    tags: [凉茶, 润喉, 养生]
+    description: "罗汉果茶清甜润肺，护嗓"
+  - name: "菊花茶"
+    image_url: "/img/dish/drinks-89.svg"
+    category: "特色饮品"
+    price: [6, 12]
+    popularity: 0.68
+    tags: [凉茶, 清热, 经典]
+    description: "菊花茶清热明目，电脑族最爱"
+  - name: "冬瓜茶"
+    image_url: "/img/dish/drinks-90.svg"
+    category: "特色饮品"
+    price: [8, 14]
+    popularity: 0.66
+    tags: [经典, 台式, 清甜]
+    description: "冬瓜茶古早味清甜，消暑"
+  - name: "仙草冻奶茶"
+    image_url: "/img/dish/drinks-91.svg"
+    category: "特色饮品"
+    price: [14, 24]
+    popularity: 0.76
+    tags: [仙草, 经典, 流行]
+    description: "仙草冻奶茶烧仙草奶茶，清凉"
+  - name: "椰果柠檬水"
+    image_url: "/img/dish/drinks-92.svg"
+    category: "特色饮品"
+    price: [10, 18]
+    popularity: 0.7
+    tags: [椰果, 柠檬, 清新]
+    description: "椰果柠檬水清爽Q弹"
+  - name: "桂花酒酿"
+    image_url: "/img/dish/drinks-93.svg"
+    category: "特色饮品"
+    price: [12, 22]
+    popularity: 0.68
+    tags: [桂花, 酒酿, 传统]
+    description: "桂花酒酿暖心暖胃，桂花香"
+  - name: "银耳雪梨汤"
+    image_url: "/img/dish/drinks-94.svg"
+    category: "特色饮品"
+    price: [14, 24]
+    popularity: 0.72
+    tags: [养生, 润肺, 甜]
+    description: "银耳雪梨汤胶原满满，清甜润肺"
+  - name: "紫薯牛奶"
+    image_url: "/img/dish/drinks-95.svg"
+    category: "特色饮品"
+    price: [16, 28]
+    popularity: 0.68
+    tags: [紫薯, 牛奶, 养生]
+    description: "紫薯牛奶紫色浪漫，香浓健康"
+  - name: "黑芝麻拿铁"
+    image_url: "/img/dish/drinks-96.svg"
+    category: "特色饮品"
+    price: [18, 30]
+    popularity: 0.66
+    tags: [黑芝麻, 咖啡, 养生]
+    description: "黑芝麻拿铁黑芝麻香，咖啡醇厚"
+  - name: "豆奶拿铁"
+    image_url: "/img/dish/drinks-97.svg"
+    category: "特色饮品"
+    price: [16, 28]
+    popularity: 0.7
+    tags: [豆奶, 咖啡, 植物基]
+    description: "豆奶拿铁植物蛋白，乳糖不耐首选"
+  - name: "椰青美式"
+    image_url: "/img/dish/drinks-98.svg"
+    category: "特色饮品"
+    price: [20, 34]
+    popularity: 0.74
+    tags: [椰子, 咖啡, 招牌]
+    description: "椰青美式椰子水咖啡，清甜提神"
+  - name: "菠萝气泡水"
+    image_url: "/img/dish/drinks-99.svg"
+    category: "特色饮品"
+    price: [12, 22]
+    popularity: 0.68
+    tags: [菠萝, 气泡, 果味]
+    description: "菠萝气泡水酸甜冰爽，夏日"
+  - name: "柠檬薄荷水"
+    image_url: "/img/dish/drinks-100.svg"
+    category: "特色饮品"
+    price: [8, 14]
+    popularity: 0.66
+    tags: [柠檬, 薄荷, 清爽]
+    description: "柠檬薄荷水清爽醒神，解渴"

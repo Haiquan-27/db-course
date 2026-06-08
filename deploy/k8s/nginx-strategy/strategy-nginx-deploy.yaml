@@ -1,0 +1,207 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: strategy-nginx-svc
+  namespace: cdp-course
+  labels:
+    app: strategy-nginx
+spec:
+  type: ClusterIP
+  ports:
+    - name: http
+      port: 8080
+      targetPort: 8080
+  selector:
+    app: strategy-nginx
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: strategy-nginx
+  namespace: cdp-course
+  labels:
+    app: strategy-nginx
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: strategy-nginx
+  template:
+    metadata:
+      labels:
+        app: strategy-nginx
+    spec:
+      containers:
+        - name: nginx
+          image: nginx:1.25-alpine
+          ports:
+            - containerPort: 8080
+              name: http
+          volumeMounts:
+            - name: nginx-config
+              mountPath: /etc/nginx/conf.d
+              readOnly: true
+          resources:
+            requests:
+              cpu: 500m
+              memory: 256Mi
+            limits:
+              cpu: 2000m
+              memory: 512Mi
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8080
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8080
+            initialDelaySeconds: 3
+            periodSeconds: 5
+      volumes:
+        - name: nginx-config
+          configMap:
+            name: strategy-nginx-config
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: strategy-nginx-config
+  namespace: cdp-course
+data:
+  default.conf: |
+    # ===== 按域名 + 路径路由到上游 K8s Service =====
+
+    # 通用代理设置
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header X-Request-ID $request_id;
+
+    # ===== 点餐平台 API =====
+    server {
+        listen 8080;
+        server_name api.dine.cdp.bbt.sspu.edu.cn;
+
+        # 餐厅/菜单 API (可缓存)
+        location ~ ^/api/v1/(restaurants|menu) {
+            proxy_pass http://dining-api-svc:8080;
+            add_header Cache-Control "public, max-age=300";
+        }
+
+        # 订单 API (不可缓存)
+        location /api/v1/orders {
+            proxy_pass http://dining-api-svc:8080;
+            add_header Cache-Control "no-store";
+        }
+
+        location / {
+            proxy_pass http://dining-api-svc:8080;
+        }
+    }
+
+    # ===== 人群包 API =====
+    server {
+        listen 8080;
+        server_name api.ad.cdp.bbt.sspu.edu.cn;
+
+        # Benchmark (允许长超时)
+        location /api/benchmark {
+            proxy_pass http://crowd-api-svc:8081;
+            proxy_read_timeout 120s;
+        }
+
+        # 人群包导出 (大文件, 长超时)
+        location /api/crowd/export {
+            proxy_pass http://crowd-api-svc:8081;
+            proxy_read_timeout 300s;
+            proxy_buffering off;
+        }
+
+        # 图扩展
+        location /api/crowd/graph {
+            proxy_pass http://crowd-api-svc:8081;
+            proxy_read_timeout 60s;
+        }
+
+        location / {
+            proxy_pass http://crowd-api-svc:8081;
+        }
+    }
+
+    # ===== 埋点 API (高吞吐优化) =====
+    server {
+        listen 8080;
+        server_name track.cdp.bbt.sspu.edu.cn;
+
+        location /api/v1/track {
+            proxy_pass http://dining-api-svc:8080;
+            proxy_read_timeout 2s;
+            proxy_buffering off;
+        }
+    }
+
+    # ===== 前端静态页面 — 点餐前端 =====
+    server {
+        listen 8080;
+        server_name dine.cdp.bbt.sspu.edu.cn;
+
+        location / {
+            proxy_pass http://dining-frontend-svc:5173;
+            proxy_intercept_errors on;
+            error_page 404 =200 /index.html;
+        }
+    }
+
+    # ===== 前端静态页面 — 广告后台 + 看板 =====
+    server {
+        listen 8080;
+        server_name ad.cdp.bbt.sspu.edu.cn dashboard.cdp.bbt.sspu.edu.cn;
+
+        location / {
+            proxy_pass http://crowd-frontend-svc:5174;
+            proxy_intercept_errors on;
+            error_page 404 =200 /index.html;
+        }
+    }
+
+    # ===== DolphinScheduler =====
+    server {
+        listen 8080;
+        server_name scheduler.cdp.bbt.sspu.edu.cn;
+
+        location / {
+            proxy_pass http://dolphinscheduler-svc:12345;
+            proxy_read_timeout 60s;
+        }
+    }
+
+    # ===== Grafana =====
+    server {
+        listen 8080;
+        server_name grafana.cdp.bbt.sspu.edu.cn;
+
+        location / {
+            proxy_pass http://grafana-svc:3000;
+            proxy_read_timeout 60s;
+        }
+    }
+
+    # Health endpoint
+    server {
+        listen 8080;
+        server_name localhost;
+
+        location /health {
+            return 200 '{"status":"ok","layer":"strategy-nginx"}';
+            add_header Content-Type application/json;
+        }
+
+        location / {
+            return 404 '{"status":"not_found"}';
+            add_header Content-Type application/json;
+        }
+    }

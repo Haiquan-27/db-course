@@ -1,0 +1,67 @@
+site_name: 餐饮广告人群包计算与导出系统
+site_description: 大数据场景下的人群包计算和导出API方案 — 教学项目文档
+site_author: DB Course Team
+site_url: https://cdp.bbt.sspu.edu.cn/docs/
+
+# Read the Docs 主题 (MkDocs 内置)
+theme:
+  name: readthedocs
+  locale: zh_CN
+  # readthedocs 主题可选配置
+  collapse_navigation: true
+  sticky_navigation: true
+  include_hidden: false
+  prev_next_buttons_location: both
+
+# 文档导航
+nav:
+  - 首页: index.md
+  - 架构设计:
+    - 系统架构总览: architecture.md
+    - 设计规格概述: specs.md
+    - 完整设计规格书: superpowers/specs/2026-06-05-crowd-packet-system-design.md
+  - 教学实验:
+    - 01. 环境搭建: tutorial/01-setup.md
+    - 02. 点餐平台: tutorial/02-dining-platform.md
+    - 03. 埋点数据流: tutorial/03-track-flow.md
+    - 04. 数据仓库: tutorial/04-hive-warehouse.md
+    - 05. Spark 人群计算: tutorial/05-spark-crowd.md
+    - 06. Neo4j 图扩展: tutorial/06-neo4j-graph.md
+    - 07. 存储性能对比: tutorial/07-storage-compare.md
+    - 08. 数据生成器: tutorial/08-data-generator.md
+
+# Markdown 扩展
+markdown_extensions:
+  - admonition
+  - codehilite:
+      guess_lang: true
+  - toc:
+      permalink: true
+      toc_depth: 4
+  - tables
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+  - pymdownx.highlight:
+      anchor_linenums: true
+  - pymdownx.inlinehilite
+  - pymdownx.tabbed:
+      alternate_style: true
+  - pymdownx.tasklist:
+      custom_checkbox: true
+
+# 插件
+plugins:
+  - search:
+      lang: zh
+
+# 额外配置
+extra_css: []
+extra_javascript: []
+repo_url: https://github.com/db-course/crowd-packet-system
+edit_uri: edit/main/docs/
+
+# 版权
+copyright: Copyright &copy; 2026 DB Course Team. 教学项目.

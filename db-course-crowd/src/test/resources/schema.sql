@@ -1,0 +1,55 @@
+-- Schema for H2 in-memory database (MySQL compatibility mode)
+-- Crowd Packet Platform tables
+
+CREATE TABLE IF NOT EXISTS t_crowd_meta (
+    crowd_id VARCHAR(128) PRIMARY KEY,
+    name VARCHAR(256),
+    description VARCHAR(2048),
+    dimensions VARCHAR(1024),
+    user_count BIGINT DEFAULT 0,
+    gen_time DATETIME,
+    expire_time DATETIME,
+    storage_type VARCHAR(32)
+);
+
+CREATE TABLE IF NOT EXISTS t_crowd_user (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    crowd_id VARCHAR(128) NOT NULL,
+    user_id VARCHAR(64) NOT NULL,
+    device_id VARCHAR(64),
+    tags VARCHAR(1024),
+    add_time DATETIME
+);
+
+CREATE TABLE IF NOT EXISTS t_user_graph_edge (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    user_a VARCHAR(64) NOT NULL,
+    user_b VARCHAR(64) NOT NULL,
+    relationship_type VARCHAR(32),
+    weight DECIMAL(5,2) DEFAULT 1.0
+);
+
+CREATE TABLE IF NOT EXISTS t_ad_creative (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    ad_id VARCHAR(64) NOT NULL,
+    advertiser_id VARCHAR(64),
+    campaign_id VARCHAR(64),
+    title VARCHAR(512),
+    content TEXT,
+    targeting TEXT,
+    stats TEXT,
+    status VARCHAR(32),
+    create_time DATETIME,
+    update_time DATETIME
+);
+
+CREATE TABLE IF NOT EXISTS t_user (
+    user_id VARCHAR(64) PRIMARY KEY,
+    phone VARCHAR(20) NOT NULL UNIQUE,
+    nickname VARCHAR(128),
+    avatar_url VARCHAR(512),
+    city VARCHAR(64),
+    district VARCHAR(64),
+    register_time DATETIME,
+    password_hash VARCHAR(128)
+);

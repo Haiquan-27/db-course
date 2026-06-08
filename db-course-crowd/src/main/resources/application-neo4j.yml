@@ -1,0 +1,8 @@
+crowd:
+  graph: neo4j
+
+neo4j:
+  uri: bolt://localhost:7687
+  username: neo4j
+  password: neo4j
+  database: ref-graph

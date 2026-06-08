@@ -1,0 +1,190 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: stu-a-sa
+  namespace: cdp-course
+  labels:
+    student: stu-a
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: stu-b-sa
+  namespace: cdp-course
+  labels:
+    student: stu-b
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: stu-c-sa
+  namespace: cdp-course
+  labels:
+    student: stu-c
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: stu-a-role
+  namespace: cdp-course
+  labels:
+    student: stu-a
+rules:
+  # Student can fully manage their own pods, jobs, configmaps
+  - apiGroups: [""]
+    resources: ["pods", "pods/log", "pods/status", "configmaps", "secrets", "serviceaccounts"]
+    verbs: ["create", "get", "list", "watch", "update", "patch", "delete"]
+    resourceNames:
+      - "stu-a-*"
+  - apiGroups: [""]
+    resources: ["pods", "pods/log", "configmaps"]
+    verbs: ["get", "list", "watch"]
+    resourceNames: []
+  - apiGroups: ["batch"]
+    resources: ["jobs", "cronjobs"]
+    verbs: ["create", "get", "list", "watch", "update", "patch", "delete"]
+    resourceNames:
+      - "stu-a-*"
+  - apiGroups: ["batch"]
+    resources: ["jobs", "cronjobs"]
+    verbs: ["get", "list", "watch"]
+    resourceNames: []
+  # Can read shared infrastructure (read-only)
+  - apiGroups: [""]
+    resources: ["pods", "services", "endpoints", "configmaps", "persistentvolumeclaims"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["apps"]
+    resources: ["deployments", "statefulsets"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["networking.k8s.io"]
+    resources: ["ingresses"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["autoscaling"]
+    resources: ["horizontalpodautoscalers"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: stu-b-role
+  namespace: cdp-course
+  labels:
+    student: stu-b
+rules:
+  - apiGroups: [""]
+    resources: ["pods", "pods/log", "pods/status", "configmaps", "secrets", "serviceaccounts"]
+    verbs: ["create", "get", "list", "watch", "update", "patch", "delete"]
+    resourceNames:
+      - "stu-b-*"
+  - apiGroups: [""]
+    resources: ["pods", "pods/log", "configmaps"]
+    verbs: ["get", "list", "watch"]
+    resourceNames: []
+  - apiGroups: ["batch"]
+    resources: ["jobs", "cronjobs"]
+    verbs: ["create", "get", "list", "watch", "update", "patch", "delete"]
+    resourceNames:
+      - "stu-b-*"
+  - apiGroups: ["batch"]
+    resources: ["jobs", "cronjobs"]
+    verbs: ["get", "list", "watch"]
+    resourceNames: []
+  - apiGroups: [""]
+    resources: ["pods", "services", "endpoints", "configmaps", "persistentvolumeclaims"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["apps"]
+    resources: ["deployments", "statefulsets"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["networking.k8s.io"]
+    resources: ["ingresses"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["autoscaling"]
+    resources: ["horizontalpodautoscalers"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: stu-c-role
+  namespace: cdp-course
+  labels:
+    student: stu-c
+rules:
+  - apiGroups: [""]
+    resources: ["pods", "pods/log", "pods/status", "configmaps", "secrets", "serviceaccounts"]
+    verbs: ["create", "get", "list", "watch", "update", "patch", "delete"]
+    resourceNames:
+      - "stu-c-*"
+  - apiGroups: [""]
+    resources: ["pods", "pods/log", "configmaps"]
+    verbs: ["get", "list", "watch"]
+    resourceNames: []
+  - apiGroups: ["batch"]
+    resources: ["jobs", "cronjobs"]
+    verbs: ["create", "get", "list", "watch", "update", "patch", "delete"]
+    resourceNames:
+      - "stu-c-*"
+  - apiGroups: ["batch"]
+    resources: ["jobs", "cronjobs"]
+    verbs: ["get", "list", "watch"]
+    resourceNames: []
+  - apiGroups: [""]
+    resources: ["pods", "services", "endpoints", "configmaps", "persistentvolumeclaims"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["apps"]
+    resources: ["deployments", "statefulsets"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["networking.k8s.io"]
+    resources: ["ingresses"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["autoscaling"]
+    resources: ["horizontalpodautoscalers"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: stu-a-binding
+  namespace: cdp-course
+  labels:
+    student: stu-a
+subjects:
+  - kind: ServiceAccount
+    name: stu-a-sa
+    namespace: cdp-course
+roleRef:
+  kind: Role
+  name: stu-a-role
+  apiGroup: rbac.authorization.k8s.io
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: stu-b-binding
+  namespace: cdp-course
+  labels:
+    student: stu-b
+subjects:
+  - kind: ServiceAccount
+    name: stu-b-sa
+    namespace: cdp-course
+roleRef:
+  kind: Role
+  name: stu-b-role
+  apiGroup: rbac.authorization.k8s.io
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: stu-c-binding
+  namespace: cdp-course
+  labels:
+    student: stu-c
+subjects:
+  - kind: ServiceAccount
+    name: stu-c-sa
+    namespace: cdp-course
+roleRef:
+  kind: Role
+  name: stu-c-role
+  apiGroup: rbac.authorization.k8s.io

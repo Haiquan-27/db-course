@@ -1,0 +1,49 @@
+# Java / Maven
+target/
+*.class
+*.jar
+*.war
+*.ear
+*.log
+*.gz
+!.mvn/wrapper/maven-wrapper.jar
+
+# IDE
+.idea/
+*.iml
+*.iws
+*.ipr
+.vscode/
+.settings/
+.classpath
+.project
+.factorypath
+*.swp
+*.swo
+*~
+
+# Node.js
+node_modules/
+dist/
+*.local
+
+# Python / Docs
+.venv/
+__pycache__/
+*.pyc
+site/
+
+# Tools
+.playwright-mcp/
+
+# Kubernetes / Secrets
+student.yaml
+teacher.yaml
+*.kubeconfig
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Claude Code
+.claude/

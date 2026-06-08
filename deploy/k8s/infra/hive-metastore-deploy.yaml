@@ -1,0 +1,87 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: hive-metastore
+  namespace: cdp-course
+  labels:
+    app: hive-metastore
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: hive-metastore
+  template:
+    metadata:
+      labels:
+        app: hive-metastore
+    spec:
+      containers:
+        - name: hive-metastore
+          image: bde2020/hive:2.3.2-postgresql-metastore
+          ports:
+            - containerPort: 9083
+              name: thrift
+          env:
+            - name: HIVE_CORE_CONF_javax_jdo_option_ConnectionURL
+              value: "jdbc:postgresql://hive-metastore-db:5432/metastore"
+            - name: HIVE_CORE_CONF_javax_jdo_option_ConnectionDriverName
+              value: "org.postgresql.Driver"
+            - name: HIVE_CORE_CONF_javax_jdo_option_ConnectionUserName
+              value: "hive"
+            - name: HIVE_CORE_CONF_javax_jdo_option_ConnectionPassword
+              value: "hive"
+            - name: HIVE_CORE_CONF_datanucleus_autoCreateSchema
+              value: "true"
+            - name: HIVE_METASTORE_WAREHOUSE_DIR
+              value: "hdfs://hdfs-namenode-svc:9000/user/hive/warehouse"
+            - name: SERVICE_PRECONDITION
+              value: "hdfs-namenode-svc:9870"
+          resources:
+            requests:
+              cpu: 200m
+              memory: 512Mi
+            limits:
+              cpu: 1000m
+              memory: 1Gi
+          livenessProbe:
+            tcpSocket:
+              port: 9083
+            initialDelaySeconds: 60
+            periodSeconds: 20
+          readinessProbe:
+            tcpSocket:
+              port: 9083
+            initialDelaySeconds: 30
+            periodSeconds: 15
+        - name: jmx-exporter
+          image: bitnami/jmx-exporter:1.0.1
+          ports:
+            - containerPort: 9310
+              name: metrics
+          command: ["java", "-jar", "jmx_prometheus_httpserver.jar", "9310", "/etc/jmx-exporter/hadoop.yml"]
+          volumeMounts:
+            - name: jmx-config
+              mountPath: /etc/jmx-exporter
+      volumes:
+        - name: jmx-config
+          configMap:
+            name: jmx-exporter-config
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: hive-metastore-svc
+  namespace: cdp-course
+  labels:
+    app: hive-metastore
+spec:
+  type: ClusterIP
+  ports:
+    - name: thrift
+      port: 9083
+      targetPort: 9083
+    - name: jmx
+      port: 9310
+      targetPort: 9310
+  selector:
+    app: hive-metastore

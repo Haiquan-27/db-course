@@ -1,0 +1,21 @@
+{
+  "name": "db-course-data-generator",
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Data generator for db-course dining platform crowd-packet teaching project",
+  "keywords": ["data-generator", "playwright", "crowd-packet", "db-course"],
+  "license": "MIT",
+  "dependencies": {
+    "playwright": "1.42",
+    "yaml": "2.3",
+    "csv-parse": "5.5",
+    "axios": "1.6",
+    "commander": "12.0",
+    "chalk": "5.3"
+  },
+  "scripts": {
+    "generate-seed-sql": "node generate-seed-sql.js",
+    "generate-events": "node master-coordinator.js",
+    "validate": "node validate-data.js"
+  }
+}

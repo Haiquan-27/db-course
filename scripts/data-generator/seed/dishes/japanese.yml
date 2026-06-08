@@ -1,0 +1,843 @@
+# 日料菜品种子数据
+cuisine: 日料
+dishes:
+  - name: "三文鱼寿司"
+    image_url: "/img/dish/japanese-01.svg"
+    category: "寿司"
+    price: [12, 28]
+    popularity: 0.92
+    tags: [招牌, 经典, 鲜]
+    description: "新鲜三文鱼厚切寿司，入口即化"
+  - name: "金枪鱼寿司"
+    image_url: "/img/dish/japanese-02.svg"
+    category: "寿司"
+    price: [16, 36]
+    popularity: 0.85
+    tags: [鲜, 经典]
+    description: "金枪鱼赤身寿司，鲜美醇厚"
+  - name: "鳗鱼寿司"
+    image_url: "/img/dish/japanese-03.svg"
+    category: "寿司"
+    price: [18, 38]
+    popularity: 0.88
+    tags: [招牌, 烤, 甜]
+    description: "蒲烧鳗鱼寿司，甜香肥美"
+  - name: "甜虾寿司"
+    image_url: "/img/dish/japanese-04.svg"
+    category: "寿司"
+    price: [14, 32]
+    popularity: 0.82
+    tags: [鲜, 甜, 经典]
+    description: "北海道甜虾寿司，清甜弹牙"
+  - name: "北极贝寿司"
+    image_url: "/img/dish/japanese-05.svg"
+    category: "寿司"
+    price: [14, 30]
+    popularity: 0.8
+    tags: [鲜, 脆]
+    description: "北极贝寿司爽脆，鲜甜可口"
+  - name: "蟹籽寿司"
+    image_url: "/img/dish/japanese-06.svg"
+    category: "寿司"
+    price: [10, 22]
+    popularity: 0.78
+    tags: [脆, 鲜, 经典]
+    description: "蟹籽寿司爆裂口感，鲜美多汁"
+  - name: "玉子寿司"
+    image_url: "/img/dish/japanese-07.svg"
+    category: "寿司"
+    price: [8, 16]
+    popularity: 0.72
+    tags: [甜, 经典, 蛋]
+    description: "厚蛋烧寿司，香甜软嫩"
+  - name: "三文鱼腩寿司"
+    image_url: "/img/dish/japanese-08.svg"
+    category: "寿司"
+    price: [18, 42]
+    popularity: 0.86
+    tags: [招牌, 肥美, 鲜]
+    description: "三文鱼腩油脂丰富，入口即化"
+  - name: "鲷鱼寿司"
+    image_url: "/img/dish/japanese-09.svg"
+    category: "寿司"
+    price: [14, 30]
+    popularity: 0.74
+    tags: [鲜, 清爽]
+    description: "真鲷寿司肉质紧实，清爽鲜甜"
+  - name: "帆立贝寿司"
+    image_url: "/img/dish/japanese-10.svg"
+    category: "寿司"
+    price: [16, 36]
+    popularity: 0.8
+    tags: [鲜, 甜, 招牌]
+    description: "帆立贝柱寿司，鲜甜弹牙"
+  - name: "海胆寿司"
+    image_url: "/img/dish/japanese-11.svg"
+    category: "寿司"
+    price: [28, 68]
+    popularity: 0.78
+    tags: [高档, 鲜, 甜]
+    description: "马粪海胆寿司，入口即化甘甜"
+  - name: "三文鱼籽寿司"
+    image_url: "/img/dish/japanese-12.svg"
+    category: "寿司"
+    price: [18, 38]
+    popularity: 0.82
+    tags: [爆浆, 鲜, 招牌]
+    description: "三文鱼籽军舰，爆浆鲜美"
+  - name: "吞拿鱼沙拉寿司"
+    image_url: "/img/dish/japanese-13.svg"
+    category: "寿司"
+    price: [10, 22]
+    popularity: 0.7
+    tags: [经典, 沙拉, 鲜]
+    description: "吞拿鱼沙拉寿司卷，清爽可口"
+  - name: "加州卷"
+    image_url: "/img/dish/japanese-14.svg"
+    category: "寿司"
+    price: [12, 28]
+    popularity: 0.78
+    tags: [经典, 创新, 招牌]
+    description: "加州卷蟹籽牛油果，美式经典"
+  - name: "牛油果三文鱼卷"
+    image_url: "/img/dish/japanese-15.svg"
+    category: "寿司"
+    price: [14, 32]
+    popularity: 0.8
+    tags: [招牌, 创新, 健康]
+    description: "牛油果三文鱼卷，绵密鲜美"
+  - name: "炸虾天妇罗卷"
+    image_url: "/img/dish/japanese-16.svg"
+    category: "寿司"
+    price: [14, 30]
+    popularity: 0.76
+    tags: [酥, 鲜, 卷]
+    description: "炸虾天妇罗卷外酥里嫩"
+  - name: "鳗鱼牛油果卷"
+    image_url: "/img/dish/japanese-17.svg"
+    category: "寿司"
+    price: [16, 36]
+    popularity: 0.74
+    tags: [招牌, 卷, 创新]
+    description: "鳗鱼牛油果卷，肥美绵密"
+  - name: "辣味金枪鱼卷"
+    image_url: "/img/dish/japanese-18.svg"
+    category: "寿司"
+    price: [12, 28]
+    popularity: 0.68
+    tags: [辣, 卷, 创新]
+    description: "辣味金枪鱼卷微辣提鲜"
+  - name: "樱花卷"
+    image_url: "/img/dish/japanese-19.svg"
+    category: "寿司"
+    price: [10, 22]
+    popularity: 0.65
+    tags: [甜, 卷, 粉色]
+    description: "樱花卷粉色浪漫，甜甜美美"
+  - name: "龙卷"
+    image_url: "/img/dish/japanese-20.svg"
+    category: "寿司"
+    price: [16, 36]
+    popularity: 0.74
+    tags: [招牌, 卷, 炸虾]
+    description: "龙卷炸虾天妇罗裹鳗鱼，霸气"
+  - name: "彩虹卷"
+    image_url: "/img/dish/japanese-21.svg"
+    category: "寿司"
+    price: [18, 38]
+    popularity: 0.72
+    tags: [招牌, 卷, 多彩]
+    description: "彩虹卷多种鱼生覆盖，色彩缤纷"
+  - name: "铁火卷"
+    image_url: "/img/dish/japanese-22.svg"
+    category: "寿司"
+    price: [12, 26]
+    popularity: 0.7
+    tags: [经典, 卷, 金枪鱼]
+    description: "铁火卷金枪鱼碎卷，经典素卷"
+  - name: "中卷"
+    image_url: "/img/dish/japanese-23.svg"
+    category: "寿司"
+    price: [8, 18]
+    popularity: 0.66
+    tags: [经典, 卷, 家常]
+    description: "黄瓜蟹肉棒卷物，入门经典"
+  - name: "细卷"
+    image_url: "/img/dish/japanese-24.svg"
+    category: "寿司"
+    price: [6, 14]
+    popularity: 0.62
+    tags: [经典, 小卷]
+    description: "黄瓜细卷清爽，简单纯粹"
+  - name: "手卷"
+    image_url: "/img/dish/japanese-25.svg"
+    category: "寿司"
+    price: [12, 26]
+    popularity: 0.74
+    tags: [经典, 鲜, 海苔]
+    description: "海苔手卷现做，内馅丰富鲜脆"
+  - name: "三文鱼刺身"
+    image_url: "/img/dish/japanese-26.svg"
+    category: "刺身"
+    price: [38, 78]
+    popularity: 0.95
+    tags: [招牌, 经典, 必点]
+    description: "挪威三文鱼刺身，肥美鲜甜"
+  - name: "金枪鱼刺身"
+    image_url: "/img/dish/japanese-27.svg"
+    category: "刺身"
+    price: [48, 98]
+    popularity: 0.88
+    tags: [招牌, 经典, 鲜]
+    description: "金枪鱼赤身刺身，肉质紧实鲜美"
+  - name: "甜虾刺身"
+    image_url: "/img/dish/japanese-28.svg"
+    category: "刺身"
+    price: [36, 68]
+    popularity: 0.85
+    tags: [鲜, 甜, 经典]
+    description: "北海道甜虾刺身，清甜Q弹"
+  - name: "北极贝刺身"
+    image_url: "/img/dish/japanese-29.svg"
+    category: "刺身"
+    price: [32, 62]
+    popularity: 0.82
+    tags: [脆, 鲜, 经典]
+    description: "加拿大北极贝刺身，爽脆鲜甜"
+  - name: "章鱼刺身"
+    image_url: "/img/dish/japanese-30.svg"
+    category: "刺身"
+    price: [28, 52]
+    popularity: 0.74
+    tags: [Q弹, 鲜, 经典]
+    description: "章鱼刺身Q弹，蘸酱油芥末"
+  - name: "鲷鱼刺身"
+    image_url: "/img/dish/japanese-31.svg"
+    category: "刺身"
+    price: [36, 68]
+    popularity: 0.78
+    tags: [鲜, 清爽, 经典]
+    description: "真鲷刺身肉质紧实，清爽鲜美"
+  - name: "帆立贝刺身"
+    image_url: "/img/dish/japanese-32.svg"
+    category: "刺身"
+    price: [38, 76]
+    popularity: 0.82
+    tags: [招牌, 鲜, 甜]
+    description: "北海道帆立贝刺身，鲜甜弹牙"
+  - name: "海胆刺身"
+    image_url: "/img/dish/japanese-33.svg"
+    category: "刺身"
+    price: [58, 128]
+    popularity: 0.8
+    tags: [高档, 鲜, 甜, 招牌]
+    description: "马粪海胆刺身，甘甜浓郁入口即化"
+  - name: "三文鱼腩刺身"
+    image_url: "/img/dish/japanese-34.svg"
+    category: "刺身"
+    price: [48, 98]
+    popularity: 0.88
+    tags: [招牌, 肥美, 经典]
+    description: "三文鱼腩油脂最丰富，入口即化"
+  - name: "金枪鱼大腩"
+    image_url: "/img/dish/japanese-35.svg"
+    category: "刺身"
+    price: [88, 188]
+    popularity: 0.76
+    tags: [高档, 极品, 入口即化]
+    description: "金枪鱼大腩雪花纹理，入口即化"
+  - name: "鲣鱼刺身"
+    image_url: "/img/dish/japanese-36.svg"
+    category: "刺身"
+    price: [28, 52]
+    popularity: 0.66
+    tags: [经典, 鲜, 轻烧]
+    description: "鲣鱼刺身轻烧表面，独特风味"
+  - name: "鰤鱼刺身"
+    image_url: "/img/dish/japanese-37.svg"
+    category: "刺身"
+    price: [38, 72]
+    popularity: 0.72
+    tags: [鲜, 冬季, 经典]
+    description: "冬季鰤鱼脂肥肉嫩，鲜美至极"
+  - name: "带子刺身"
+    image_url: "/img/dish/japanese-38.svg"
+    category: "刺身"
+    price: [32, 62]
+    popularity: 0.78
+    tags: [鲜, 甜, 招牌]
+    description: "鲜带子刺身肉厚甘甜，弹牙"
+  - name: "赤贝刺身"
+    image_url: "/img/dish/japanese-39.svg"
+    category: "刺身"
+    price: [34, 64]
+    popularity: 0.7
+    tags: [脆, 鲜, 经典]
+    description: "赤贝刺身爽脆，海洋味道浓郁"
+  - name: "螺肉刺身"
+    image_url: "/img/dish/japanese-40.svg"
+    category: "刺身"
+    price: [28, 52]
+    popularity: 0.64
+    tags: [脆, 鲜]
+    description: "荣螺刺身爽脆，口感独特"
+  - name: "蟹肉刺身"
+    image_url: "/img/dish/japanese-41.svg"
+    category: "刺身"
+    price: [48, 98]
+    popularity: 0.72
+    tags: [高档, 鲜, 甜]
+    description: "帝王蟹腿刺身，肉甜弹牙"
+  - name: "龙虾刺身"
+    image_url: "/img/dish/japanese-42.svg"
+    category: "刺身"
+    price: [128, 288]
+    popularity: 0.6
+    tags: [高档, 极品, 鲜]
+    description: "澳龙刺身晶莹剔透，鲜甜极致"
+  - name: "马肉刺身"
+    image_url: "/img/dish/japanese-43.svg"
+    category: "刺身"
+    price: [42, 82]
+    popularity: 0.54
+    tags: [特色, 鲜, 熊本]
+    description: "马肉刺身清爽低脂，熊本特色"
+  - name: "鸡肉刺身"
+    image_url: "/img/dish/japanese-44.svg"
+    category: "刺身"
+    price: [28, 52]
+    popularity: 0.5
+    tags: [特色, 鲜, 九州]
+    description: "生鸡肉刺身，九州特产稀有美味"
+  - name: "河豚刺身"
+    image_url: "/img/dish/japanese-45.svg"
+    category: "刺身"
+    price: [88, 188]
+    popularity: 0.56
+    tags: [高档, 极品, 稀有]
+    description: "河豚刺身薄切晶莹，弹牙鲜美"
+  - name: "蒲烧鳗鱼"
+    image_url: "/img/dish/japanese-46.svg"
+    category: "烤物"
+    price: [48, 88]
+    popularity: 0.92
+    tags: [招牌, 经典, 甜]
+    description: "蒲烧鳗鱼肥美多汁，甜香浓郁"
+  - name: "盐烤三文鱼"
+    image_url: "/img/dish/japanese-47.svg"
+    category: "烤物"
+    price: [32, 58]
+    popularity: 0.82
+    tags: [经典, 盐烤, 鲜]
+    description: "盐烤三文鱼外焦里嫩，原汁原味"
+  - name: "盐烤青花鱼"
+    image_url: "/img/dish/japanese-48.svg"
+    category: "烤物"
+    price: [22, 42]
+    popularity: 0.78
+    tags: [经典, 盐烤, 鲜]
+    description: "盐烤青花鱼油脂丰富，配萝卜泥"
+  - name: "盐烤秋刀鱼"
+    image_url: "/img/dish/japanese-49.svg"
+    category: "烤物"
+    price: [18, 32]
+    popularity: 0.76
+    tags: [经典, 盐烤, 秋]
+    description: "盐烤秋刀鱼微苦回甘，秋季风味"
+  - name: "烤鸡肉串"
+    image_url: "/img/dish/japanese-50.svg"
+    category: "烤物"
+    price: [12, 24]
+    popularity: 0.8
+    tags: [经典, 串, 酱烤]
+    description: "日式烤鸡肉串，酱香入味"
+  - name: "烤牛舌"
+    image_url: "/img/dish/japanese-51.svg"
+    category: "烤物"
+    price: [28, 52]
+    popularity: 0.82
+    tags: [招牌, 厚切, 嫩]
+    description: "厚切牛舌炭火慢烤，外焦里嫩"
+  - name: "烤和牛串"
+    image_url: "/img/dish/japanese-52.svg"
+    category: "烤物"
+    price: [38, 78]
+    popularity: 0.78
+    tags: [高档, 嫩, 招牌]
+    description: "和牛串炭火烤制，油脂爆香"
+  - name: "烤鳗鱼肝"
+    image_url: "/img/dish/japanese-53.svg"
+    category: "烤物"
+    price: [18, 36]
+    popularity: 0.58
+    tags: [稀有, 特色, 鲜]
+    description: "烤鳗鱼肝稀有部位，浓郁鲜美"
+  - name: "烤银杏"
+    image_url: "/img/dish/japanese-54.svg"
+    category: "烤物"
+    price: [12, 22]
+    popularity: 0.56
+    tags: [盐烤, 下酒, 特色]
+    description: "盐烤银杏软糯微苦，日本酒绝配"
+  - name: "烤饭团"
+    image_url: "/img/dish/japanese-55.svg"
+    category: "烤物"
+    price: [8, 16]
+    popularity: 0.62
+    tags: [经典, 主食, 酱烤]
+    description: "烤饭团外层焦脆，酱香四溢"
+  - name: "烤芝士年糕"
+    image_url: "/img/dish/japanese-56.svg"
+    category: "烤物"
+    price: [10, 20]
+    popularity: 0.68
+    tags: [芝士, 糯, 流行]
+    description: "烤芝士年糕拉丝，外脆里糯"
+  - name: "串烧拼盘"
+    image_url: "/img/dish/japanese-57.svg"
+    category: "烤物"
+    price: [28, 52]
+    popularity: 0.78
+    tags: [招牌, 拼盘, 串]
+    description: "串烧拼盘五种串烧，一次满足"
+  - name: "烤鸡皮"
+    image_url: "/img/dish/japanese-58.svg"
+    category: "烤物"
+    price: [10, 18]
+    popularity: 0.66
+    tags: [脆, 香, 串]
+    description: "烤鸡皮焦脆，下酒好物"
+  - name: "烤鸡翅"
+    image_url: "/img/dish/japanese-59.svg"
+    category: "烤物"
+    price: [12, 24]
+    popularity: 0.72
+    tags: [经典, 香, 串]
+    description: "烤鸡翅盐烧或酱烧，经典居酒屋"
+  - name: "烤五花肉"
+    image_url: "/img/dish/japanese-60.svg"
+    category: "烤物"
+    price: [14, 26]
+    popularity: 0.7
+    tags: [香, 串, 经典]
+    description: "烤五花肉油脂焦香，搭配生菜"
+  - name: "烤葱段鸡肉"
+    image_url: "/img/dish/japanese-61.svg"
+    category: "烤物"
+    price: [12, 22]
+    popularity: 0.68
+    tags: [经典, 串, 葱香]
+    description: "葱段鸡肉串，葱香肉嫩"
+  - name: "烤香菇"
+    image_url: "/img/dish/japanese-62.svg"
+    category: "烤物"
+    price: [8, 16]
+    popularity: 0.6
+    tags: [素菜, 经典, 鲜]
+    description: "烤香菇伞中藏黄油酱油，鲜美"
+  - name: "烤芦笋"
+    image_url: "/img/dish/japanese-63.svg"
+    category: "烤物"
+    price: [10, 20]
+    popularity: 0.58
+    tags: [素菜, 清爽, 健康]
+    description: "烤芦笋焦香清爽，健康美味"
+  - name: "天妇罗拼盘"
+    image_url: "/img/dish/japanese-64.svg"
+    category: "炸物"
+    price: [32, 62]
+    popularity: 0.88
+    tags: [招牌, 经典, 酥]
+    description: "天妇罗拼盘虾鱼蔬菜，外酥里嫩"
+  - name: "炸虾天妇罗"
+    image_url: "/img/dish/japanese-65.svg"
+    category: "炸物"
+    price: [22, 42]
+    popularity: 0.85
+    tags: [招牌, 酥, 经典]
+    description: "大虾天妇罗面衣轻盈，虾肉弹牙"
+  - name: "炸猪排"
+    image_url: "/img/dish/japanese-66.svg"
+    category: "炸物"
+    price: [28, 52]
+    popularity: 0.82
+    tags: [招牌, 经典, 酥]
+    description: "日式炸猪排厚实酥脆，配酱汁"
+  - name: "炸鸡块"
+    image_url: "/img/dish/japanese-67.svg"
+    category: "炸物"
+    price: [18, 32]
+    popularity: 0.8
+    tags: [经典, 酥, 多汁]
+    description: "日式炸鸡块外酥里嫩，柠檬解腻"
+  - name: "炸豆腐"
+    image_url: "/img/dish/japanese-68.svg"
+    category: "炸物"
+    price: [12, 22]
+    popularity: 0.72
+    tags: [素菜, 酥, 嫩]
+    description: "炸豆腐外酥里嫩，蘸酱清爽"
+  - name: "炸鱿鱼须"
+    image_url: "/img/dish/japanese-69.svg"
+    category: "炸物"
+    price: [18, 32]
+    popularity: 0.72
+    tags: [酥, 鲜, 经典]
+    description: "炸鱿鱼须酥脆弹牙，下酒佳品"
+  - name: "可乐饼"
+    image_url: "/img/dish/japanese-70.svg"
+    category: "炸物"
+    price: [10, 20]
+    popularity: 0.7
+    tags: [经典, 酥, 西式]
+    description: "可乐饼土豆奶油馅，外酥里软"
+  - name: "炸生蚝"
+    image_url: "/img/dish/japanese-71.svg"
+    category: "炸物"
+    price: [18, 34]
+    popularity: 0.66
+    tags: [酥, 鲜, 经典]
+    description: "炸生蚝外酥里嫩，蚝汁鲜美"
+  - name: "炸蟹肉奶油饼"
+    image_url: "/img/dish/japanese-72.svg"
+    category: "炸物"
+    price: [12, 24]
+    popularity: 0.68
+    tags: [酥, 奶油, 经典]
+    description: "蟹肉奶油饼奶香浓郁，外酥内滑"
+  - name: "炸蔬菜天妇罗"
+    image_url: "/img/dish/japanese-73.svg"
+    category: "炸物"
+    price: [16, 28]
+    popularity: 0.72
+    tags: [素菜, 酥, 健康]
+    description: "蔬菜天妇罗清甜，面衣轻盈"
+  - name: "炸红薯"
+    image_url: "/img/dish/japanese-74.svg"
+    category: "炸物"
+    price: [10, 18]
+    popularity: 0.62
+    tags: [甜, 酥, 素菜]
+    description: "炸红薯条甘甜酥脆"
+  - name: "炸南瓜"
+    image_url: "/img/dish/japanese-75.svg"
+    category: "炸物"
+    price: [10, 18]
+    popularity: 0.6
+    tags: [甜, 酥, 素菜]
+    description: "炸南瓜天妇罗，外酥里糯"
+  - name: "炸竹轮"
+    image_url: "/img/dish/japanese-76.svg"
+    category: "炸物"
+    price: [10, 18]
+    popularity: 0.56
+    tags: [经典, 鱼糜, 串]
+    description: "炸竹轮鱼饼外酥，鱼香弹牙"
+  - name: "炸薯条"
+    image_url: "/img/dish/japanese-77.svg"
+    category: "炸物"
+    price: [8, 16]
+    popularity: 0.66
+    tags: [经典, 酥, 主食]
+    description: "日式粗薯条外酥里软"
+  - name: "紫薯天妇罗"
+    image_url: "/img/dish/japanese-78.svg"
+    category: "炸物"
+    price: [12, 22]
+    popularity: 0.6
+    tags: [甜, 酥, 紫薯]
+    description: "紫薯天妇罗香甜软糯"
+  - name: "寿喜锅"
+    image_url: "/img/dish/japanese-79.svg"
+    category: "煮物"
+    price: [68, 148]
+    popularity: 0.9
+    tags: [招牌, 经典, 暖]
+    description: "寿喜锅和牛蔬菜，蘸生蛋液绝配"
+  - name: "味噌汤"
+    image_url: "/img/dish/japanese-80.svg"
+    category: "煮物"
+    price: [8, 18]
+    popularity: 0.78
+    tags: [经典, 清淡, 暖]
+    description: "日式味噌汤豆腐海带，简单暖胃"
+  - name: "关东煮"
+    image_url: "/img/dish/japanese-81.svg"
+    category: "煮物"
+    price: [12, 28]
+    popularity: 0.74
+    tags: [经典, 暖, 串]
+    description: "关东煮萝卜鸡蛋鱼饼，汤鲜暖身"
+  - name: "煮鲭鱼"
+    image_url: "/img/dish/japanese-82.svg"
+    category: "煮物"
+    price: [22, 42]
+    popularity: 0.7
+    tags: [经典, 煮, 味噌]
+    description: "味噌煮鲭鱼，鲜美下饭日本家常味"
+  - name: "土豆炖肉"
+    image_url: "/img/dish/japanese-83.svg"
+    category: "煮物"
+    price: [18, 32]
+    popularity: 0.72
+    tags: [经典, 家常, 暖]
+    description: "肉じゃが土豆炖肉，日式妈妈味"
+  - name: "煮南瓜"
+    image_url: "/img/dish/japanese-84.svg"
+    category: "煮物"
+    price: [10, 18]
+    popularity: 0.6
+    tags: [甜, 家常, 素菜]
+    description: "日式煮南瓜甜酱油调味，软糯"
+  - name: "筑前煮"
+    image_url: "/img/dish/japanese-85.svg"
+    category: "煮物"
+    price: [18, 32]
+    popularity: 0.62
+    tags: [经典, 家常, 健康]
+    description: "筑前煮鸡腿蔬菜根茎，家常丰盛"
+  - name: "茶碗蒸"
+    image_url: "/img/dish/japanese-86.svg"
+    category: "煮物"
+    price: [12, 24]
+    popularity: 0.78
+    tags: [招牌, 嫩, 鲜]
+    description: "茶碗蒸蛋嫩滑，虾仁银杏香菇"
+  - name: "蒸蛋"
+    image_url: "/img/dish/japanese-87.svg"
+    category: "煮物"
+    price: [10, 18]
+    popularity: 0.68
+    tags: [嫩, 家常, 经典]
+    description: "日式蒸蛋嫩滑如布丁"
+  - name: "螃蟹奶油可乐饼"
+    image_url: "/img/dish/japanese-88.svg"
+    category: "煮物"
+    price: [14, 28]
+    popularity: 0.58
+    tags: [炸, 奶油, 蟹]
+    description: "螃蟹奶油可乐饼外酥里嫩"
+  - name: "豚骨拉面"
+    image_url: "/img/dish/japanese-89.svg"
+    category: "主食"
+    price: [28, 52]
+    popularity: 0.92
+    tags: [招牌, 经典, 浓汤]
+    description: "豚骨拉面汤浓味鲜，叉烧溏心蛋"
+  - name: "味噌拉面"
+    image_url: "/img/dish/japanese-90.svg"
+    category: "主食"
+    price: [26, 48]
+    popularity: 0.82
+    tags: [经典, 味噌, 暖]
+    description: "味噌拉面汤底浓郁，配料丰富"
+  - name: "酱油拉面"
+    image_url: "/img/dish/japanese-91.svg"
+    category: "主食"
+    price: [24, 42]
+    popularity: 0.78
+    tags: [经典, 清汤, 传统]
+    description: "酱油拉面鸡汤清透，传统经典"
+  - name: "盐味拉面"
+    image_url: "/img/dish/japanese-92.svg"
+    category: "主食"
+    price: [24, 42]
+    popularity: 0.72
+    tags: [经典, 清汤, 淡雅]
+    description: "盐味拉面汤清味雅，突出本味"
+  - name: "沾面"
+    image_url: "/img/dish/japanese-93.svg"
+    category: "主食"
+    price: [28, 52]
+    popularity: 0.76
+    tags: [招牌, 创新, 浓厚]
+    description: "沾面面条冰镇弹牙，蘸厚汤食用"
+  - name: "咖喱饭"
+    image_url: "/img/dish/japanese-94.svg"
+    category: "主食"
+    price: [22, 42]
+    popularity: 0.8
+    tags: [经典, 咖喱, 招牌]
+    description: "日式咖喱饭浓郁微甜，猪排咖喱"
+  - name: "亲子丼"
+    image_url: "/img/dish/japanese-95.svg"
+    category: "主食"
+    price: [22, 38]
+    popularity: 0.82
+    tags: [招牌, 经典, 丼]
+    description: "亲子丼鸡肉鸡蛋盖饭，滑嫩多汁"
+  - name: "牛丼"
+    image_url: "/img/dish/japanese-96.svg"
+    category: "主食"
+    price: [22, 36]
+    popularity: 0.84
+    tags: [经典, 招牌, 快捷]
+    description: "牛丼肥牛洋葱酱汁盖饭，国民美食"
+  - name: "鳗鱼饭"
+    image_url: "/img/dish/japanese-97.svg"
+    category: "主食"
+    price: [48, 98]
+    popularity: 0.88
+    tags: [招牌, 高档, 经典]
+    description: "蒲烧鳗鱼饭一鳗三吃，名古屋风味"
+  - name: "天妇罗丼"
+    image_url: "/img/dish/japanese-98.svg"
+    category: "主食"
+    price: [28, 52]
+    popularity: 0.76
+    tags: [经典, 酥, 丼]
+    description: "天妇罗盖饭炸虾蔬菜，酥脆酱香"
+  - name: "胜丼"
+    image_url: "/img/dish/japanese-99.svg"
+    category: "主食"
+    price: [28, 48]
+    popularity: 0.74
+    tags: [经典, 炸猪排, 丼]
+    description: "炸猪排盖饭加蛋，饱腹满足"
+  - name: "鲑鱼茶泡饭"
+    image_url: "/img/dish/japanese-100.svg"
+    category: "主食"
+    price: [18, 32]
+    popularity: 0.7
+    tags: [清爽, 经典, 淡雅]
+    description: "三文鱼茶泡饭清淡暖胃，加芥末"
+  - name: "梅子茶泡饭"
+    image_url: "/img/dish/japanese-101.svg"
+    category: "主食"
+    price: [14, 24]
+    popularity: 0.64
+    tags: [清爽, 酸, 经典]
+    description: "梅子茶泡饭酸甜清爽，夏日之选"
+  - name: "明太子拌饭"
+    image_url: "/img/dish/japanese-102.svg"
+    category: "主食"
+    price: [18, 32]
+    popularity: 0.72
+    tags: [辣, 鲜, 经典]
+    description: "明太子拌饭微辣鲜咸，简单美味"
+  - name: "纳豆拌饭"
+    image_url: "/img/dish/japanese-103.svg"
+    category: "主食"
+    price: [12, 22]
+    popularity: 0.52
+    tags: [特色, 健康, 经典]
+    description: "纳豆拌饭黏稠独特，健康发酵食品"
+  - name: "蛋包饭"
+    image_url: "/img/dish/japanese-104.svg"
+    category: "主食"
+    price: [22, 38]
+    popularity: 0.76
+    tags: [经典, 蛋, 西式]
+    description: "蛋包饭滑蛋包裹番茄炒饭"
+  - name: "日式炒面"
+    image_url: "/img/dish/japanese-105.svg"
+    category: "主食"
+    price: [18, 32]
+    popularity: 0.72
+    tags: [经典, 酱炒, 流行]
+    description: "日式炒面酱香十足，红姜点缀"
+  - name: "大阪烧"
+    image_url: "/img/dish/japanese-106.svg"
+    category: "主食"
+    price: [22, 42]
+    popularity: 0.8
+    tags: [招牌, 经典, 关西]
+    description: "大阪烧面糊卷心菜猪肉海鲜，酱香"
+  - name: "抹茶冰淇淋"
+    image_url: "/img/dish/japanese-107.svg"
+    category: "甜品"
+    price: [12, 22]
+    popularity: 0.88
+    tags: [招牌, 抹茶, 经典]
+    description: "抹茶冰淇淋茶香浓郁，微苦回甘"
+  - name: "抹茶蛋糕"
+    image_url: "/img/dish/japanese-108.svg"
+    category: "甜品"
+    price: [16, 28]
+    popularity: 0.82
+    tags: [抹茶, 甜, 经典]
+    description: "抹茶千层蛋糕，茶香奶香层层叠叠"
+  - name: "抹茶布丁"
+    image_url: "/img/dish/japanese-109.svg"
+    category: "甜品"
+    price: [12, 22]
+    popularity: 0.74
+    tags: [抹茶, 滑, 经典]
+    description: "抹茶布丁嫩滑，抹茶与奶香交融"
+  - name: "红豆糯米糍"
+    image_url: "/img/dish/japanese-110.svg"
+    category: "甜品"
+    price: [10, 18]
+    popularity: 0.68
+    tags: [甜, 糯, 经典]
+    description: "红豆糯米糍软糯，红豆香甜"
+  - name: "水羊羹"
+    image_url: "/img/dish/japanese-111.svg"
+    category: "甜品"
+    price: [10, 18]
+    popularity: 0.6
+    tags: [甜, 清凉, 传统]
+    description: "水羊羹清凉爽口，夏日和果子"
+  - name: "蕨饼"
+    image_url: "/img/dish/japanese-112.svg"
+    category: "甜品"
+    price: [10, 18]
+    popularity: 0.62
+    tags: [糯, 黄豆粉, 传统]
+    description: "蕨饼裹黄豆粉，软糯香甜"
+  - name: "大福"
+    image_url: "/img/dish/japanese-113.svg"
+    category: "甜品"
+    price: [10, 20]
+    popularity: 0.72
+    tags: [甜, 糯, 经典]
+    description: "草莓大福草莓鲜甜，糯米皮软糯"
+  - name: "鲷鱼烧"
+    image_url: "/img/dish/japanese-114.svg"
+    category: "甜品"
+    price: [8, 16]
+    popularity: 0.76
+    tags: [经典, 甜, 红豆]
+    description: "鲷鱼烧外脆里软，红豆馅经典"
+  - name: "今川烧"
+    image_url: "/img/dish/japanese-115.svg"
+    category: "甜品"
+    price: [8, 16]
+    popularity: 0.66
+    tags: [经典, 甜, 红豆]
+    description: "今川烧厚实圆饼，红豆卡仕达馅"
+  - name: "铜锣烧"
+    image_url: "/img/dish/japanese-116.svg"
+    category: "甜品"
+    price: [10, 18]
+    popularity: 0.74
+    tags: [经典, 甜, 红豆]
+    description: "铜锣烧哆啦A梦最爱，红豆夹心"
+  - name: "白玉丸子"
+    image_url: "/img/dish/japanese-117.svg"
+    category: "甜品"
+    price: [8, 16]
+    popularity: 0.64
+    tags: [糯, 甜, 串]
+    description: "白玉糯米丸子串，蘸黄豆粉或红豆"
+  - name: "樱花饼"
+    image_url: "/img/dish/japanese-118.svg"
+    category: "甜品"
+    price: [10, 18]
+    popularity: 0.56
+    tags: [甜, 春季, 樱花]
+    description: "樱花饼盐渍樱叶包裹，春日限定"
+  - name: "烤多春鱼"
+    image_url: "/img/dish/japanese-119.svg"
+    category: "烤物"
+    price: [16, 28]
+    popularity: 0.64
+    tags: [香, 多籽, 经典]
+    description: "烤多春鱼满籽，香脆可口下酒"
+  - name: "红豆汤圆"
+    image_url: "/img/dish/japanese-120.svg"
+    category: "甜品"
+    price: [10, 18]
+    popularity: 0.62
+    tags: [甜, 暖, 经典]
+    description: "红豆汤圆暖心暖胃，日式甜品"

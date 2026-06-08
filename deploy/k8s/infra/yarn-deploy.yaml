@@ -1,0 +1,684 @@
+# ============================================================
+# YARN on K8s — 共享 Hadoop YARN 集群 (供所有学生共用)
+# Namespace: cdp-course
+# 组件: ResourceManager (Deployment) + NodeManager (DaemonSet)
+# ============================================================
+
+---
+# ===== Hadoop 公共配置 (ConfigMap) =====
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: hadoop-config
+  namespace: cdp-course
+data:
+  core-site.xml: |
+    <?xml version="1.0" encoding="UTF-8"?>
+    <configuration>
+      <property>
+        <name>fs.defaultFS</name>
+        <value>hdfs://hdfs-namenode-svc.cdp-course.svc.cluster.local:9000</value>
+      </property>
+      <property>
+        <name>hadoop.tmp.dir</name>
+        <value>/tmp/hadoop</value>
+      </property>
+      <property>
+        <name>hadoop.http.staticuser.user</name>
+        <value>yarn</value>
+      </property>
+    </configuration>
+
+  yarn-site.xml: |
+    <?xml version="1.0" encoding="UTF-8"?>
+    <configuration>
+      <!-- ResourceManager 地址 -->
+      <property>
+        <name>yarn.resourcemanager.hostname</name>
+        <value>yarn-resourcemanager-svc.cdp-course.svc.cluster.local</value>
+      </property>
+      <property>
+        <name>yarn.resourcemanager.address</name>
+        <value>yarn-resourcemanager-svc.cdp-course.svc.cluster.local:8032</value>
+      </property>
+      <property>
+        <name>yarn.resourcemanager.scheduler.address</name>
+        <value>yarn-resourcemanager-svc.cdp-course.svc.cluster.local:8030</value>
+      </property>
+      <property>
+        <name>yarn.resourcemanager.resource-tracker.address</name>
+        <value>yarn-resourcemanager-svc.cdp-course.svc.cluster.local:8031</value>
+      </property>
+      <property>
+        <name>yarn.resourcemanager.admin.address</name>
+        <value>yarn-resourcemanager-svc.cdp-course.svc.cluster.local:8033</value>
+      </property>
+      <property>
+        <name>yarn.resourcemanager.webapp.address</name>
+        <value>0.0.0.0:8088</value>
+      </property>
+
+      <!-- 调度器: Capacity Scheduler (支持多队列隔离) -->
+      <property>
+        <name>yarn.resourcemanager.scheduler.class</name>
+        <value>org.apache.hadoop.yarn.server.resourcemanager.scheduler.capacity.CapacityScheduler</value>
+      </property>
+
+      <!-- NodeManager 辅助服务 (MapReduce Shuffle) -->
+      <property>
+        <name>yarn.nodemanager.aux-services</name>
+        <value>mapreduce_shuffle</value>
+      </property>
+      <property>
+        <name>yarn.nodemanager.aux-services.mapreduce_shuffle.class</name>
+        <value>org.apache.hadoop.mapred.ShuffleHandler</value>
+      </property>
+
+      <!-- NM 本地目录 -->
+      <property>
+        <name>yarn.nodemanager.local-dirs</name>
+        <value>/data/yarn/local</value>
+      </property>
+      <property>
+        <name>yarn.nodemanager.log-dirs</name>
+        <value>/data/yarn/logs</value>
+      </property>
+
+      <!-- 资源分配: 关闭物理内存检查 (容器环境) -->
+      <property>
+        <name>yarn.nodemanager.pmem-check-enabled</name>
+        <value>false</value>
+      </property>
+      <property>
+        <name>yarn.nodemanager.vmem-check-enabled</name>
+        <value>false</value>
+      </property>
+
+      <!-- 日志聚合 -->
+      <property>
+        <name>yarn.log-aggregation-enable</name>
+        <value>true</value>
+      </property>
+      <property>
+        <name>yarn.log-aggregation.retain-seconds</name>
+        <value>604800</value>
+      </property>
+
+      <!-- 最小/最大资源分配 -->
+      <property>
+        <name>yarn.scheduler.minimum-allocation-mb</name>
+        <value>256</value>
+      </property>
+      <property>
+        <name>yarn.scheduler.maximum-allocation-mb</name>
+        <value>32768</value>
+      </property>
+      <property>
+        <name>yarn.scheduler.minimum-allocation-vcores</name>
+        <value>1</value>
+      </property>
+      <property>
+        <name>yarn.scheduler.maximum-allocation-vcores</name>
+        <value>16</value>
+      </property>
+    </configuration>
+
+  capacity-scheduler.xml: |
+    <?xml version="1.0" encoding="UTF-8"?>
+    <configuration>
+      <!-- 教学多队列: 教师参考实现 + 各学生独立队列 -->
+      <property>
+        <name>yarn.scheduler.capacity.root.queues</name>
+        <value>default,ref,stu-a,stu-b,stu-c</value>
+      </property>
+
+      <!-- default 队列: 20% -->
+      <property>
+        <name>yarn.scheduler.capacity.root.default.capacity</name>
+        <value>20</value>
+      </property>
+      <property>
+        <name>yarn.scheduler.capacity.root.default.maximum-capacity</name>
+        <value>60</value>
+      </property>
+
+      <!-- ref (教师参考实现) 队列: 20% -->
+      <property>
+        <name>yarn.scheduler.capacity.root.ref.capacity</name>
+        <value>20</value>
+      </property>
+      <property>
+        <name>yarn.scheduler.capacity.root.ref.maximum-capacity</name>
+        <value>60</value>
+      </property>
+
+      <!-- 学生队列: 各 20% (弹性) -->
+      <property>
+        <name>yarn.scheduler.capacity.root.stu-a.capacity</name>
+        <value>20</value>
+      </property>
+      <property>
+        <name>yarn.scheduler.capacity.root.stu-a.maximum-capacity</name>
+        <value>60</value>
+      </property>
+      <property>
+        <name>yarn.scheduler.capacity.root.stu-a.acl_submit_applications</name>
+        <value>stu-a</value>
+      </property>
+      <property>
+        <name>yarn.scheduler.capacity.root.stu-a.acl_administer_queue</name>
+        <value>stu-a</value>
+      </property>
+
+      <property>
+        <name>yarn.scheduler.capacity.root.stu-b.capacity</name>
+        <value>20</value>
+      </property>
+      <property>
+        <name>yarn.scheduler.capacity.root.stu-b.maximum-capacity</name>
+        <value>60</value>
+      </property>
+      <property>
+        <name>yarn.scheduler.capacity.root.stu-b.acl_submit_applications</name>
+        <value>stu-b</value>
+      </property>
+      <property>
+        <name>yarn.scheduler.capacity.root.stu-b.acl_administer_queue</name>
+        <value>stu-b</value>
+      </property>
+
+      <property>
+        <name>yarn.scheduler.capacity.root.stu-c.capacity</name>
+        <value>20</value>
+      </property>
+      <property>
+        <name>yarn.scheduler.capacity.root.stu-c.maximum-capacity</name>
+        <value>60</value>
+      </property>
+      <property>
+        <name>yarn.scheduler.capacity.root.stu-c.acl_submit_applications</name>
+        <value>stu-c</value>
+      </property>
+      <property>
+        <name>yarn.scheduler.capacity.root.stu-c.acl_administer_queue</name>
+        <value>stu-c</value>
+      </property>
+    </configuration>
+
+  mapred-site.xml: |
+    <?xml version="1.0" encoding="UTF-8"?>
+    <configuration>
+      <property>
+        <name>mapreduce.framework.name</name>
+        <value>yarn</value>
+      </property>
+      <property>
+        <name>mapreduce.jobhistory.address</name>
+        <value>yarn-historyserver-svc.cdp-course.svc.cluster.local:10020</value>
+      </property>
+      <property>
+        <name>mapreduce.jobhistory.webapp.address</name>
+        <value>0.0.0.0:19888</value>
+      </property>
+    </configuration>
+
+---
+# ===== YARN ResourceManager =====
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: yarn-resourcemanager
+  namespace: cdp-course
+  labels:
+    app: yarn-resourcemanager
+    component: yarn
+    owner: instructor
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: yarn-resourcemanager
+  template:
+    metadata:
+      labels:
+        app: yarn-resourcemanager
+        component: yarn
+        owner: instructor
+    spec:
+      serviceAccountName: yarn-sa
+      containers:
+        - name: resourcemanager
+          image: apache/hadoop:3.3.6
+          command:
+            - "/bin/bash"
+            - "-c"
+            - |
+              # 等待 HDFS NameNode 就绪
+              until hdfs dfsadmin -safemode get 2>/dev/null | grep -q "Safe mode is OFF"; do
+                echo "Waiting for HDFS NameNode..."
+                sleep 5
+              done
+              echo "HDFS ready. Starting YARN ResourceManager."
+              exec yarn resourcemanager
+          ports:
+            - name: web-ui
+              containerPort: 8088
+              protocol: TCP
+            - name: scheduler
+              containerPort: 8030
+              protocol: TCP
+            - name: resource-tracker
+              containerPort: 8031
+              protocol: TCP
+            - name: rm
+              containerPort: 8032
+              protocol: TCP
+            - name: admin
+              containerPort: 8033
+              protocol: TCP
+          env:
+            - name: HADOOP_CONF_DIR
+              value: /opt/hadoop/etc/hadoop
+            - name: YARN_RESOURCEMANAGER_HOSTNAME
+              value: yarn-resourcemanager-svc.cdp-course.svc.cluster.local
+            - name: HADOOP_USER_NAME
+              value: yarn
+          resources:
+            requests:
+              cpu: 2000m
+              memory: 4Gi
+            limits:
+              cpu: 4000m
+              memory: 8Gi
+          volumeMounts:
+            - name: hadoop-config
+              mountPath: /opt/hadoop/etc/hadoop/core-site.xml
+              subPath: core-site.xml
+            - name: hadoop-config
+              mountPath: /opt/hadoop/etc/hadoop/yarn-site.xml
+              subPath: yarn-site.xml
+            - name: hadoop-config
+              mountPath: /opt/hadoop/etc/hadoop/capacity-scheduler.xml
+              subPath: capacity-scheduler.xml
+            - name: hadoop-config
+              mountPath: /opt/hadoop/etc/hadoop/mapred-site.xml
+              subPath: mapred-site.xml
+          livenessProbe:
+            httpGet:
+              path: /cluster
+              port: 8088
+            initialDelaySeconds: 60
+            periodSeconds: 30
+            timeoutSeconds: 10
+            failureThreshold: 5
+          readinessProbe:
+            httpGet:
+              path: /cluster
+              port: 8088
+            initialDelaySeconds: 30
+            periodSeconds: 15
+            timeoutSeconds: 5
+            failureThreshold: 3
+        - name: jmx-exporter
+          image: bitnami/jmx-exporter:1.0.1
+          ports:
+            - containerPort: 9309
+              name: metrics
+          command: ["java", "-jar", "jmx_prometheus_httpserver.jar", "9309", "/etc/jmx-exporter/hadoop.yml"]
+          volumeMounts:
+            - name: jmx-config
+              mountPath: /etc/jmx-exporter
+      volumes:
+        - name: hadoop-config
+          configMap:
+            name: hadoop-config
+        - name: jmx-config
+          configMap:
+            name: jmx-exporter-config
+      restartPolicy: Always
+
+---
+# ===== YARN ResourceManager Service =====
+apiVersion: v1
+kind: Service
+metadata:
+  name: yarn-resourcemanager-svc
+  namespace: cdp-course
+  labels:
+    app: yarn-resourcemanager
+spec:
+  type: ClusterIP
+  selector:
+    app: yarn-resourcemanager
+  ports:
+    - name: web-ui
+      port: 8088
+      targetPort: 8088
+      protocol: TCP
+    - name: scheduler
+      port: 8030
+      targetPort: 8030
+      protocol: TCP
+    - name: resource-tracker
+      port: 8031
+      targetPort: 8031
+      protocol: TCP
+    - name: rm
+      port: 8032
+      targetPort: 8032
+      protocol: TCP
+    - name: admin
+      port: 8033
+      targetPort: 8033
+      protocol: TCP
+    - name: jmx
+      port: 9309
+      targetPort: 9309
+      protocol: TCP
+
+---
+# ===== YARN NodeManager Service =====
+apiVersion: v1
+kind: Service
+metadata:
+  name: yarn-nodemanager-svc
+  namespace: cdp-course
+  labels:
+    app: yarn-nodemanager
+spec:
+  type: ClusterIP
+  selector:
+    app: yarn-nodemanager
+  ports:
+    - name: web-ui
+      port: 8042
+      targetPort: 8042
+      protocol: TCP
+    - name: jmx
+      port: 9312
+      targetPort: 9312
+      protocol: TCP
+
+---
+# ===== YARN NodeManager (DaemonSet — 每个 K8s Node 运行一个) =====
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: yarn-nodemanager
+  namespace: cdp-course
+  labels:
+    app: yarn-nodemanager
+    component: yarn
+    owner: instructor
+spec:
+  selector:
+    matchLabels:
+      app: yarn-nodemanager
+  template:
+    metadata:
+      labels:
+        app: yarn-nodemanager
+        component: yarn
+        owner: instructor
+    spec:
+      serviceAccountName: yarn-sa
+      hostNetwork: false
+      containers:
+        - name: nodemanager
+          image: apache/hadoop:3.3.6
+          command:
+            - "/bin/bash"
+            - "-c"
+            - |
+              # 等待 ResourceManager 就绪
+              until curl -s http://yarn-resourcemanager-svc.cdp-course.svc.cluster.local:8088/cluster 2>/dev/null | grep -q "clusterInfo"; do
+                echo "Waiting for ResourceManager..."
+                sleep 10
+              done
+              echo "ResourceManager ready. Starting YARN NodeManager."
+              exec yarn nodemanager
+          ports:
+            - name: nm-web-ui
+              containerPort: 8042
+              protocol: TCP
+            - name: nm-localizer
+              containerPort: 8040
+              protocol: TCP
+            - name: nm-shuffle
+              containerPort: 13562
+              protocol: TCP
+          env:
+            - name: HADOOP_CONF_DIR
+              value: /opt/hadoop/etc/hadoop
+            - name: YARN_RESOURCEMANAGER_HOSTNAME
+              value: yarn-resourcemanager-svc.cdp-course.svc.cluster.local
+            - name: YARN_NODEMANAGER_HOSTNAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.podIP
+            - name: HADOOP_USER_NAME
+              value: yarn
+          resources:
+            requests:
+              cpu: 2000m
+              memory: 8Gi
+            limits:
+              cpu: 6000m
+              memory: 24Gi
+          volumeMounts:
+            - name: hadoop-config
+              mountPath: /opt/hadoop/etc/hadoop/core-site.xml
+              subPath: core-site.xml
+            - name: hadoop-config
+              mountPath: /opt/hadoop/etc/hadoop/yarn-site.xml
+              subPath: yarn-site.xml
+            - name: hadoop-config
+              mountPath: /opt/hadoop/etc/hadoop/capacity-scheduler.xml
+              subPath: capacity-scheduler.xml
+            - name: hadoop-config
+              mountPath: /opt/hadoop/etc/hadoop/mapred-site.xml
+              subPath: mapred-site.xml
+            - name: yarn-local
+              mountPath: /data/yarn/local
+            - name: yarn-logs
+              mountPath: /data/yarn/logs
+          securityContext:
+            runAsUser: 0   # NM 需要 root 权限管理容器资源
+          livenessProbe:
+            httpGet:
+              path: /node
+              port: 8042
+            initialDelaySeconds: 60
+            periodSeconds: 30
+            timeoutSeconds: 10
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /node
+              port: 8042
+            initialDelaySeconds: 30
+            periodSeconds: 15
+            timeoutSeconds: 5
+        - name: jmx-exporter
+          image: bitnami/jmx-exporter:1.0.1
+          ports:
+            - containerPort: 9312
+              name: metrics
+          command: ["java", "-jar", "jmx_prometheus_httpserver.jar", "9312", "/etc/jmx-exporter/hadoop.yml"]
+          volumeMounts:
+            - name: jmx-config
+              mountPath: /etc/jmx-exporter
+      volumes:
+        - name: hadoop-config
+          configMap:
+            name: hadoop-config
+        - name: yarn-local
+          hostPath:
+            path: /data/yarn/local
+            type: DirectoryOrCreate
+        - name: yarn-logs
+          hostPath:
+            path: /data/yarn/logs
+            type: DirectoryOrCreate
+        - name: jmx-config
+          configMap:
+            name: jmx-exporter-config
+      restartPolicy: Always
+      tolerations:
+        - operator: Exists   # 容忍所有污点，保证每个节点都运行 NM
+
+---
+# ===== MapReduce Job History Server (可选, 方便查看作业历史) =====
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: yarn-historyserver
+  namespace: cdp-course
+  labels:
+    app: yarn-historyserver
+    component: yarn
+    owner: instructor
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: yarn-historyserver
+  template:
+    metadata:
+      labels:
+        app: yarn-historyserver
+        component: yarn
+        owner: instructor
+    spec:
+      containers:
+        - name: historyserver
+          image: apache/hadoop:3.3.6
+          command:
+            - "/bin/bash"
+            - "-c"
+            - |
+              export HADOOP_CONF_DIR=/opt/hadoop/etc/hadoop
+              exec mapred historyserver
+          ports:
+            - name: web-ui
+              containerPort: 19888
+              protocol: TCP
+            - name: rpc
+              containerPort: 10020
+              protocol: TCP
+          env:
+            - name: HADOOP_CONF_DIR
+              value: /opt/hadoop/etc/hadoop
+            - name: HADOOP_USER_NAME
+              value: mapred
+          resources:
+            requests:
+              cpu: 500m
+              memory: 1Gi
+            limits:
+              cpu: 1000m
+              memory: 2Gi
+          volumeMounts:
+            - name: hadoop-config
+              mountPath: /opt/hadoop/etc/hadoop/core-site.xml
+              subPath: core-site.xml
+            - name: hadoop-config
+              mountPath: /opt/hadoop/etc/hadoop/yarn-site.xml
+              subPath: yarn-site.xml
+            - name: hadoop-config
+              mountPath: /opt/hadoop/etc/hadoop/mapred-site.xml
+              subPath: mapred-site.xml
+          livenessProbe:
+            httpGet:
+              path: /jobhistory
+              port: 19888
+            initialDelaySeconds: 30
+            periodSeconds: 30
+          readinessProbe:
+            httpGet:
+              path: /jobhistory
+              port: 19888
+            initialDelaySeconds: 15
+            periodSeconds: 15
+        - name: jmx-exporter
+          image: bitnami/jmx-exporter:1.0.1
+          ports:
+            - containerPort: 9313
+              name: metrics
+          command: ["java", "-jar", "jmx_prometheus_httpserver.jar", "9313", "/etc/jmx-exporter/hadoop.yml"]
+          volumeMounts:
+            - name: jmx-config
+              mountPath: /etc/jmx-exporter
+      volumes:
+        - name: hadoop-config
+          configMap:
+            name: hadoop-config
+        - name: jmx-config
+          configMap:
+            name: jmx-exporter-config
+      restartPolicy: Always
+
+---
+# ===== History Server Service =====
+apiVersion: v1
+kind: Service
+metadata:
+  name: yarn-historyserver-svc
+  namespace: cdp-course
+  labels:
+    app: yarn-historyserver
+spec:
+  type: ClusterIP
+  selector:
+    app: yarn-historyserver
+  ports:
+    - name: web-ui
+      port: 19888
+      targetPort: 19888
+    - name: rpc
+      port: 10020
+      targetPort: 10020
+    - name: jmx
+      port: 9313
+      targetPort: 9313
+
+---
+# ===== ServiceAccount for YARN (需要 K8s API 权限来创建 Pod) =====
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: yarn-sa
+  namespace: cdp-course
+
+---
+# ===== RBAC: YARN ServiceAccount 权限 =====
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: yarn-role
+  namespace: cdp-course
+rules:
+  - apiGroups: [""]
+    resources: ["pods", "services", "configmaps"]
+    verbs: ["get", "list", "watch", "create", "delete", "update"]
+  - apiGroups: ["batch"]
+    resources: ["jobs"]
+    verbs: ["get", "list", "watch", "create", "delete"]
+  - apiGroups: [""]
+    resources: ["pods/log"]
+    verbs: ["get", "list"]
+
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: yarn-rb
+  namespace: cdp-course
+subjects:
+  - kind: ServiceAccount
+    name: yarn-sa
+    namespace: cdp-course
+roleRef:
+  kind: Role
+  name: yarn-role
+  apiGroup: rbac.authorization.k8s.io

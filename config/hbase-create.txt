@@ -1,0 +1,105 @@
+=============================================================================
+ HBase Shell Commands — db-course Crowd Packet System
+=============================================================================
+ Run via:
+   hbase shell hbase-create.txt
+   -- or --
+   echo "create_namespace 'crowd'" | hbase shell
+=============================================================================
+
+-- ===========================================================================
+-- 1. Create namespace for crowd-packet tables
+-- ===========================================================================
+create_namespace 'crowd', {
+  'hbase.namespace.quota.maxregions' => '100'
+}
+
+-- Verify
+list_namespace_tables 'crowd'
+
+-- ===========================================================================
+-- 2. Create crowd_packet table
+--    Stores user-crowd membership rows.
+--    RowKey:  \x01<crowd_id_rev>\x00<user_id>
+--             (crowd_id prefix reversed for scan locality)
+--    Column Family: cf
+--      cf:device_id     → device identifier
+--      cf:tags          → hit tags (JSON array)
+--      cf:add_time      → timestamp when user was added to the crowd
+--      cf:expire_time   → optional TTL for crowd membership
+-- ===========================================================================
+create 'crowd:crowd_packet',
+  {NAME => 'cf',
+   VERSIONS => 1,
+   COMPRESSION => 'SNAPPY',
+   BLOOMFILTER => 'ROW',
+   DATA_BLOCK_ENCODING => 'FAST_DIFF',
+   BLOCKCACHE => true,
+   BLOCKSIZE => 65536,
+   MIN_VERSIONS => 0,
+   TTL => '2147483647',        -- Keep forever (max Java int)
+   KEEP_DELETED_CELLS => false,
+   IN_MEMORY => false,
+   CACHE_INDEX_ON_WRITE => true,
+   CACHE_BLOOMS_ON_WRITE => true}
+
+-- Pre-split: 6 regions for uniform load distribution
+-- RowKey prefix is crowd_id_rev starting with \x01 as salt
+-- Split points cover the key space evenly
+-- 预分区说明:
+--   RowKey = \x01 + crowd_id_rev + \x00 + user_id
+--   The leading \x01 is a salt byte for write distribution.
+--   Split points divide the range [\x02, \x0a] into 5 segments.
+--   Region 0: [\x01, \x02)
+--   Region 1: [\x02, \x04)
+--   Region 2: [\x04, \x06)
+--   Region 3: [\x06, \x08)
+--   Region 4: [\x08, \x0a)
+--   Region 5: [\x0a,  )
+split 'crowd:crowd_packet', ['\x02', '\x04', '\x06', '\x08', '\x0a']
+
+describe 'crowd:crowd_packet'
+
+-- ===========================================================================
+-- 3. Create user_tag table
+--    Stores per-user tag vectors computed by Spark TagExtractionJob.
+--    RowKey:  \x01<user_id_rev>
+--    Column Family: cf
+--      cf:user_id       → user identifier
+--      cf:device_id     → device identifier
+--      cf:city          → user city
+--      cf:cuisine_tags  → cuisine preference tags (JSON)
+--      cf:taste_tags    → taste preference tags
+--      cf:active_meal   → active meal periods
+--      cf:price_level   → price sensitivity level
+--      cf:order_freq    → order frequency category
+--      cf:meal_scene    → dining scene tags
+--      cf:device_type   → device type classification
+--      cf:os_type       → operating system
+--      cf:total_orders_30d  → order count last 30 days
+--      cf:total_spend_30d   → total spend last 30 days
+--      cf:tag_gen_date  → date when tags were generated
+-- ===========================================================================
+create 'crowd:user_tag',
+  {NAME => 'cf',
+   VERSIONS => 1,
+   COMPRESSION => 'SNAPPY',
+   BLOOMFILTER => 'ROW',
+   DATA_BLOCK_ENCODING => 'FAST_DIFF',
+   BLOCKCACHE => true,
+   BLOCKSIZE => 65536,
+   TTL => '7776000',            -- 90-day TTL, tags regenerated daily
+   IN_MEMORY => false}
+
+-- Pre-split: 4 regions for user_tag
+-- RowKey = \x01 + reversed(user_id)
+-- Spreads write load across regions by user_id distribution
+split 'crowd:user_tag', ['\x02', '\x04', '\x06', '\x08']
+
+describe 'crowd:user_tag'
+
+-- ===========================================================================
+-- 4. Verify all tables
+-- ===========================================================================
+list_namespace_tables 'crowd'
+status 'detailed'

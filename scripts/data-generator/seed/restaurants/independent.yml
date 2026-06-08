@@ -1,0 +1,207 @@
+# 独立餐厅命名模板 - 用于生成非连锁餐厅
+# 每类菜系包含命名模式、价格区间、场景标签、餐段标签
+independent_templates:
+  - cuisine: "火锅"
+    naming_patterns:
+      - "{owner}老火锅"
+      - "{district}重庆老火锅"
+      - "{street}火锅店"
+      - "{owner}鲜货火锅"
+      - "老{area}火锅"
+      - "{owner}鱼火锅"
+      - "{adjective}火锅"
+      - "{animal}火锅"
+    owner_surnames: [李,王,张,刘,陈,杨,赵,黄,周,吴,徐,孙,马,胡,朱,郭,何,罗,高,林,冯,邓,唐,曹,曾,彭,蒋,田,谭,魏,贾,许,邹,熊,金,秦,范,龙,姜,廖,宋,韩,汪,任,钟,梁,谢]
+    adjectives: [鲜香,麻辣,巴适,安逸,老字号,正宗,老牌,经典,口碑,地道]
+    areas: [解放碑,观音桥,春熙路,太古里,南锣鼓巷,鼓楼]
+    animals: [牛,羊,鱼,鸡,鸭,鹅,兔]
+    base_price_range: [60, 150]
+    scene_tags: [family, friend, date]
+    meal_tags: [lunch, dinner, latenight]
+
+  - cuisine: "川菜"
+    naming_patterns:
+      - "{owner}{adjective}川菜"
+      - "{owner}小馆"
+      - "{street}川菜馆"
+      - "{adjective}川菜馆"
+      - "{owner}家常菜"
+      - "{owner}菜馆"
+      - "老{area}川菜"
+      - "{owner}江湖菜"
+    owner_surnames: [李,王,张,刘,陈,杨,赵,黄,周,吴,徐,孙,马,胡,朱,郭,何,罗,高,林,冯,邓,唐,曹,曾,彭,蒋,田,谭,魏,贾,许,邹,熊,金,秦,范,龙,姜,廖,谢]
+    adjectives: [蜀香,巴蜀,锦城,蓉城,天府,经典,正宗,老牌,口味,百姓]
+    areas: [宽窄巷子,锦里,武侯祠,杜甫草堂,天府广场,望江楼]
+    base_price_range: [40, 100]
+    scene_tags: [family, friend, solo]
+    meal_tags: [lunch, dinner]
+
+  - cuisine: "粤菜"
+    naming_patterns:
+      - "{owner}粤菜馆"
+      - "{district}茶餐厅"
+      - "{owner}烧鹅店"
+      - "{adjective}粤菜"
+      - "{owner}粥底火锅"
+      - "{street}茶居"
+      - "老{area}茶楼"
+      - "{owner}海鲜酒家"
+    owner_surnames: [陈,黄,梁,李,张,林,刘,吴,何,谢,周,曾,罗,邓,谭,钟,廖,郑,冯,郭,苏,卢,叶,马,蔡,方,姚,朱,胡,区,许,余,潘,伍,唐,欧,程,范,江,杜,阮,关,杨,赵,徐,孙,曹]
+    adjectives: [广式,经典,正宗,老牌,新派,精致,传统,地道,风味,粤式]
+    areas: [上下九,北京路,天河,荔湾,越秀,海珠]
+    base_price_range: [50, 200]
+    scene_tags: [family, friend, business]
+    meal_tags: [breakfast, lunch, dinner]
+
+  - cuisine: "日料"
+    naming_patterns:
+      - "{owner}寿司"
+      - "{owner}料理"
+      - "{owner}居酒屋"
+      - "藤{owner}屋"
+      - "{street}日料"
+      - "{adjective}日本料理"
+      - "{owner}烧肉"
+      - "{owner}拉面"
+    owner_surnames: [小林,佐藤,田中,山本,中村,伊藤,加藤,松本,井上,木村,林,渡边,高桥,吉田,山口,铃木,小泉,坂本,石井,村上,森,川口,山下,石川,大野,竹内,杉山,中岛,藤原,水野,吉村,小川,西村,福田,平野,松田,冈田,酒井,坂田,池田,武田,樱井,河野,桥本,野村,桥口,黑田,中山,小田,三浦,安藤,上田]
+    adjectives: [和风,樱花,北海道,东京,京都,大坂,名古屋,神户,冲绳,禅意]
+    areas: [古北,仙霞路,虹桥,天河,南山,建国路]
+    base_price_range: [80, 300]
+    scene_tags: [date, business, solo]
+    meal_tags: [lunch, dinner]
+
+  - cuisine: "西餐"
+    naming_patterns:
+      - "{adjective}西餐厅"
+      - "{owner}'s Kitchen"
+      - "{street}牛排馆"
+      - "{adjective}餐厅"
+      - "La {owner}"
+      - "Le {adjective}"
+      - "{owner}比萨"
+      - "{adjective}咖啡西餐"
+    owner_surnames: [Alex, Marco, Pierre, David, James, Michael, Robert, William, Richard, Joseph, Thomas, Charles, Daniel, Matthew, Anthony, Mark, Christopher, Steven, Paul, Andrew, George, Kenneth, Edward, Brian, Kevin, Ronald, Timothy, Jason, Jeffrey, Ryan, Jacob, Gary, Nicholas, Eric, Jonathan, Stephen, Larry, Justin, Scott, Brandon, Benjamin, Samuel, Raymond, Gregory, Frank, Alexander, Patrick, Jack, Dennis, Jerry, Tyler]
+    adjectives: [贵族,蓝调,爵士,花园,月光,星空,玫瑰,浪漫,经典,维也纳,巴黎,米兰,罗马,威尼斯,佛罗伦萨,塞纳,普罗旺斯,阿尔卑斯,香榭,枫丹白露]
+    areas: [外滩,陆家嘴,国贸,三里屯,珠江新城,福田]
+    base_price_range: [80, 400]
+    scene_tags: [date, business, family]
+    meal_tags: [lunch, dinner]
+
+  - cuisine: "烧烤"
+    naming_patterns:
+      - "{owner}烧烤"
+      - "{street}大排档"
+      - "{adjective}烤串"
+      - "{owner}烤肉"
+      - "{owner}烤吧"
+      - "{adjective}烧烤店"
+      - "老{area}烧烤"
+      - "{owner}大串"
+    owner_surnames: [张,王,李,刘,陈,杨,赵,黄,周,吴,徐,孙,马,胡,朱,郭,何,罗,高,林,冯,邓,唐,曹,曾,彭,蒋,田,谭,魏,贾,许,邹,熊,金,秦,范,龙,姜,廖,宋,韩,汪,任,钟,梁,谢,沈,蔡,魏,苏,卢,蒋,蔡,贾,余,潘,戴,夏,钟,汪,田,任,姜]
+    adjectives: [深夜,烟火,炭火,火焰,兄弟,江湖,滋味,美味,飘香,火辣]
+    areas: [南湖,文一路,大学城,夜市街,美食街,步行街]
+    base_price_range: [40, 100]
+    scene_tags: [friend, family, date]
+    meal_tags: [dinner, latenight]
+
+  - cuisine: "快餐"
+    naming_patterns:
+      - "{owner}快餐"
+      - "{owner}简餐"
+      - "{adjective}快餐店"
+      - "{owner}小吃"
+      - "{street}快餐"
+      - "{owner}盖浇饭"
+      - "{adjective}小厨"
+      - "{owner}面馆"
+    owner_surnames: [张,王,李,刘,陈,杨,赵,黄,周,吴,徐,孙,马,胡,朱,郭,何,罗,高,林,冯,邓,唐,曹,曾,彭,蒋,田,谭,魏,贾,许,邹,熊,金,秦,范,龙,姜,廖,宋,韩,汪,任,钟,梁,谢,沈,蔡,魏,苏,卢,蒋,蔡,贾,余,潘,戴,夏,钟,汪,田,任,姜,范,方,石,姚,谭]
+    adjectives: [好味,实惠,快捷,味美,香喷喷,家常,百姓,大众,乐享,速味]
+    areas: [写字楼,商业街,学校旁,社区,地铁口,路口]
+    base_price_range: [15, 45]
+    scene_tags: [solo, family]
+    meal_tags: [breakfast, lunch, dinner]
+
+  - cuisine: "本帮菜"
+    naming_patterns:
+      - "{owner}本帮菜"
+      - "老{area}本帮"
+      - "{owner}上海菜"
+      - "{adjective}上海菜馆"
+      - "{street}私房菜"
+      - "{owner}餐厅"
+      - "{adjective}里弄"
+      - "老{owner}饭店"
+    owner_surnames: [陈,黄,梁,李,张,林,刘,吴,何,谢,周,曾,罗,邓,谭,钟,廖,郑,冯,郭,苏,卢,叶,马,蔡,方,姚,朱,胡,区,许,余,潘,伍,唐,欧,程,范,江,杜,阮,关,杨,赵,徐,孙,曹,沈]
+    adjectives: [老上海,海上,弄堂,石库门,外滩,经典,品味,传承,海派,十里洋场]
+    areas: [黄浦,静安,徐汇,长宁,虹口,杨浦]
+    base_price_range: [60, 200]
+    scene_tags: [family, business, friend]
+    meal_tags: [lunch, dinner]
+
+  - cuisine: "湘菜"
+    naming_patterns:
+      - "{owner}湘菜馆"
+      - "{adjective}湘菜"
+      - "{owner}小炒"
+      - "{street}湘菜"
+      - "{owner}辣椒馆"
+      - "{adjective}湘味"
+      - "老{area}湘菜"
+      - "{owner}土菜馆"
+    owner_surnames: [李,王,张,刘,陈,杨,赵,黄,周,吴,徐,孙,马,胡,朱,郭,何,罗,高,林,冯,邓,唐,曹,曾,彭,蒋,田,谭,魏,贾,许,邹,熊,金,秦,范,龙,姜,廖,宋,韩,汪,任,钟,梁]
+    adjectives: [湘辣,湘味,辣爽,湘江,洞庭,韶山,红色,火辣,爽辣,好味]
+    areas: [湘江路,五一广场,黄兴路,岳麓山,橘子洲,大学城]
+    base_price_range: [35, 80]
+    scene_tags: [friend, family, solo]
+    meal_tags: [lunch, dinner]
+
+  - cuisine: "西北菜"
+    naming_patterns:
+      - "{owner}西北菜"
+      - "{adjective}面馆"
+      - "{owner}拉面馆"
+      - "{street}西北风味"
+      - "{adjective}羊肉馆"
+      - "{owner}大盘鸡"
+      - "老{area}西北"
+      - "{owner}酿皮"
+    owner_surnames: [马,张,王,李,刘,陈,杨,赵,黄,周,吴,徐,孙,胡,朱,郭,何,罗,高,林,冯,邓,唐,曹,曾,彭,蒋,田,谭,魏,贾,许,邹,金,秦,范,龙,姜,廖,宋,韩,汪,任,钟,梁,谢,沈,蔡]
+    adjectives: [大西北,塞上,丝路,敦煌,天山,草原,黄河,黄土,清真,西域]
+    areas: [回民街,西大街,鼓楼,大雁塔,钟楼,解放路]
+    base_price_range: [30, 80]
+    scene_tags: [family, friend, solo]
+    meal_tags: [lunch, dinner]
+
+  - cuisine: "韩餐"
+    naming_patterns:
+      - "{adjective}韩式餐厅"
+      - "{owner}韩国料理"
+      - "{street}韩餐"
+      - "{owner}烤肉"
+      - "{adjective}韩国餐厅"
+      - "{owner}炸鸡"
+      - "{adjective}首尔"
+      - "{owner}bibimbap"
+    owner_surnames: [金,朴,李,崔,郑,姜,张,赵,韩,吴,林,尹,申,权,黄,宋,安,柳,洪,全,高,文,孙,梁,裴,白,曹,许,南,沈,刘,卢,河,卢,具,禹,朱,罗,池,成,车,严,陈,杨,魏,苏,石,方,闵,蔡,千,严,卞,田,边]
+    adjectives: [韩风,首尔,汉江,济州,庆州,釜山,大邱,仁川,光州,全州,江原道,忠清]
+    areas: [望京,五道口,虹泉路,商业街,大学城,韩国街]
+    base_price_range: [50, 150]
+    scene_tags: [friend, family, date]
+    meal_tags: [lunch, dinner]
+
+  - cuisine: "东南亚"
+    naming_patterns:
+      - "{adjective}东南亚餐厅"
+      - "{owner}泰国菜"
+      - "{adjective}越南粉"
+      - "{owner}南洋料理"
+      - "{adjective}泰式餐厅"
+      - "{owner}咖喱屋"
+      - "{adjective}新加坡餐厅"
+      - "老{area}南洋"
+    owner_surnames: [陈,黄,林,李,张,王,刘,吴,杨,赵,周,蔡,许,谢,曾,叶,苏,卢,马,郭,罗,梁,宋,郑,何,潘,沈,钟,廖,方,江,杜,阮,关,雷,余,唐,胡]
+    adjectives: [泰美味,暹罗,南洋,热带,海岛,芭提雅,曼谷,清迈,普吉,芽庄,河内,西贡,吉隆坡,槟城,巴厘岛,马尼拉]
+    areas: [使馆区,商业街,中心区,步行街,广场,商圈]
+    base_price_range: [60, 200]
+    scene_tags: [friend, family, date]
+    meal_tags: [lunch, dinner]
