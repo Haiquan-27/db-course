@@ -26,14 +26,17 @@ variables:
   MAVEN_IMAGE: "maven:3.9.16-eclipse-temurin-17"
   NODE_IMAGE: "node:20-alpine"
   DOCKER_IMAGE: "docker:24.0"
-  DIND_IMAGE: "docker:dind"
+  DIND_IMAGE: "docker:24.0-dind"
   KUBECTL_IMAGE: "bitnami/kubectl:1.28"
   # ---------- Maven ----------
   MAVEN_OPTS: "-Dmaven.repo.local=$CI_PROJECT_DIR/.m2/repository -Dmaven.artifact.threads=4"
   MAVEN_CLI_OPTS: "-B -V --no-transfer-progress -s $CI_PROJECT_DIR/.m2/settings.xml"
   # ---------- Docker ----------
-  DOCKER_TLS_CERTDIR: ""
-  DOCKER_HOST: "tcp://docker:2375"
+  DOCKER_DRIVER: overlay2
+  DOCKER_TLS_CERTDIR: "/certs"
+  DOCKER_HOST: "tcp://docker:2376"
+  DOCKER_TLS_VERIFY: 1
+  DOCKER_CERT_PATH: "$DOCKER_TLS_CERTDIR/client"
   # ---------- K8s ----------
   K8S_NAMESPACE: "bigdata-infra-mxk"
 
@@ -210,6 +213,7 @@ crowd-frontend-build:
   services:
     - name: $DIND_IMAGE
       alias: docker
+      command: ["--tls"]
 
 .package-rules: &package-rules
   - if: $CI_COMMIT_BRANCH == "master"
