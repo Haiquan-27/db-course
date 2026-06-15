@@ -202,7 +202,9 @@ crowd-frontend-build:
 
 .docker-login: &docker-login
   - mkdir -p $HOME/.docker
-  - echo "$HARBOR_PASSWORD" | docker login --username 'robot$sspu+pusher' --password-stdin "$HARBOR_REGISTRY"
+  - AUTH=$(printf 'robot$sspu+pusher:%s' "$HARBOR_PASSWORD" | base64 -w 0)
+  - |
+    printf '{"auths":{"%s":{"auth":"%s"}}}' "$HARBOR_REGISTRY" "$AUTH" > $HOME/.docker/config.json
 
 .docker-services: &docker-services
   services:
