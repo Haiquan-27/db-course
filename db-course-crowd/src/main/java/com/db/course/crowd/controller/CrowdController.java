@@ -3,8 +3,11 @@ package com.db.course.crowd.controller;
 import com.db.course.common.dto.ApiResponse;
 import com.db.course.common.dto.CrowdQueryResponse;
 import com.db.course.common.dto.CrowdUserVO;
+import com.db.course.common.dto.PageResult;
+import com.db.course.common.entity.CrowdMeta;
 import com.db.course.common.utils.GzipUtils;
 import com.db.course.common.utils.JsonUtils;
+import com.db.course.crowd.mapper.CrowdMetaMapper;
 import com.db.course.crowd.monitor.CrowdMetrics;
 import com.db.course.crowd.service.CrowdCacheService;
 import com.db.course.crowd.service.CrowdQueryService;
@@ -27,6 +30,7 @@ import java.util.Map;
  * <p>
  * Endpoints:
  * <ul>
+ *   <li>GET /api/crowd/list — Paginated crowd metadata list</li>
  *   <li>GET /api/crowd/{crowdId} — Paginated crowd user query</li>
  *   <li>POST /api/crowd/export — Export crowd users (triggers cache)</li>
  *   <li>GET /api/crowd/download/{id}.csv — Download cached export file</li>
@@ -42,6 +46,7 @@ public class CrowdController {
     private final CrowdQueryService crowdQueryService;
     private final CrowdCacheService crowdCacheService;
     private final CrowdMetrics crowdMetrics;
+    private final CrowdMetaMapper crowdMetaMapper;
 
     /**
      * Paginated query of users within a crowd packet.
@@ -197,5 +202,36 @@ public class CrowdController {
         crowdCacheService.warmupCaches(crowdIds);
         log.info("Cache warmup triggered for {} crowd IDs", crowdIds.size());
         return ApiResponse.ok("Warmup initiated for " + crowdIds.size() + " crowds");
+    }
+
+    /**
+     * List crowd packets with pagination.
+     */
+    @GetMapping("/list")
+    public ApiResponse<PageResult<CrowdMeta>> listCrowds(
+            @RequestParam(defaultValue = "1") int page,
+            @RequestParam(defaultValue = "20") int size) {
+        log.debug("List crowds: page={}, size={}", page, size);
+        int offset = (page - 1) * size;
+        long total = crowdMetaMapper.countCrowdMetaTotal();
+        if (total == 0) {
+            return ApiResponse.ok(PageResult.empty());
+        }
+        List<CrowdMeta> list = crowdMetaMapper.selectCrowdMetaList(offset, size);
+        return ApiResponse.ok(PageResult.of(total, list));
+    }
+
+    /**
+     * Search crowd packets by keyword for autocomplete suggestions.
+     */
+    @GetMapping("/suggestions")
+    public ApiResponse<List<CrowdMeta>> getCrowdSuggestions(
+            @RequestParam String keyword) {
+        log.debug("Get crowd suggestions: keyword={}", keyword);
+        if (keyword == null || keyword.trim().isEmpty()) {
+            return ApiResponse.ok(List.of());
+        }
+        List<CrowdMeta> suggestions = crowdMetaMapper.selectCrowdSuggestions(keyword.trim(), 10);
+        return ApiResponse.ok(suggestions);
     }
 }

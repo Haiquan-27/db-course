@@ -2,6 +2,7 @@ package com.db.course.crowd.service.mysql;
 
 import com.db.course.common.dto.CrowdQueryResponse;
 import com.db.course.common.dto.CrowdUserVO;
+import com.db.course.common.dto.PageResult;
 import com.db.course.common.entity.CrowdMeta;
 import com.db.course.crowd.mapper.CrowdMetaMapper;
 import com.db.course.crowd.service.CrowdQueryService;
@@ -91,5 +92,19 @@ public class CrowdQueryServiceMysqlImpl implements CrowdQueryService {
         }
         meta.setStorageType("mysql");
         return meta;
+    }
+
+    @Override
+    public PageResult<CrowdMeta> listCrowds(int page, int size) {
+        if (page < 1) {
+            page = 1;
+        }
+        if (size < 1 || size > 10000) {
+            size = 100;
+        }
+        int offset = (page - 1) * size;
+        List<CrowdMeta> list = crowdMetaMapper.selectAllCrowdMeta(offset, size);
+        long total = crowdMetaMapper.countAllCrowdMeta();
+        return PageResult.of(total, list);
     }
 }

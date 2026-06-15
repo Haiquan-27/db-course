@@ -30,6 +30,16 @@ public interface CrowdMetaMapper {
     CrowdMeta selectByCrowdId(@Param("crowdId") String crowdId);
 
     /**
+     * Select all crowd metadata with pagination.
+     */
+    List<CrowdMeta> selectAllCrowdMeta(@Param("offset") int offset, @Param("limit") int limit);
+
+    /**
+     * Count total crowd metadata rows.
+     */
+    long countAllCrowdMeta();
+
+    /**
      * Insert crowd metadata.
      */
     int insertCrowdMeta(CrowdMeta crowdMeta);
@@ -90,4 +100,14 @@ public interface CrowdMetaMapper {
     List<AdCreative> selectAdCreativesByAdvertiser(@Param("advertiserId") String advertiserId,
                                                    @Param("offset") int offset,
                                                    @Param("limit") int limit);
+
+    // ========== Crowd List & Suggestions ==========
+
+    List<CrowdMeta> selectCrowdMetaList(@Param("offset") int offset,
+                                        @Param("limit") int limit);
+
+    long countCrowdMetaTotal();
+
+    List<CrowdMeta> selectCrowdSuggestions(@Param("keyword") String keyword,
+                                           @Param("limit") int limit);
 }

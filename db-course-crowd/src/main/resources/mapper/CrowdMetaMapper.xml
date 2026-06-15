@@ -12,6 +12,18 @@
         WHERE crowd_id = #{crowdId}
     </select>
 
+    <select id="selectAllCrowdMeta" resultType="com.db.course.common.entity.CrowdMeta">
+        SELECT crowd_id, name, description, dimensions, user_count,
+               gen_time, expire_time, storage_type
+        FROM t_crowd_meta
+        ORDER BY gen_time DESC
+        LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="countAllCrowdMeta" resultType="long">
+        SELECT COUNT(*) FROM t_crowd_meta
+    </select>
+
     <insert id="insertCrowdMeta">
         INSERT INTO t_crowd_meta (crowd_id, name, description, dimensions, user_count,
                                   gen_time, expire_time, storage_type)
@@ -164,6 +176,28 @@
         WHERE advertiser_id = #{advertiserId}
         ORDER BY create_time DESC
         LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <!-- ========== Crowd List & Suggestions ========== -->
+
+    <select id="selectCrowdMetaList" resultType="com.db.course.common.entity.CrowdMeta">
+        SELECT crowd_id, name, description, dimensions, user_count,
+               gen_time, expire_time, storage_type
+        FROM t_crowd_meta
+        ORDER BY gen_time DESC
+        LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="countCrowdMetaTotal" resultType="long">
+        SELECT COUNT(*) FROM t_crowd_meta
+    </select>
+
+    <select id="selectCrowdSuggestions" resultType="com.db.course.common.entity.CrowdMeta">
+        SELECT crowd_id, name, description, user_count, storage_type
+        FROM t_crowd_meta
+        WHERE name LIKE CONCAT('%', #{keyword}, '%')
+           OR crowd_id LIKE CONCAT('%', #{keyword}, '%')
+        LIMIT #{limit}
     </select>
 
 </mapper>

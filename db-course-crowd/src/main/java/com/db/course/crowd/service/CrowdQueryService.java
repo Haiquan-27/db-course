@@ -2,6 +2,7 @@ package com.db.course.crowd.service;
 
 import com.db.course.common.dto.CrowdQueryResponse;
 import com.db.course.common.dto.CrowdUserVO;
+import com.db.course.common.dto.PageResult;
 import com.db.course.common.entity.CrowdMeta;
 
 import java.util.List;
@@ -42,4 +43,13 @@ public interface CrowdQueryService {
      * @return crowd metadata entity
      */
     CrowdMeta getCrowdMeta(String crowdId);
+
+    /**
+     * Paginated list of all crowd packet metadata.
+     *
+     * @param page page number (1-based)
+     * @param size page size
+     * @return paginated list of crowd metadata
+     */
+    PageResult<CrowdMeta> listCrowds(int page, int size);
 }
