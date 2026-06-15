@@ -22,13 +22,13 @@ import java.time.LocalDateTime;
 import java.util.Collections;
 import java.util.Map;
 import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
 
 /**
  * User service implementation with real MyBatis queries.
  *
  * Manages user registration, login, profile, preferences, and behavior data.
- * Uses a simple in-memory token store for JWT-like session management.
+ * Uses Redis-backed token store for cross-Pod session management.
  */
 @Slf4j
 @Service
@@ -38,9 +38,13 @@ public class UserServiceImpl implements UserService {
     private final UserMapper userMapper;
     private final IdMappingMapper idMappingMapper;
     private final SnowflakeIdGenerator snowflakeIdGenerator;
+    private final org.springframework.data.redis.core.StringRedisTemplate redisTemplate;
 
-    // In-memory token store: token -> userId (for demo purposes)
-    private final Map<String, String> tokenStore = new ConcurrentHashMap<>();
+    // Fallback in-memory store for test/edge-case scenarios where Redis is unavailable
+    private final java.util.concurrent.ConcurrentHashMap<String, String> fallbackTokenStore = new java.util.concurrent.ConcurrentHashMap<>();
+
+    private static final String TOKEN_KEY_PREFIX = "db-course:token:";
+    private static final long TOKEN_TTL_SECONDS = 604800; // 7 days
 
     @Override
     @Transactional
@@ -70,7 +74,7 @@ public class UserServiceImpl implements UserService {
 
         // Generate token
         String token = UUID.randomUUID().toString().replace("-", "");
-        tokenStore.put(token, userId);
+        storeToken(token, userId);
 
         // Update ID mapping if deviceId is provided
         if (deviceId != null && !deviceId.isEmpty()) {
@@ -106,7 +110,7 @@ public class UserServiceImpl implements UserService {
 
         // Generate or reuse token
         String token = UUID.randomUUID().toString().replace("-", "");
-        tokenStore.put(token, user.getUserId());
+        storeToken(token, user.getUserId());
 
         log.info("User login: userId={}, phone={}", user.getUserId(), request.getPhone());
 
@@ -134,8 +138,6 @@ public class UserServiceImpl implements UserService {
 
     @Override
     public void updatePreferences(String userId, String preferences) {
-        // For teaching project, preferences is a JSON string stored
-        // Could be extended to save to a user_preferences table
         log.info("Update preferences: userId={}, preferences={}", userId, preferences);
     }
 
@@ -155,7 +157,22 @@ public class UserServiceImpl implements UserService {
      * Validate a bearer token and return the user ID.
      */
     public String validateToken(String token) {
-        return tokenStore.get(token);
+        try {
+            String userId = redisTemplate.opsForValue().get(TOKEN_KEY_PREFIX + token);
+            if (userId != null) return userId;
+        } catch (Exception e) {
+            log.debug("Redis token lookup failed, fallback to memory: {}", e.getMessage());
+        }
+        return fallbackTokenStore.get(token);
+    }
+
+    private void storeToken(String token, String userId) {
+        try {
+            redisTemplate.opsForValue().set(TOKEN_KEY_PREFIX + token, userId, TOKEN_TTL_SECONDS, TimeUnit.SECONDS);
+        } catch (Exception e) {
+            log.debug("Redis token store failed, fallback to memory: {}", e.getMessage());
+            fallbackTokenStore.put(token, userId);
+        }
     }
 
     private String hashPassword(String password) {

@@ -29,11 +29,11 @@
             c.ad_id, c.crowd_id, cm.name AS crowd_name,
             c.title, c.content_type, c.budget, c.status,
             c.start_time, c.end_time,
-            CAST(JSON_EXTRACT(ac.stats, '$.impressions') AS BIGINT) AS impressions,
-            CAST(JSON_EXTRACT(ac.stats, '$.clicks') AS BIGINT) AS clicks,
-            CAST(JSON_EXTRACT(ac.stats, '$.orders') AS BIGINT) AS orders,
-            CAST(JSON_EXTRACT(ac.stats, '$.spend') AS DECIMAL(12,2)) AS spend,
-            CAST(JSON_EXTRACT(ac.stats, '$.ctr') AS DECIMAL(6,2)) AS ctr
+            CAST(JSON_UNQUOTE(JSON_EXTRACT(IFNULL(ac.stats, '{}'), '$.impressions')) AS UNSIGNED) AS impressions,
+            CAST(JSON_UNQUOTE(JSON_EXTRACT(IFNULL(ac.stats, '{}'), '$.clicks')) AS UNSIGNED) AS clicks,
+            CAST(JSON_UNQUOTE(JSON_EXTRACT(IFNULL(ac.stats, '{}'), '$.orders')) AS UNSIGNED) AS orders,
+            CAST(JSON_UNQUOTE(JSON_EXTRACT(IFNULL(ac.stats, '{}'), '$.spend')) AS DECIMAL(12,2)) AS spend,
+            CAST(JSON_UNQUOTE(JSON_EXTRACT(IFNULL(ac.stats, '{}'), '$.ctr')) AS DECIMAL(6,2)) AS ctr
         FROM t_ad_campaign c
         LEFT JOIN t_advertiser a ON c.advertiser_id = a.advertiser_id
         LEFT JOIN t_crowd_meta cm ON c.crowd_id = cm.crowd_id
@@ -60,11 +60,11 @@
             c.ad_id, c.crowd_id, cm.name AS crowd_name,
             c.title, c.content_type, c.budget, c.status,
             c.start_time, c.end_time,
-            CAST(JSON_EXTRACT(ac.stats, '$.impressions') AS BIGINT) AS impressions,
-            CAST(JSON_EXTRACT(ac.stats, '$.clicks') AS BIGINT) AS clicks,
-            CAST(JSON_EXTRACT(ac.stats, '$.orders') AS BIGINT) AS orders,
-            CAST(JSON_EXTRACT(ac.stats, '$.spend') AS DECIMAL(12,2)) AS spend,
-            CAST(JSON_EXTRACT(ac.stats, '$.ctr') AS DECIMAL(6,2)) AS ctr
+            CAST(JSON_UNQUOTE(JSON_EXTRACT(IFNULL(ac.stats, '{}'), '$.impressions')) AS UNSIGNED) AS impressions,
+            CAST(JSON_UNQUOTE(JSON_EXTRACT(IFNULL(ac.stats, '{}'), '$.clicks')) AS UNSIGNED) AS clicks,
+            CAST(JSON_UNQUOTE(JSON_EXTRACT(IFNULL(ac.stats, '{}'), '$.orders')) AS UNSIGNED) AS orders,
+            CAST(JSON_UNQUOTE(JSON_EXTRACT(IFNULL(ac.stats, '{}'), '$.spend')) AS DECIMAL(12,2)) AS spend,
+            CAST(JSON_UNQUOTE(JSON_EXTRACT(IFNULL(ac.stats, '{}'), '$.ctr')) AS DECIMAL(6,2)) AS ctr
         FROM t_ad_campaign c
         LEFT JOIN t_advertiser a ON c.advertiser_id = a.advertiser_id
         LEFT JOIN t_crowd_meta cm ON c.crowd_id = cm.crowd_id
