@@ -277,8 +277,11 @@ crowd-frontend-image:
 # =============================================================================
 
 .deploy-before: &deploy-before
+  - echo "KUBE_CONFIG length=${#KUBE_CONFIG}"
+  - echo "$KUBE_CONFIG" | head -c 50
   - printf '%s' "$KUBE_CONFIG" | base64 -d > /tmp/kubeconfig
   - chmod 600 /tmp/kubeconfig
+  - wc -c /tmp/kubeconfig
   - head -5 /tmp/kubeconfig
   - kubectl config view --kubeconfig=/tmp/kubeconfig
 
