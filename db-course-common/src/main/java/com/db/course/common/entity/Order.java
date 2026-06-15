@@ -48,4 +48,8 @@ public class Order {
     @JsonProperty("pay_time")
     @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss")
     private LocalDateTime payTime;
+
+    @JsonProperty("complete_time")
+    @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss")
+    private LocalDateTime completeTime;
 }

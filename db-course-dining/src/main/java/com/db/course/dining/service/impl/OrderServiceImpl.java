@@ -176,6 +176,7 @@ public class OrderServiceImpl implements OrderService {
         vo.setRemark(order.getRemark());
         vo.setCreateTime(order.getCreateTime());
         vo.setPayTime(order.getPayTime());
+        vo.setCompleteTime(order.getCompleteTime());
 
         // Get order items
         List<OrderItem> items = orderItemMapper.selectByOrderId(order.getOrderId());

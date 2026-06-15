@@ -76,7 +76,8 @@ CREATE TABLE IF NOT EXISTS t_order (
     status VARCHAR(32) DEFAULT 'pending',
     remark VARCHAR(512),
     create_time DATETIME,
-    pay_time DATETIME
+    pay_time DATETIME,
+    complete_time DATETIME
 );
 
 CREATE TABLE IF NOT EXISTS t_order_item (

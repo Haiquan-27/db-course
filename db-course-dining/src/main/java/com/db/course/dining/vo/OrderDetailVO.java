@@ -48,6 +48,9 @@ public class OrderDetailVO {
     @JsonProperty("pay_time")
     private LocalDateTime payTime;
 
+    @JsonProperty("complete_time")
+    private LocalDateTime completeTime;
+
     private List<OrderItemVO> items;
 
     /**
