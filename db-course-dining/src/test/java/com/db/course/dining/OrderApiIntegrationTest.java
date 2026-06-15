@@ -200,4 +200,182 @@ class OrderApiIntegrationTest {
                 .andExpect(jsonPath("$.code").value(0))
                 .andExpect(jsonPath("$.data.status").value("cancelled"));
     }
+
+    @Test
+    @Order(8)
+    void payOrder_success_returnsPaidStatus() throws Exception {
+        String token = registerTestUser("13900008888", "PayTestUser");
+        String orderId = createTestOrder(token);
+
+        mockMvc.perform(post("/api/v1/orders/{id}/pay", orderId)
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("payMethod", "alipay"))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(0))
+                .andExpect(jsonPath("$.data.status").value("paid"))
+                .andExpect(jsonPath("$.data.orderId").value(orderId))
+                .andExpect(jsonPath("$.data.payTime").isString());
+    }
+
+    @Test
+    @Order(9)
+    void payOrder_invalidPayMethod_returnsError() throws Exception {
+        String token = registerTestUser("13900008889", "PayInvalidUser");
+        String orderId = createTestOrder(token);
+
+        mockMvc.perform(post("/api/v1/orders/{id}/pay", orderId)
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("payMethod", "credit_card"))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(-1));
+    }
+
+    @Test
+    @Order(10)
+    void payOrder_alreadyPaid_returnsError() throws Exception {
+        String token = registerTestUser("13900008890", "PayTwiceUser");
+        String orderId = createTestOrder(token);
+
+        // Pay once
+        mockMvc.perform(post("/api/v1/orders/{id}/pay", orderId)
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("payMethod", "wechat"))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("paid"));
+
+        // Try to pay again
+        mockMvc.perform(post("/api/v1/orders/{id}/pay", orderId)
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("payMethod", "alipay"))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(-1));
+    }
+
+    @Test
+    @Order(11)
+    void advanceStatus_paidToCooking_success() throws Exception {
+        String token = registerTestUser("13900008891", "AdvanceUser");
+        String orderId = createTestOrder(token);
+
+        // Pay first
+        mockMvc.perform(post("/api/v1/orders/{id}/pay", orderId)
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("payMethod", "alipay"))))
+                .andExpect(status().isOk());
+
+        // Advance to cooking
+        mockMvc.perform(put("/api/v1/orders/{id}/status", orderId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("status", "cooking"))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("cooking"));
+
+        // Advance to delivering
+        mockMvc.perform(put("/api/v1/orders/{id}/status", orderId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("status", "delivering"))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("delivering"));
+
+        // Advance to completed
+        mockMvc.perform(put("/api/v1/orders/{id}/status", orderId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("status", "completed"))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("completed"));
+    }
+
+    @Test
+    @Order(12)
+    void advanceStatus_invalidTransition_returnsError() throws Exception {
+        String token = registerTestUser("13900008892", "InvalidAdvanceUser");
+        String orderId = createTestOrder(token);
+
+        // Try to skip to completed from pending (should fail)
+        mockMvc.perform(put("/api/v1/orders/{id}/status", orderId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("status", "completed"))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(-1));
+    }
+
+    @Test
+    @Order(13)
+    void refundOrder_paid_success() throws Exception {
+        String token = registerTestUser("13900008893", "RefundUser");
+        String orderId = createTestOrder(token);
+
+        // Pay first
+        mockMvc.perform(post("/api/v1/orders/{id}/pay", orderId)
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("payMethod", "alipay"))))
+                .andExpect(status().isOk());
+
+        // Refund
+        mockMvc.perform(post("/api/v1/orders/{id}/refund", orderId)
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("reason", "不想吃了"))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(0))
+                .andExpect(jsonPath("$.data.status").value("refunded"));
+    }
+
+    @Test
+    @Order(14)
+    void refundOrder_pending_returnsError() throws Exception {
+        String token = registerTestUser("13900008894", "RefundPendingUser");
+        String orderId = createTestOrder(token);
+
+        // Try to refund a pending order (should fail)
+        mockMvc.perform(post("/api/v1/orders/{id}/refund", orderId)
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("reason", "test"))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(-1));
+    }
+
+    // Helper methods
+    private String registerTestUser(String phone, String nickname) throws Exception {
+        String registerJson = objectMapper.writeValueAsString(Map.of(
+                "phone", phone,
+                "password", "testPass123",
+                "nickname", nickname,
+                "city", "深圳"
+        ));
+        var result = mockMvc.perform(post("/api/v1/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(registerJson))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(0))
+                .andReturn();
+        String responseBody = result.getResponse().getContentAsString();
+        return objectMapper.readTree(responseBody).path("data").path("token").asText();
+    }
+
+    private String createTestOrder(String token) throws Exception {
+        Map<String, Object> orderRequest = Map.of(
+                "restaurant_id", "r_001",
+                "device_id", "d_test_device_pay",
+                "items", List.of(
+                        Map.of("dish_id", "dish_001", "quantity", 1)
+                )
+        );
+        var result = mockMvc.perform(post("/api/v1/orders")
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(orderRequest)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(0))
+                .andReturn();
+        String responseBody = result.getResponse().getContentAsString();
+        return objectMapper.readTree(responseBody).path("data").path("order_id").asText();
+    }
 }
