@@ -1,0 +1,6 @@
+# CI-only Dockerfile: directly copy pre-built dist from GitLab artifact.
+# For local builds, use Dockerfile.dining-frontend (multi-stage) instead.
+FROM registry.cn-hangzhou.aliyuncs.com/library/nginx:1.25-alpine
+COPY db-course-dining-frontend/dist /usr/share/nginx/html
+COPY db-course-dining-frontend/nginx.conf /etc/nginx/conf.d/default.conf
+EXPOSE 80

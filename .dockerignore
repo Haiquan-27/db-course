@@ -1,0 +1,9 @@
+**/node_modules
+**/dist
+**/target
+.git
+docs/
+deploy/
+scripts/
+*.md
+**/.claude

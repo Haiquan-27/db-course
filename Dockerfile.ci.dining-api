@@ -1,0 +1,7 @@
+# CI-only Dockerfile: directly copy pre-built JAR from GitLab artifact.
+# For local builds, use Dockerfile.dining-api (multi-stage) instead.
+FROM registry.cn-hangzhou.aliyuncs.com/library/eclipse-temurin:17-jre-alpine
+WORKDIR /app
+COPY db-course-dining/target/db-course-dining-1.0.0.jar app.jar
+EXPOSE 8080
+ENTRYPOINT ["java", "-jar", "app.jar"]

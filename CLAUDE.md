@@ -96,8 +96,36 @@ Each has a corresponding `application-{profile}.yml`. Switching profiles swaps t
 - Client-side tracking SDK at `src/sdk/dine-tracker.js`
 
 ## Kubernetes Deployment
+- **Namespace:** `bigdata-infra-mxk` (all manifests and ResourceQuota are configured for this namespace).
 - Instructor deploy: `bash deploy/k8s/instructor-deploy.sh`
-- Student deploy: `bash deploy/k8s/student-deploy.sh`
+- Student deploy: `bash deploy/k8s/student-deploy.sh <student-id>`
 - Per-student namespace isolation with RBAC (`deploy/k8s/student/student-rbac.yaml`)
-- Monitoring: Prometheus + Grafana + JMX/MySQL/MongoDB/Redis exporters in `deploy/k8s/monitoring/`
+- Monitoring: Cluster-level Prometheus + Grafana (not self-deployed). Pods expose metrics via `prometheus.io/scrape`, `prometheus.io/port`, `prometheus.io/path` annotations for automatic discovery. Grafana dashboards are in `deploy/k8s/monitoring/grafana-dashboards-configmap.yaml`. Only exporters (JMX, MySQL, MongoDB, Redis) need self-deployment in `deploy/k8s/monitoring/`.
 - Kubeconfig files: `student.yaml`, `teacher.yaml` (Rancher cluster at `bbt.sspu.edu.cn`)
+- **Note:** The `instructor-deploy.sh` and `student-deploy.sh` scripts set `NS=cdp-course`, but all K8s manifests reference `namespace: bigdata-infra-mxk`. Ensure the scripts' `NS` variable matches the target namespace before running.
+
+### Shared Infrastructure (Namespace `bigdata-infra-mxk`)
+- ResourceQuota: CPU request 64/limit 128, Memory request 256Gi/limit 512Gi, up to 60 pods, 25 PVCs, 2600Gi NFS + 500Gi JuiceFS storage.
+- Key ConfigMap entries (`db-course-config`):
+  - MySQL: `mysql-svc:3306`
+  - Redis: `redis-svc:6379`
+  - Kafka: `kafka-svc:9092`
+  - HBase ZK: `zookeeper-svc:2181`
+  - Neo4j: `bolt://graphdb-svc:7687`
+  - MongoDB: `mongodb://mongodb-svc:27017`
+  - HDFS: `hdfs://hdfs-namenode-svc:9000`
+- Container registry: `harbor.bbt.sspu.edu.cn/sspu/` (images like `dining-api:1.0.0`, `crowd-api:1.0.0`, etc.)
+
+## CI/CD (GitLab CI)
+
+Pipeline defined in `.gitlab-ci.yml` with three stages:
+
+1. **build** (auto on master + MR): `backend-build` (Maven package), `dining-frontend-build`, `crowd-frontend-build` (npm build). Also `backend-test` (runs unit tests, `allow_failure: true` so test gaps don't block imaging).
+2. **package** (auto on master only): Builds Docker images from CI-specific Dockerfiles (`Dockerfile.ci.*`) that COPY pre-built artifacts, then pushes to `harbor.bbt.sspu.edu.cn/sspu/` with both `$CI_COMMIT_SHORT_SHA` and `latest` tags.
+3. **deploy** (manual button on master): `kubectl set image` rolling update to `bigdata-infra-mxk` namespace.
+
+All images use China mirrors: Aliyun for Docker images, NJU for Maven, npmmirror for npm.
+
+Required CI variables: `HARBOR_USERNAME`, `HARBOR_PASSWORD`, `KUBE_CONFIG` (base64-encoded kubeconfig).
+
+CI Dockerfiles (`Dockerfile.ci.*`) are lightweight — single-stage, just copy artifact into runtime image. Multi-stage Dockerfiles (`Dockerfile.*`) still exist for local `docker build` without CI.
