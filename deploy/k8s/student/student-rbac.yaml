@@ -2,7 +2,7 @@ apiVersion: v1
 kind: ServiceAccount
 metadata:
   name: stu-a-sa
-  namespace: cdp-course
+  namespace: data1
   labels:
     student: stu-a
 ---
@@ -10,7 +10,7 @@ apiVersion: v1
 kind: ServiceAccount
 metadata:
   name: stu-b-sa
-  namespace: cdp-course
+  namespace: data1
   labels:
     student: stu-b
 ---
@@ -18,7 +18,7 @@ apiVersion: v1
 kind: ServiceAccount
 metadata:
   name: stu-c-sa
-  namespace: cdp-course
+  namespace: data1
   labels:
     student: stu-c
 ---
@@ -26,7 +26,7 @@ apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
   name: stu-a-role
-  namespace: cdp-course
+  namespace: data1
   labels:
     student: stu-a
 rules:
@@ -67,7 +67,7 @@ apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
   name: stu-b-role
-  namespace: cdp-course
+  namespace: data1
   labels:
     student: stu-b
 rules:
@@ -106,7 +106,7 @@ apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
   name: stu-c-role
-  namespace: cdp-course
+  namespace: data1
   labels:
     student: stu-c
 rules:
@@ -145,13 +145,13 @@ apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata:
   name: stu-a-binding
-  namespace: cdp-course
+  namespace: data1
   labels:
     student: stu-a
 subjects:
   - kind: ServiceAccount
     name: stu-a-sa
-    namespace: cdp-course
+    namespace: data1
 roleRef:
   kind: Role
   name: stu-a-role
@@ -161,13 +161,13 @@ apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata:
   name: stu-b-binding
-  namespace: cdp-course
+  namespace: data1
   labels:
     student: stu-b
 subjects:
   - kind: ServiceAccount
     name: stu-b-sa
-    namespace: cdp-course
+    namespace: data1
 roleRef:
   kind: Role
   name: stu-b-role
@@ -177,13 +177,13 @@ apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata:
   name: stu-c-binding
-  namespace: cdp-course
+  namespace: data1
   labels:
     student: stu-c
 subjects:
   - kind: ServiceAccount
     name: stu-c-sa
-    namespace: cdp-course
+    namespace: data1
 roleRef:
   kind: Role
   name: stu-c-role

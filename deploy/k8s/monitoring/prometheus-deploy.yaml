@@ -2,7 +2,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: prometheus
-  namespace: cdp-course
+  namespace: bigdata-infra-mxk
   labels:
     app: prometheus
 spec:
@@ -70,7 +70,7 @@ apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
   name: prometheus-pvc
-  namespace: cdp-course
+  namespace: bigdata-infra-mxk
 spec:
   accessModes:
     - ReadWriteOnce
@@ -82,7 +82,7 @@ apiVersion: v1
 kind: Service
 metadata:
   name: prometheus-svc
-  namespace: cdp-course
+  namespace: bigdata-infra-mxk
   labels:
     app: prometheus
 spec:

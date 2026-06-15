@@ -2,7 +2,7 @@ apiVersion: v1
 kind: ConfigMap
 metadata:
   name: grafana-dashboards
-  namespace: cdp-course
+  namespace: bigdata-infra-mxk
 data:
   dashboards.yaml: |
     apiVersion: 1

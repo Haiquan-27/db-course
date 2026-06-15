@@ -2,7 +2,7 @@ apiVersion: v1
 kind: ConfigMap
 metadata:
   name: jmx-exporter-config
-  namespace: cdp-course
+  namespace: bigdata-infra-mxk
 data:
   kafka.yml: |
     lowercaseOutputName: true

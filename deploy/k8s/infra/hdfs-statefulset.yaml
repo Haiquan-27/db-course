@@ -1,12 +1,97 @@
+# ============================================================
+# HDFS 伪分布式 — 单 Pod 运行 NameNode + DataNode
+# Namespace: bigdata-infra-mxk
+# Image: apache/hadoop:3.3.6 (ConfigMap 挂载配置)
+# Init container: NameNode 格式化. Main container: 启动 DataNode + NameNode
+# ============================================================
+
+---
+# HDFS 配置 ConfigMap
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: hdfs-config
+  namespace: bigdata-infra-mxk
+data:
+  core-site.xml: |
+    <?xml version="1.0" encoding="UTF-8"?>
+    <configuration>
+      <property><name>fs.defaultFS</name><value>hdfs://hdfs-namenode-svc:9000</value></property>
+      <property><name>hadoop.tmp.dir</name><value>/hadoop/tmp</value></property>
+    </configuration>
+  hdfs-site.xml: |
+    <?xml version="1.0" encoding="UTF-8"?>
+    <configuration>
+      <property><name>dfs.namenode.name.dir</name><value>file:///hadoop/dfs/name</value></property>
+      <property><name>dfs.datanode.data.dir</name><value>file:///hadoop/dfs/data</value></property>
+      <property><name>dfs.replication</name><value>1</value></property>
+      <property><name>dfs.permissions.enabled</name><value>false</value></property>
+      <property><name>dfs.webhdfs.enabled</name><value>true</value></property>
+      <property><name>dfs.namenode.datanode.registration.ip-hostname-check</name><value>false</value></property>
+      <property><name>dfs.namenode.rpc-address</name><value>0.0.0.0:9000</value></property>
+      <property><name>dfs.namenode.http-address</name><value>0.0.0.0:9870</value></property>
+      <property><name>dfs.namenode.servicerpc-address</name><value>0.0.0.0:9001</value></property>
+    </configuration>
+  format-namenode.sh: |
+    #!/bin/bash
+    set -e
+    export HADOOP_CONF_DIR=/tmp/hdfs-config
+    cp /tmp/hdfs-config-input/core-site.xml $HADOOP_CONF_DIR/core-site.xml
+    cp /tmp/hdfs-config-input/hdfs-site.xml $HADOOP_CONF_DIR/hdfs-site.xml
+    if [ ! -d /hadoop/dfs/name/current ]; then
+      echo "Formatting NameNode..."
+      hdfs namenode -format db-course -force -nonInteractive
+    else
+      echo "NameNode already formatted, skipping."
+    fi
+  start-hdfs.sh: |
+    #!/bin/bash
+    set -e
+    export HADOOP_CONF_DIR=/tmp/hdfs-config
+    cp /tmp/hdfs-config-input/core-site.xml $HADOOP_CONF_DIR/core-site.xml
+    cp /tmp/hdfs-config-input/hdfs-site.xml $HADOOP_CONF_DIR/hdfs-site.xml
+    echo "Starting DataNode..."
+    hdfs --daemon start datanode
+    sleep 3
+    echo "Starting NameNode in foreground..."
+    exec hdfs namenode
+
+---
+# Headless Service for fixed DNS
+apiVersion: v1
+kind: Service
+metadata:
+  name: hdfs-headless
+  namespace: bigdata-infra-mxk
+spec:
+  type: ClusterIP
+  clusterIP: None
+  selector:
+    app: hdfs
+  ports:
+    - name: rpc
+      port: 9000
+      targetPort: 9000
+    - name: web
+      port: 9870
+      targetPort: 9870
+    - name: data
+      port: 9866
+      targetPort: 9866
+
+---
+# ClusterIP Service
 apiVersion: v1
 kind: Service
 metadata:
   name: hdfs-namenode-svc
-  namespace: cdp-course
+  namespace: bigdata-infra-mxk
   labels:
-    app: hdfs-namenode
+    app: hdfs
 spec:
   type: ClusterIP
+  selector:
+    app: hdfs
   ports:
     - name: web
       port: 9870
@@ -14,189 +99,122 @@ spec:
     - name: rpc
       port: 9000
       targetPort: 9000
-    - name: jmx
-      port: 9871
-      targetPort: 9871
-  selector:
-    app: hdfs-namenode
----
-apiVersion: v1
-kind: Service
-metadata:
-  name: hdfs-datanode-headless-svc
-  namespace: cdp-course
-  labels:
-    app: hdfs-datanode
-spec:
-  type: ClusterIP
-  clusterIP: None
-  ports:
-    - name: data
-      port: 9866
-      targetPort: 9866
-    - name: jmx
-      port: 9867
-      targetPort: 9867
-  selector:
-    app: hdfs-datanode
+
 ---
 apiVersion: apps/v1
-kind: Deployment
+kind: StatefulSet
 metadata:
-  name: hdfs-namenode
-  namespace: cdp-course
+  name: hdfs
+  namespace: bigdata-infra-mxk
   labels:
-    app: hdfs-namenode
+    app: hdfs
+    component: storage
+    owner: instructor
 spec:
+  serviceName: hdfs-headless
   replicas: 1
   selector:
     matchLabels:
-      app: hdfs-namenode
+      app: hdfs
   template:
     metadata:
       labels:
-        app: hdfs-namenode
+        app: hdfs
+        component: storage
+        owner: instructor
     spec:
+      hostname: hdfs-namenode
+      subdomain: hdfs-headless
+      affinity:
+        nodeAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              preference:
+                matchExpressions:
+                  - key: node-type
+                    operator: In
+                    values:
+                      - cpu
+      initContainers:
+        - name: format-namenode
+          image: apache/hadoop:3.3.6
+          command:
+            - /bin/bash
+            - /scripts/format-namenode.sh
+          volumeMounts:
+            - name: hdfs-data
+              mountPath: /hadoop/dfs
+            - name: hdfs-config
+              mountPath: /tmp/hdfs-config-input
+            - name: hdfs-scripts
+              mountPath: /scripts
       containers:
-        - name: namenode
-          image: bde2020/hadoop:3.2.1-hadoop3.2.1-java8
-          command: ["hdfs", "namenode"]
+        - name: hdfs
+          image: apache/hadoop:3.3.6
+          command:
+            - /bin/bash
+            - /scripts/start-hdfs.sh
           ports:
             - containerPort: 9870
               name: web
             - containerPort: 9000
               name: rpc
-          env:
-            - name: CLUSTER_NAME
-              value: "cdp-course"
-            - name: CORE_CONF_fs_defaultFS
-              value: "hdfs://hdfs-namenode-svc:9000"
-            - name: HDFS_CONF_dfs_namenode_name_dir
-              value: "file:///hadoop/dfs/name"
-            - name: HDFS_CONF_dfs_replication
-              value: "1"
-            - name: HDFS_CONF_dfs_permissions_enabled
-              value: "false"
-          volumeMounts:
-            - name: data
-              mountPath: /hadoop/dfs/name
-          resources:
-            requests:
-              cpu: 500m
-              memory: 1Gi
-            limits:
-              cpu: 2000m
-              memory: 2Gi
-          livenessProbe:
-            tcpSocket:
-              port: 9870
-            initialDelaySeconds: 60
-            periodSeconds: 20
-          readinessProbe:
-            tcpSocket:
-              port: 9870
-            initialDelaySeconds: 30
-            periodSeconds: 15
-        - name: jmx-exporter
-          image: bitnami/jmx-exporter:1.0.1
-          ports:
-            - containerPort: 9871
-              name: metrics
-          command: ["java", "-jar", "jmx_prometheus_httpserver.jar", "9871", "/etc/jmx-exporter/hadoop.yml"]
-          volumeMounts:
-            - name: jmx-config
-              mountPath: /etc/jmx-exporter
-      volumes:
-        - name: data
-          persistentVolumeClaim:
-            claimName: hdfs-namenode-pvc
-        - name: jmx-config
-          configMap:
-            name: jmx-exporter-config
----
-apiVersion: v1
-kind: PersistentVolumeClaim
-metadata:
-  name: hdfs-namenode-pvc
-  namespace: cdp-course
-spec:
-  accessModes:
-    - ReadWriteOnce
-  resources:
-    requests:
-      storage: 20Gi
----
-apiVersion: apps/v1
-kind: StatefulSet
-metadata:
-  name: hdfs-datanode
-  namespace: cdp-course
-  labels:
-    app: hdfs-datanode
-spec:
-  serviceName: hdfs-datanode-headless-svc
-  replicas: 3
-  selector:
-    matchLabels:
-      app: hdfs-datanode
-  template:
-    metadata:
-      labels:
-        app: hdfs-datanode
-    spec:
-      containers:
-        - name: datanode
-          image: bde2020/hadoop:3.2.1-hadoop3.2.1-java8
-          command: ["hdfs", "datanode"]
-          ports:
             - containerPort: 9866
               name: data
-          env:
-            - name: CORE_CONF_fs_defaultFS
-              value: "hdfs://hdfs-namenode-svc:9000"
-            - name: HDFS_CONF_dfs_datanode_data_dir
-              value: "file:///hadoop/dfs/data"
-            - name: HDFS_CONF_dfs_replication
-              value: "1"
           volumeMounts:
-            - name: data
-              mountPath: /hadoop/dfs/data
+            - name: hdfs-data
+              mountPath: /hadoop/dfs
+            - name: hdfs-config
+              mountPath: /tmp/hdfs-config-input
+            - name: hdfs-scripts
+              mountPath: /scripts
           resources:
             requests:
-              cpu: 500m
-              memory: 1Gi
+              cpu: 1000m
+              memory: 2Gi
             limits:
-              cpu: 2000m
-              memory: 4Gi
+              cpu: 4000m
+              memory: 8Gi
           livenessProbe:
-            tcpSocket:
-              port: 9866
-            initialDelaySeconds: 30
-            periodSeconds: 20
+            httpGet:
+              path: /
+              port: 9870
+            initialDelaySeconds: 60
+            periodSeconds: 30
+            timeoutSeconds: 10
+            failureThreshold: 5
           readinessProbe:
-            tcpSocket:
-              port: 9866
-            initialDelaySeconds: 15
+            httpGet:
+              path: /
+              port: 9870
+            initialDelaySeconds: 30
             periodSeconds: 15
-        - name: jmx-exporter
-          image: bitnami/jmx-exporter:1.0.1
-          ports:
-            - containerPort: 9867
-              name: metrics
-          command: ["java", "-jar", "jmx_prometheus_httpserver.jar", "9867", "/etc/jmx-exporter/hadoop.yml"]
-          volumeMounts:
-            - name: jmx-config
-              mountPath: /etc/jmx-exporter
+            timeoutSeconds: 5
       volumes:
-        - name: jmx-config
+        - name: hdfs-config
           configMap:
-            name: jmx-exporter-config
+            name: hdfs-config
+            items:
+              - key: core-site.xml
+                path: core-site.xml
+              - key: hdfs-site.xml
+                path: hdfs-site.xml
+        - name: hdfs-scripts
+          configMap:
+            name: hdfs-config
+            defaultMode: 0755
+            items:
+              - key: format-namenode.sh
+                path: format-namenode.sh
+              - key: start-hdfs.sh
+                path: start-hdfs.sh
   volumeClaimTemplates:
     - metadata:
-        name: data
+        name: hdfs-data
       spec:
         accessModes:
           - ReadWriteOnce
+        storageClassName: nfs-client
         resources:
           requests:
-            storage: 50Gi
+            storage: 200Gi

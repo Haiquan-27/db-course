@@ -22,7 +22,7 @@
     </modules>
 
     <properties>
-        <java.version>17</java.version>
+        <java.version>1.8</java.version>
         <maven.compiler.source>${java.version}</maven.compiler.source>
         <maven.compiler.target>${java.version}</maven.compiler.target>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
@@ -31,17 +31,17 @@
         <spring-boot.version>3.2.0</spring-boot.version>
         <mybatis-spring-boot.version>3.0.3</mybatis-spring-boot.version>
 
-        <!-- Big data versions -->
+        <!-- Big data versions (all JDK 8 + Scala 2.12 compatible) -->
         <scala.version>2.12.18</scala.version>
         <spark.version>3.5.0</spark.version>
-        <flink.version>1.18.0</flink.version>
+        <flink.version>1.12.7</flink.version>
         <hadoop.version>3.3.6</hadoop.version>
         <hbase.version>2.5.5</hbase.version>
         <hive.version>3.1.3</hive.version>
 
         <!-- Data store driver versions -->
         <mysql-connector.version>8.1.0</mysql-connector.version>
-        <jedis.version>5.0.2</jedis.version>
+        <jedis.version>4.4.6</jedis.version>
         <neo4j-driver.version>5.14.0</neo4j-driver.version>
         <mongodb-driver.version>4.11.1</mongodb-driver.version>
 
@@ -158,7 +158,7 @@
                 <version>${spark.version}</version>
             </dependency>
 
-            <!-- ====== Flink ====== -->
+            <!-- ====== Flink 1.12.x (JDK 8 compatible, Scala 2.12) ====== -->
             <dependency>
                 <groupId>org.apache.flink</groupId>
                 <artifactId>flink-java</artifactId>
@@ -166,22 +166,17 @@
             </dependency>
             <dependency>
                 <groupId>org.apache.flink</groupId>
-                <artifactId>flink-streaming-java</artifactId>
+                <artifactId>flink-streaming-java_2.12</artifactId>
                 <version>${flink.version}</version>
             </dependency>
             <dependency>
                 <groupId>org.apache.flink</groupId>
-                <artifactId>flink-clients</artifactId>
+                <artifactId>flink-clients_2.12</artifactId>
                 <version>${flink.version}</version>
             </dependency>
             <dependency>
                 <groupId>org.apache.flink</groupId>
-                <artifactId>flink-connector-kafka</artifactId>
-                <version>${flink.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>org.apache.flink</groupId>
-                <artifactId>flink-connector-hbase-2.2</artifactId>
+                <artifactId>flink-connector-kafka_2.12</artifactId>
                 <version>${flink.version}</version>
             </dependency>
 
@@ -194,6 +189,11 @@
             <dependency>
                 <groupId>org.apache.hadoop</groupId>
                 <artifactId>hadoop-common</artifactId>
+                <version>${hadoop.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.apache.hadoop</groupId>
+                <artifactId>hadoop-auth</artifactId>
                 <version>${hadoop.version}</version>
             </dependency>
             <dependency>

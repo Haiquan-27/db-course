@@ -2,7 +2,7 @@ apiVersion: v1
 kind: ConfigMap
 metadata:
   name: stu-a-spark-config
-  namespace: cdp-course
+  namespace: data1
   labels:
     student: stu-a
 data:
@@ -15,7 +15,7 @@ apiVersion: v1
 kind: Secret
 metadata:
   name: stu-a-secrets
-  namespace: cdp-course
+  namespace: data1
   labels:
     student: stu-a
 type: Opaque
@@ -26,7 +26,7 @@ apiVersion: batch/v1
 kind: Job
 metadata:
   name: stu-a-spark-tag
-  namespace: cdp-course
+  namespace: data1
   labels:
     student: stu-a
     job-type: spark-tag
@@ -48,7 +48,7 @@ spec:
             - "--class"
             - "com.db.course.spark.TagExtractionJob"
             - "--conf"
-            - "spark.kubernetes.namespace=cdp-course"
+            - "spark.kubernetes.namespace=data1"
             - "--conf"
             - "spark.kubernetes.container.image=registry.bbt.sspu.edu.cn/db-course/spark:3.5.0"
             - "--conf"
@@ -59,7 +59,7 @@ spec:
             - "spark.executor.memory=4g"
             - "--conf"
             - "spark.executor.cores=2"
-            - "hdfs://hdfs-namenode-svc:9000/user/stu-a/jars/stu-a-spark-tag.jar"
+            - "hdfs://hdfs-namenode:9000/user/stu-a/jars/stu-a-spark-tag.jar"
             - "--dt"
             - "$(date +%Y%m%d)"
             - "--hbase-table"
@@ -81,7 +81,7 @@ apiVersion: batch/v1
 kind: Job
 metadata:
   name: stu-a-spark-crowd
-  namespace: cdp-course
+  namespace: data1
   labels:
     student: stu-a
     job-type: spark-crowd
@@ -103,7 +103,7 @@ spec:
             - "--class"
             - "com.db.course.spark.CrowdComputeJob"
             - "--conf"
-            - "spark.kubernetes.namespace=cdp-course"
+            - "spark.kubernetes.namespace=data1"
             - "--conf"
             - "spark.kubernetes.container.image=registry.bbt.sspu.edu.cn/db-course/spark:3.5.0"
             - "--conf"
@@ -114,7 +114,7 @@ spec:
             - "spark.executor.memory=4g"
             - "--conf"
             - "spark.executor.cores=2"
-            - "hdfs://hdfs-namenode-svc:9000/user/stu-a/jars/stu-a-spark-crowd.jar"
+            - "hdfs://hdfs-namenode:9000/user/stu-a/jars/stu-a-spark-crowd.jar"
             - "--dt"
             - "$(date +%Y%m%d)"
             - "--input-table"
@@ -133,7 +133,7 @@ apiVersion: batch/v1
 kind: Job
 metadata:
   name: stu-a-neo4j-graph
-  namespace: cdp-course
+  namespace: data1
   labels:
     student: stu-a
     job-type: neo4j-graph
@@ -149,7 +149,7 @@ spec:
             - "--dt"
             - "$(date +%Y%m%d)"
             - "--neo4j-uri"
-            - "bolt://neo4j-svc:7687"
+            - "bolt://graphdb-svc:7687"
             - "--neo4j-db"
             - "stu-a-graph"
             - "--neo4j-user"

@@ -129,3 +129,5 @@ All images use China mirrors: Aliyun for Docker images, NJU for Maven, npmmirror
 Required CI variables: `HARBOR_USERNAME`, `HARBOR_PASSWORD`, `KUBE_CONFIG` (base64-encoded kubeconfig).
 
 CI Dockerfiles (`Dockerfile.ci.*`) are lightweight — single-stage, just copy artifact into runtime image. Multi-stage Dockerfiles (`Dockerfile.*`) still exist for local `docker build` without CI.
+
+gitlab token：glpat-V1-dDwvImLb2EoyTd3DFs286MQp1OjEH.01.0w15l7f8i

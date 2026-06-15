@@ -48,11 +48,34 @@
             <version>${hbase.version}</version>
         </dependency>
 
-        <!-- HBase Spark connector -->
+        <!-- HBase server (provides HFileOutputFormat2, LoadIncrementalHFiles for BulkLoad) -->
         <dependency>
             <groupId>org.apache.hbase</groupId>
-            <artifactId>hbase-spark</artifactId>
+            <artifactId>hbase-server</artifactId>
             <version>${hbase.version}</version>
+            <exclusions>
+                <exclusion>
+                    <groupId>org.slf4j</groupId>
+                    <artifactId>slf4j-log4j12</artifactId>
+                </exclusion>
+                <exclusion>
+                    <groupId>log4j</groupId>
+                    <artifactId>log4j</artifactId>
+                </exclusion>
+            </exclusions>
+        </dependency>
+
+        <!-- HBase mapreduce (provides TableMapReduceUtil, etc.) -->
+        <dependency>
+            <groupId>org.apache.hbase</groupId>
+            <artifactId>hbase-mapreduce</artifactId>
+            <version>${hbase.version}</version>
+            <exclusions>
+                <exclusion>
+                    <groupId>org.slf4j</groupId>
+                    <artifactId>slf4j-log4j12</artifactId>
+                </exclusion>
+            </exclusions>
         </dependency>
 
         <!-- Scala library (provided by Spark runtime) -->
@@ -100,7 +123,7 @@
                         </goals>
                         <configuration>
                             <args>
-                                <arg>-target:jvm-17</arg>
+                                <arg>-target:jvm-1.8</arg>
                             </args>
                         </configuration>
                     </execution>

@@ -659,7 +659,7 @@ export class UserJourneyGenerator {
       device_type: userDeviceType,
       os_type: userOsType,
       extra_data: extraData,
-      event_time: eventTime.toISOString()
+      event_time: eventTime.toISOString().replace('Z', '')
     };
 
     // Clean up empty strings (API may accept empty, but keep schema clean)

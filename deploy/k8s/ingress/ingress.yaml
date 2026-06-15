@@ -2,46 +2,16 @@ apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
   name: cdp-ingress
-  namespace: cdp-course
+  namespace: bigdata-infra-mxk
   annotations:
-    # ===== SSL 配置 =====
-    nginx.ingress.kubernetes.io/ssl-redirect: "true"
-    nginx.ingress.kubernetes.io/force-ssl-redirect: "true"
-    cert-manager.io/cluster-issuer: "letsencrypt-prod"
-
-    # ===== 全局速率限制 (Layer 1) =====
-    nginx.ingress.kubernetes.io/limit-rps: "100"
-    nginx.ingress.kubernetes.io/limit-burst-multiplier: "5"
-    nginx.ingress.kubernetes.io/limit-connections: "20"
-
-    # ===== WAF 规则 (ModSecurity CRS) =====
-    nginx.ingress.kubernetes.io/enable-modsecurity: "true"
-    nginx.ingress.kubernetes.io/enable-owasp-core-rules: "true"
-    nginx.ingress.kubernetes.io/modsecurity-snippet: |
-      SecRuleEngine On
-      SecRule REQUEST_URI "@rx /api/v1/track/" "id:1001,phase:1,nolog,pass,ctl:ruleEngine=DetectionOnly"
-
-    # ===== 通用配置 =====
     nginx.ingress.kubernetes.io/proxy-body-size: "10m"
     nginx.ingress.kubernetes.io/proxy-connect-timeout: "10"
     nginx.ingress.kubernetes.io/proxy-read-timeout: "60"
     nginx.ingress.kubernetes.io/use-gzip: "true"
-    nginx.ingress.kubernetes.io/configuration-snippet: |
-      more_set_headers "X-Frame-Options: DENY";
-      more_set_headers "X-Content-Type-Options: nosniff";
-      more_set_headers "Referrer-Policy: strict-origin-when-cross-origin";
-
-    # ===== 来源 IP 透传 =====
     nginx.ingress.kubernetes.io/use-forwarded-headers: "true"
     nginx.ingress.kubernetes.io/compute-full-forwarded-for: "true"
-
 spec:
   ingressClassName: nginx
-  tls:
-    - hosts:
-        - "*.cdp.bbt.sspu.edu.cn"
-      secretName: cdp-tls-cert
-
   rules:
     - host: dine.cdp.bbt.sspu.edu.cn
       http:
@@ -98,54 +68,10 @@ spec:
                 port:
                   number: 8080
 
-    - host: scheduler.cdp.bbt.sspu.edu.cn
-      http:
-        paths:
-          - path: /
-            pathType: Prefix
-            backend:
-              service:
-                name: strategy-nginx-svc
-                port:
-                  number: 8080
-
-    - host: grafana.cdp.bbt.sspu.edu.cn
-      http:
-        paths:
-          - path: /
-            pathType: Prefix
-            backend:
-              service:
-                name: strategy-nginx-svc
-                port:
-                  number: 8080
-
----
-# ===== 埋点API 独立 Ingress (差异化限速) =====
-apiVersion: networking.k8s.io/v1
-kind: Ingress
-metadata:
-  name: cdp-track-ingress
-  namespace: cdp-course
-  annotations:
-    nginx.ingress.kubernetes.io/ssl-redirect: "true"
-    nginx.ingress.kubernetes.io/limit-rps: "500"
-    nginx.ingress.kubernetes.io/limit-burst-multiplier: "10"
-    nginx.ingress.kubernetes.io/proxy-body-size: "10m"
-    nginx.ingress.kubernetes.io/proxy-buffering: "off"
-    nginx.ingress.kubernetes.io/proxy-read-timeout: "5"
-    nginx.ingress.kubernetes.io/use-forwarded-headers: "true"
-    nginx.ingress.kubernetes.io/compute-full-forwarded-for: "true"
-spec:
-  ingressClassName: nginx
-  tls:
-    - hosts: ["track.cdp.bbt.sspu.edu.cn"]
-      secretName: cdp-tls-cert
-  rules:
     - host: track.cdp.bbt.sspu.edu.cn
       http:
         paths:
-          - path: /api/v1/track
+          - path: /
             pathType: Prefix
             backend:
               service:

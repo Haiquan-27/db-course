@@ -27,7 +27,9 @@ class GzipUtilsTest {
 
     @Test
     void compressThenDecompress_longText_shouldPreserveContent() {
-        String original = "A".repeat(10_000);
+        StringBuilder sb = new StringBuilder(10_000);
+        for (int i = 0; i < 10_000; i++) sb.append('A');
+        String original = sb.toString();
 
         byte[] compressed = GzipUtils.compress(original);
         assertThat(compressed).isNotNull();

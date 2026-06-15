@@ -2,7 +2,7 @@ apiVersion: v1
 kind: ConfigMap
 metadata:
   name: prometheus-config
-  namespace: cdp-course
+  namespace: bigdata-infra-mxk
 data:
   prometheus.yml: |
     global:
@@ -81,6 +81,18 @@ data:
       - job_name: 'mongodb'
         static_configs:
           - targets: ['mongodb-exporter-svc:9216']
+
+      - job_name: 'nginx'
+        scrape_interval: 10s
+        kubernetes_sd_configs:
+          - role: pod
+        relabel_configs:
+          - source_labels: [__meta_kubernetes_pod_label_app]
+            action: keep
+            regex: strategy-nginx
+          - source_labels: [__meta_kubernetes_pod_container_port_number]
+            action: keep
+            regex: "9113"
 
       - job_name: 'kubernetes-nodes'
         kubernetes_sd_configs:

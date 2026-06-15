@@ -16,8 +16,8 @@ profiles:
     total_users: 500000
     days: 7
     workers: 4
-    max_qps: 20
-    batch_size: 50
+    max_qps: 500
+    batch_size: 200
 
   full_day:
     description: "Full production-scale dataset (50M users, 1 day, high throughput)"

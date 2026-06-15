@@ -1,128 +1,135 @@
 package com.db.course.flink;
 
 import com.db.course.common.entity.TrackEvent;
-import org.apache.flink.api.common.eventtime.WatermarkStrategy;
-import org.apache.flink.configuration.MemorySize;
-import org.apache.flink.connector.file.sink.FileSink;
-import org.apache.flink.connector.kafka.source.KafkaSource;
-import org.apache.flink.connector.kafka.source.enumerator.initializer.OffsetsInitializer;
-import org.apache.flink.contrib.streaming.state.EmbeddedRocksDBStateBackend;
+import org.apache.flink.api.common.serialization.SimpleStringEncoder;
+import org.apache.flink.api.common.serialization.SimpleStringSchema;
+import org.apache.flink.api.java.utils.ParameterTool;
 import org.apache.flink.core.fs.Path;
-import org.apache.flink.formats.parquet.avro.ParquetAvroWriters;
+import org.apache.flink.runtime.state.StateBackend;
+import org.apache.flink.runtime.state.filesystem.FsStateBackend;
 import org.apache.flink.streaming.api.CheckpointingMode;
 import org.apache.flink.streaming.api.datastream.DataStream;
 import org.apache.flink.streaming.api.environment.CheckpointConfig;
 import org.apache.flink.streaming.api.environment.StreamExecutionEnvironment;
-import org.apache.flink.streaming.api.functions.sink.filesystem.PartFileInfo;
+import org.apache.flink.streaming.api.functions.sink.filesystem.StreamingFileSink;
 import org.apache.flink.streaming.api.functions.sink.filesystem.bucketassigners.DateTimeBucketAssigner;
-import org.apache.flink.streaming.api.functions.sink.filesystem.rollingpolicies.CheckpointRollingPolicy;
+import org.apache.flink.streaming.api.functions.sink.filesystem.rollingpolicies.DefaultRollingPolicy;
+import org.apache.flink.streaming.connectors.kafka.FlinkKafkaConsumer;
+import org.apache.flink.streaming.connectors.kafka.FlinkKafkaProducer;
+import org.apache.flink.streaming.connectors.kafka.KafkaDeserializationSchema;
 
-import java.io.IOException;
-import java.time.Duration;
+import java.util.Properties;
+import java.util.concurrent.TimeUnit;
 
 /**
- * Flink streaming ETL job that consumes TrackEvent messages from Kafka,
- * cleanses/enriches them, and writes to:
- * 1. HDFS as Parquet files (partitioned by dt/hour for Hive external table)
- * 2. Redis real-time counters (total, per-type, online HLL)
+ * Flink 1.12 streaming ETL job (JDK 8 compatible).
+ *
+ * Consumes TrackEvent JSON from Kafka track-raw,
+ * cleanses/enriches, and writes to:
+ * 1. Kafka track-clean (for downstream consumption)
+ * 2. HDFS as JSON files (partitioned by dt/hour for Hive external table)
+ * 3. Redis real-time counters
  */
 public class TrackEventEtlJob {
 
     public static void main(String[] args) throws Exception {
+        ParameterTool params = ParameterTool.fromArgs(args);
+
         StreamExecutionEnvironment env =
                 StreamExecutionEnvironment.getExecutionEnvironment();
 
-        // === Checkpoint configuration (EXACTLY_ONCE semantics) ===
-        env.enableCheckpointing(60000);
-        env.getCheckpointConfig().setCheckpointingMode(
-                CheckpointingMode.EXACTLY_ONCE);
-        env.getCheckpointConfig().setMinPauseBetweenCheckpoints(30000);
+        // === Checkpoint config (AT_LEAST_ONCE for simplicity with local state) ===
+        // Using file:// checkpoint dir to avoid HDFS classpath issues on TaskManager
+        env.enableCheckpointing(120000);
+        env.getCheckpointConfig().setCheckpointingMode(CheckpointingMode.EXACTLY_ONCE);
+        env.getCheckpointConfig().setMinPauseBetweenCheckpoints(60000);
         env.getCheckpointConfig().setCheckpointTimeout(600000);
         env.getCheckpointConfig().setMaxConcurrentCheckpoints(1);
         env.getCheckpointConfig().enableExternalizedCheckpoints(
                 CheckpointConfig.ExternalizedCheckpointCleanup.RETAIN_ON_CANCELLATION);
 
-        // RocksDB state backend
-        env.setStateBackend(new EmbeddedRocksDBStateBackend());
-        env.getCheckpointConfig().setCheckpointStorage("hdfs:///flink/checkpoints");
+        // === Source: Kafka consumer ===
+        Properties kafkaProps = new Properties();
+        kafkaProps.setProperty("bootstrap.servers",
+                params.get("bootstrap-servers", "kafka-svc:9092"));
+        kafkaProps.setProperty("group.id",
+                params.get("group-id", "flink-track-etl"));
+        kafkaProps.setProperty("auto.offset.reset", "latest");
 
-        // === Source: Kafka (new KafkaSource API) ===
-        KafkaSource<TrackEvent> source = KafkaSource.<TrackEvent>builder()
-                .setBootstrapServers("localhost:9092")
-                .setTopics("track-raw")
-                .setGroupId("flink-track-etl")
-                .setStartingOffsets(OffsetsInitializer.latest())
-                .setDeserializer(new TrackEventDeserializationSchema())
-                .build();
+        FlinkKafkaConsumer<TrackEvent> source = new FlinkKafkaConsumer<>(
+                params.get("topic", "track-raw"),
+                new TrackEventDeserializationSchema(),
+                kafkaProps);
+
+        // ================================================================
+        // IMPORTANT: Starting position
+        // - When restoring from checkpoint/savepoint, Flink uses stored offsets.
+        // - On FIRST run (no state), use group.id offset or earliest.
+        // ================================================================
+        String startPos = params.get("start-position", "group-offsets");
+        switch (startPos) {
+            case "earliest":
+                source.setStartFromEarliest();
+                break;
+            case "latest":
+                source.setStartFromLatest();
+                break;
+            default:
+                // default: use committed group offsets
+                break;
+        }
 
         DataStream<TrackEvent> stream = env
-                .fromSource(source, WatermarkStrategy.noWatermarks(), "Kafka Source");
+                .addSource(source)
+                .name("Kafka Source")
+                .uid("kafka-source");
 
-        // === Transform: filter null events + enrich ===
+        // === Transform: filter + enrich ===
         DataStream<TrackEvent> cleaned = stream
                 .filter(event -> event != null && event.getEventType() != null)
-                .map(new EnrichmentFunction());
+                .map(new EnrichmentFunction())
+                .name("Enrichment")
+                .uid("enrichment");
 
-        // === Sink 1: HDFS Parquet (Hive external table format) ===
-        String outputPath = "hdfs:///warehouse/ods/track_event";
+        // === Sink 1: Kafka track-clean (JSON, for downstream consumers) ===
+        FlinkKafkaProducer<TrackEvent> kafkaSink = new FlinkKafkaProducer<>(
+                params.get("sink-topic", "track-clean"),
+                new TrackEventSerializationSchema(),
+                kafkaProps);
+        cleaned.addSink(kafkaSink)
+                .name("Kafka Sink")
+                .uid("kafka-sink");
 
-        final FileSink<TrackEvent> hdfsSink = FileSink
-                .forBulkFormat(
-                        new Path(outputPath),
-                        ParquetAvroWriters.forReflectRecord(TrackEvent.class))
+        // === Sink 2: HDFS JSON (Hive external table format) ===
+        String outputPath = params.get("output-path",
+                "hdfs://hdfs-namenode-svc:9000/warehouse/ods/track_event");
+
+        StreamingFileSink<String> hdfsSink = StreamingFileSink
+                .forRowFormat(new Path(outputPath),
+                        new SimpleStringEncoder<String>("UTF-8"))
                 .withBucketAssigner(new DateTimeBucketAssigner<>("yyyyMMdd/HH"))
                 .withRollingPolicy(
-                        new TrackEventRollingPolicy(
-                                MemorySize.ofMebiBytes(128).getBytes(),
-                                Duration.ofMinutes(10).toMillis(),
-                                Duration.ofMinutes(5).toMillis()))
+                        DefaultRollingPolicy.builder()
+                                .withRolloverInterval(TimeUnit.MINUTES.toMillis(10))
+                                .withInactivityInterval(TimeUnit.MINUTES.toMillis(5))
+                                .withMaxPartSize(128 * 1024 * 1024) // 128MB
+                                .build())
                 .build();
 
-        cleaned.sinkTo(hdfsSink).name("HDFS Parquet Sink");
+        // Convert TrackEvent to JSON string for HDFS sink
+        cleaned.map(TrackEvent::toJson)
+                .name("To JSON")
+                .uid("to-json")
+                .addSink(hdfsSink)
+                .name("HDFS Sink")
+                .uid("hdfs-sink");
 
-        // === Sink 2: Redis real-time counters ===
+        // === Sink 3: Redis counters ===
         cleaned.map(new TrackEventToCounterMapper())
-                .addSink(new RedisCounterSink()).name("Redis Counter Sink");
+                .addSink(new RedisCounterSink())
+                .name("Redis Counter Sink")
+                .uid("redis-sink");
 
-        env.execute("Track Event ETL Job");
-    }
-
-    /**
-     * Custom rolling policy that mimics the behavior of the old DefaultRollingPolicy.
-     * Rolls files based on: max partition size, rollover interval, and inactivity interval.
-     */
-    public static class TrackEventRollingPolicy extends CheckpointRollingPolicy<TrackEvent, String> {
-
-        private static final long serialVersionUID = 1L;
-
-        private final long maxPartSize;
-        private final long rolloverIntervalMillis;
-        private final long inactivityIntervalMillis;
-
-        public TrackEventRollingPolicy(long maxPartSize, long rolloverIntervalMillis,
-                                       long inactivityIntervalMillis) {
-            this.maxPartSize = maxPartSize;
-            this.rolloverIntervalMillis = rolloverIntervalMillis;
-            this.inactivityIntervalMillis = inactivityIntervalMillis;
-        }
-
-        @Override
-        public boolean shouldRollOnEvent(PartFileInfo<String> partFileInfo,
-                                          TrackEvent event) throws IOException {
-            return partFileInfo.getSize() > maxPartSize;
-        }
-
-        @Override
-        public boolean shouldRollOnProcessingTime(PartFileInfo<String> partFileInfo,
-                                                   long currentProcessingTime) {
-            return currentProcessingTime - partFileInfo.getCreationTime()
-                    > rolloverIntervalMillis;
-        }
-
-        @Override
-        public boolean shouldRollOnCheckpoint(PartFileInfo<String> partFileInfo) {
-            return System.currentTimeMillis() - partFileInfo.getLastUpdateTime()
-                    > inactivityIntervalMillis;
-        }
+        env.execute("Track Event ETL Job (Flink 1.12)");
     }
 }

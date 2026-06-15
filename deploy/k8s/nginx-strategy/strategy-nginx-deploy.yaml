@@ -2,7 +2,7 @@ apiVersion: v1
 kind: Service
 metadata:
   name: strategy-nginx-svc
-  namespace: cdp-course
+  namespace: bigdata-infra-mxk
   labels:
     app: strategy-nginx
 spec:
@@ -11,14 +11,213 @@ spec:
     - name: http
       port: 8080
       targetPort: 8080
+    - name: metrics
+      port: 9113
+      targetPort: 9113
   selector:
     app: strategy-nginx
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: strategy-nginx-main-conf
+  namespace: bigdata-infra-mxk
+data:
+  nginx.conf: |
+    worker_processes auto;
+    error_log /dev/stderr warn;
+    pid /var/run/nginx.pid;
+
+    events {
+        worker_connections 4096;
+        multi_accept on;
+    }
+
+    http {
+        include /etc/nginx/mime.types;
+        default_type application/json;
+
+        log_format main '$remote_addr - $remote_user [$time_local] "$request" '
+                        '$status $body_bytes_sent "$http_referer" '
+                        '"$http_user_agent" rt=$request_time '
+                        'uct=$upstream_connect_time uht=$upstream_header_time';
+
+        access_log /dev/stdout main buffer=32k flush=5s;
+
+        sendfile on;
+        tcp_nopush on;
+        tcp_nodelay on;
+        keepalive_timeout 65;
+        client_max_body_size 100m;
+
+        include /etc/nginx/conf.d/*.conf;
+    }
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: strategy-nginx-config
+  namespace: bigdata-infra-mxk
+data:
+  default.conf: |
+    # ===== 通用代理 header =====
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+
+    # ===== 点餐平台 API =====
+    server {
+        listen 8080;
+        server_name api.dine.cdp.bbt.sspu.edu.cn;
+
+        set $dining_api dining-api-svc.bigdata-infra-mxk.svc.sspu.local:8080;
+        resolver 10.45.0.10 valid=30s;
+
+        location ~ ^/api/v1/(restaurants|menu) {
+            proxy_pass http://$dining_api;
+            add_header Cache-Control "public, max-age=300";
+        }
+        location /api/v1/orders {
+            proxy_pass http://$dining_api;
+            add_header Cache-Control "no-store";
+        }
+        location / {
+            proxy_pass http://$dining_api;
+        }
+    }
+
+    # ===== 人群包 API =====
+    server {
+        listen 8080;
+        server_name api.ad.cdp.bbt.sspu.edu.cn;
+
+        set $crowd_api crowd-api-svc.bigdata-infra-mxk.svc.sspu.local:8081;
+        resolver 10.45.0.10 valid=30s;
+
+        location /api/benchmark {
+            proxy_pass http://$crowd_api;
+            proxy_read_timeout 120s;
+        }
+        location /api/crowd/export {
+            proxy_pass http://$crowd_api;
+            proxy_read_timeout 300s;
+            proxy_buffering off;
+        }
+        location /api/crowd/graph {
+            proxy_pass http://$crowd_api;
+            proxy_read_timeout 60s;
+        }
+        location / {
+            proxy_pass http://$crowd_api;
+        }
+    }
+
+    # ===== 埋点 API =====
+    server {
+        listen 8080;
+        server_name track.cdp.bbt.sspu.edu.cn;
+
+        set $dining_api dining-api-svc.bigdata-infra-mxk.svc.sspu.local:8080;
+        resolver 10.45.0.10 valid=30s;
+
+        location /api/v1/track {
+            proxy_pass http://$dining_api;
+            proxy_read_timeout 2s;
+            proxy_buffering off;
+        }
+    }
+
+    # ===== 点餐前端 =====
+    server {
+        listen 8080;
+        server_name dine.cdp.bbt.sspu.edu.cn;
+
+        set $dining_api dining-api-svc.bigdata-infra-mxk.svc.sspu.local:8080;
+        set $dining_fe dining-frontend-svc.bigdata-infra-mxk.svc.sspu.local:80;
+        resolver 10.45.0.10 valid=30s;
+
+        location /api/ {
+            proxy_pass http://$dining_api;
+            proxy_set_header Host $host;
+            proxy_set_header X-Real-IP $remote_addr;
+            proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+            proxy_set_header X-Forwarded-Proto $scheme;
+        }
+        location / {
+            proxy_pass http://$dining_fe;
+            proxy_intercept_errors on;
+            error_page 404 =200 /index.html;
+        }
+    }
+
+    # ===== 广告后台 + 看板 =====
+    server {
+        listen 8080;
+        server_name ad.cdp.bbt.sspu.edu.cn dashboard.cdp.bbt.sspu.edu.cn;
+
+        set $crowd_api crowd-api-svc.bigdata-infra-mxk.svc.sspu.local:8081;
+        set $crowd_fe crowd-frontend-svc.bigdata-infra-mxk.svc.sspu.local:80;
+        resolver 10.45.0.10 valid=30s;
+
+        location /api/ {
+            proxy_pass http://$crowd_api;
+            proxy_set_header Host $host;
+            proxy_set_header X-Real-IP $remote_addr;
+            proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+            proxy_set_header X-Forwarded-Proto $scheme;
+        }
+        location / {
+            proxy_pass http://$crowd_fe;
+            proxy_intercept_errors on;
+            error_page 404 =200 /index.html;
+        }
+    }
+
+    # ===== Health + 监控 (默认 server) =====
+    server {
+        listen 8080 default_server;
+        server_name _;
+
+        location /health {
+            return 200 '{"status":"ok","layer":"openresty"}';
+            add_header Content-Type application/json;
+        }
+
+        # Nginx built-in: connections / requests 计数
+        location /nginx_status {
+            stub_status;
+            allow 127.0.0.1;
+            allow 10.0.0.0/8;
+            allow 192.168.0.0/16;
+            deny all;
+        }
+
+        # OpenResty 内置连接状态
+        location /connections {
+            default_type application/json;
+            content_by_lua_block {
+                local cjson = require("cjson")
+                ngx.say(cjson.encode({
+                    active = ngx.var.connections_active,
+                    reading = ngx.var.connections_reading,
+                    writing = ngx.var.connections_writing,
+                    waiting = ngx.var.connections_waiting,
+                }))
+            }
+        }
+
+        location / {
+            return 404 '{"status":"not_found"}';
+            add_header Content-Type application/json;
+        }
+    }
 ---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: strategy-nginx
-  namespace: cdp-course
+  namespace: bigdata-infra-mxk
   labels:
     app: strategy-nginx
 spec:
@@ -32,12 +231,15 @@ spec:
         app: strategy-nginx
     spec:
       containers:
-        - name: nginx
-          image: nginx:1.25-alpine
+        - name: openresty
+          image: openresty/openresty:1.25.3.1-3-alpine
           ports:
             - containerPort: 8080
               name: http
           volumeMounts:
+            - name: nginx-main-conf
+              mountPath: /etc/nginx/nginx.conf
+              subPath: nginx.conf
             - name: nginx-config
               mountPath: /etc/nginx/conf.d
               readOnly: true
@@ -60,148 +262,25 @@ spec:
               port: 8080
             initialDelaySeconds: 3
             periodSeconds: 5
+        - name: nginx-exporter
+          image: nginx/nginx-prometheus-exporter:1.1.0
+          args:
+            - -nginx.scrape-uri=http://localhost:8080/nginx_status
+            - -web.listen-address=:9113
+          ports:
+            - containerPort: 9113
+              name: metrics
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 200m
+              memory: 256Mi
       volumes:
+        - name: nginx-main-conf
+          configMap:
+            name: strategy-nginx-main-conf
         - name: nginx-config
           configMap:
             name: strategy-nginx-config
----
-apiVersion: v1
-kind: ConfigMap
-metadata:
-  name: strategy-nginx-config
-  namespace: cdp-course
-data:
-  default.conf: |
-    # ===== 按域名 + 路径路由到上游 K8s Service =====
-
-    # 通用代理设置
-    proxy_set_header Host $host;
-    proxy_set_header X-Real-IP $remote_addr;
-    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-    proxy_set_header X-Forwarded-Proto $scheme;
-    proxy_set_header X-Request-ID $request_id;
-
-    # ===== 点餐平台 API =====
-    server {
-        listen 8080;
-        server_name api.dine.cdp.bbt.sspu.edu.cn;
-
-        # 餐厅/菜单 API (可缓存)
-        location ~ ^/api/v1/(restaurants|menu) {
-            proxy_pass http://dining-api-svc:8080;
-            add_header Cache-Control "public, max-age=300";
-        }
-
-        # 订单 API (不可缓存)
-        location /api/v1/orders {
-            proxy_pass http://dining-api-svc:8080;
-            add_header Cache-Control "no-store";
-        }
-
-        location / {
-            proxy_pass http://dining-api-svc:8080;
-        }
-    }
-
-    # ===== 人群包 API =====
-    server {
-        listen 8080;
-        server_name api.ad.cdp.bbt.sspu.edu.cn;
-
-        # Benchmark (允许长超时)
-        location /api/benchmark {
-            proxy_pass http://crowd-api-svc:8081;
-            proxy_read_timeout 120s;
-        }
-
-        # 人群包导出 (大文件, 长超时)
-        location /api/crowd/export {
-            proxy_pass http://crowd-api-svc:8081;
-            proxy_read_timeout 300s;
-            proxy_buffering off;
-        }
-
-        # 图扩展
-        location /api/crowd/graph {
-            proxy_pass http://crowd-api-svc:8081;
-            proxy_read_timeout 60s;
-        }
-
-        location / {
-            proxy_pass http://crowd-api-svc:8081;
-        }
-    }
-
-    # ===== 埋点 API (高吞吐优化) =====
-    server {
-        listen 8080;
-        server_name track.cdp.bbt.sspu.edu.cn;
-
-        location /api/v1/track {
-            proxy_pass http://dining-api-svc:8080;
-            proxy_read_timeout 2s;
-            proxy_buffering off;
-        }
-    }
-
-    # ===== 前端静态页面 — 点餐前端 =====
-    server {
-        listen 8080;
-        server_name dine.cdp.bbt.sspu.edu.cn;
-
-        location / {
-            proxy_pass http://dining-frontend-svc:5173;
-            proxy_intercept_errors on;
-            error_page 404 =200 /index.html;
-        }
-    }
-
-    # ===== 前端静态页面 — 广告后台 + 看板 =====
-    server {
-        listen 8080;
-        server_name ad.cdp.bbt.sspu.edu.cn dashboard.cdp.bbt.sspu.edu.cn;
-
-        location / {
-            proxy_pass http://crowd-frontend-svc:5174;
-            proxy_intercept_errors on;
-            error_page 404 =200 /index.html;
-        }
-    }
-
-    # ===== DolphinScheduler =====
-    server {
-        listen 8080;
-        server_name scheduler.cdp.bbt.sspu.edu.cn;
-
-        location / {
-            proxy_pass http://dolphinscheduler-svc:12345;
-            proxy_read_timeout 60s;
-        }
-    }
-
-    # ===== Grafana =====
-    server {
-        listen 8080;
-        server_name grafana.cdp.bbt.sspu.edu.cn;
-
-        location / {
-            proxy_pass http://grafana-svc:3000;
-            proxy_read_timeout 60s;
-        }
-    }
-
-    # Health endpoint
-    server {
-        listen 8080;
-        server_name localhost;
-
-        location /health {
-            return 200 '{"status":"ok","layer":"strategy-nginx"}';
-            add_header Content-Type application/json;
-        }
-
-        location / {
-            return 404 '{"status":"not_found"}';
-            add_header Content-Type application/json;
-        }
-    }

@@ -2,7 +2,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: dolphinscheduler
-  namespace: cdp-course
+  namespace: bigdata-infra-mxk
   labels:
     app: dolphinscheduler
 spec:
@@ -15,9 +15,44 @@ spec:
       labels:
         app: dolphinscheduler
     spec:
+      affinity:
+        nodeAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              preference:
+                matchExpressions:
+                  - key: node-type
+                    operator: In
+                    values:
+                      - cpu
+      initContainers:
+        - name: init-mysql-driver
+          image: harbor.bbt.sspu.edu.cn/sspu/dolphinscheduler-init:3.2.0
+          imagePullPolicy: Always
+          command:
+            - sh
+            - -c
+            - |
+              cp /driver/mysql-connector-j-8.0.33.jar /shared/
+              echo "MySQL driver ready"
+          volumeMounts:
+            - name: mysql-driver
+              mountPath: /shared
       containers:
         - name: dolphinscheduler
           image: apache/dolphinscheduler-standalone-server:3.2.0
+          command:
+            - /bin/bash
+            - -c
+            - |
+              JAR=/shared/mysql-connector-j-8.0.33.jar
+              find /opt/dolphinscheduler/libs -mindepth 1 -maxdepth 1 -type d | while read dir; do
+                cp "$JAR" "$dir/"
+              done
+              echo "MySQL driver installed, starting DS..."
+              /opt/dolphinscheduler/bin/start.sh
+              # Keep container alive - DS runs in background
+              tail -f /dev/null
           ports:
             - containerPort: 12345
               name: web
@@ -28,8 +63,10 @@ spec:
           env:
             - name: DATABASE_TYPE
               value: "mysql"
+            - name: SPRING_DATASOURCE_DRIVER_CLASS_NAME
+              value: "com.mysql.cj.jdbc.Driver"
             - name: SPRING_DATASOURCE_URL
-              value: "jdbc:mysql://mysql-svc:3306/dolphinscheduler?useUnicode=true&characterEncoding=UTF-8&useSSL=false"
+              value: "jdbc:mysql://mysql-svc:3306/dolphinscheduler?useUnicode=true&characterEncoding=UTF-8&useSSL=false&allowPublicKeyRetrieval=true"
             - name: SPRING_DATASOURCE_USERNAME
               value: "dbcourse"
             - name: SPRING_DATASOURCE_PASSWORD
@@ -37,6 +74,8 @@ spec:
                 secretKeyRef:
                   name: db-course-secrets
                   key: mysql-password
+            - name: SPRING_PROFILES_ACTIVE
+              value: "standalone"
             - name: SPRING_JACKSON_TIME_ZONE
               value: "Asia/Shanghai"
             - name: SPRING_METRICS_EXPORT_PROMETHEUS_ENABLED
@@ -44,49 +83,52 @@ spec:
           volumeMounts:
             - name: logs
               mountPath: /opt/dolphinscheduler/logs
-            - name: conf
-              mountPath: /opt/dolphinscheduler/conf
+            - name: mysql-driver
+              mountPath: /shared
           resources:
             requests:
               cpu: 500m
-              memory: 1Gi
+              memory: 2Gi
             limits:
               cpu: 2000m
-              memory: 2Gi
+              memory: 4Gi
           livenessProbe:
             tcpSocket:
               port: 12345
-            initialDelaySeconds: 60
+            initialDelaySeconds: 300
             periodSeconds: 20
+            failureThreshold: 6
           readinessProbe:
             tcpSocket:
               port: 12345
-            initialDelaySeconds: 30
+            initialDelaySeconds: 240
             periodSeconds: 15
+            failureThreshold: 10
       volumes:
         - name: logs
           persistentVolumeClaim:
             claimName: dolphinscheduler-pvc
-        - name: conf
+        - name: mysql-driver
           emptyDir: {}
 ---
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
   name: dolphinscheduler-pvc
-  namespace: cdp-course
+  namespace: bigdata-infra-mxk
 spec:
   accessModes:
     - ReadWriteOnce
+  storageClassName: nfs-client
   resources:
     requests:
-      storage: 20Gi
+      storage: 100Gi
 ---
 apiVersion: v1
 kind: Service
 metadata:
   name: dolphinscheduler-svc
-  namespace: cdp-course
+  namespace: bigdata-infra-mxk
   labels:
     app: dolphinscheduler
 spec:

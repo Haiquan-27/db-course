@@ -434,7 +434,9 @@ async function loadSeedData() {
   // Load users if available (pre-generated or from CSV)
   const usersDir = path.join(SEED_DIR, 'users');
   if (fs.existsSync(usersDir)) {
-    const userFiles = fs.readdirSync(usersDir).filter((f) => f.endsWith('.csv') || f.endsWith('.yml'));
+    const userFiles = fs.readdirSync(usersDir).filter((f) =>
+      (f.endsWith('.csv') || f.endsWith('.yml')) && f.startsWith('users')
+    );
     for (const uf of userFiles) {
       const filePath = path.join(usersDir, uf);
       if (uf.endsWith('.csv')) {

@@ -20,7 +20,7 @@ public class RedisCounterSink extends RichSinkFunction<TrackEventCounter> {
 
     private static final long serialVersionUID = 1L;
 
-    private static final String REDIS_HOST = "localhost";
+    private static final String REDIS_HOST = "redis-svc";
     private static final int REDIS_PORT = 6379;
     private static final int TOTAL_COUNTER_TTL = 604800;        // 7 days
     private static final int TYPE_COUNTER_TTL = 604800;         // 7 days

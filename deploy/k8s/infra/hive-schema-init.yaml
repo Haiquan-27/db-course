@@ -1,0 +1,48 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: hive-schema-init
+  namespace: bigdata-infra-mxk
+spec:
+  template:
+    spec:
+      initContainers:
+        - name: init-mysql-driver
+          image: harbor.bbt.sspu.edu.cn/sspu/dolphinscheduler-init:3.2.0
+          imagePullPolicy: Always
+          command:
+            - sh
+            - -c
+            - cp /driver/mysql-connector-j-8.0.33.jar /shared/mysql-connector-java.jar
+          volumeMounts:
+            - name: mysql-driver
+              mountPath: /shared
+      containers:
+        - name: schematool
+          image: apache/hive:3.1.3
+          command:
+            - /bin/bash
+            - -c
+            - |
+              sed "s/__PASSWORD_PLACEHOLDER__/${MYSQL_PASSWORD}/g" /opt/hive-config/hive-site.xml > /tmp/hive-site.xml
+              export HIVE_CONF_DIR=/tmp
+              /opt/hive/bin/schematool -dbType mysql -initSchema -verbose
+          env:
+            - name: MYSQL_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: db-course-secrets
+                  key: mysql-password
+          volumeMounts:
+            - name: mysql-driver
+              mountPath: /opt/hive/lib/mysql-connector-java.jar
+              subPath: mysql-connector-java.jar
+            - name: hive-config
+              mountPath: /opt/hive-config
+      volumes:
+        - name: mysql-driver
+          emptyDir: {}
+        - name: hive-config
+          configMap:
+            name: hive-metastore-config
+      restartPolicy: Never

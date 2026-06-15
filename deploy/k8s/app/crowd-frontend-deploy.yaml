@@ -2,15 +2,15 @@ apiVersion: v1
 kind: Service
 metadata:
   name: crowd-frontend-svc
-  namespace: cdp-course
+  namespace: bigdata-infra-mxk
   labels:
     app: crowd-frontend
 spec:
   type: ClusterIP
   ports:
     - name: http
-      port: 5174
-      targetPort: 5174
+      port: 80
+      targetPort: 80
   selector:
     app: crowd-frontend
 ---
@@ -18,7 +18,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: crowd-frontend
-  namespace: cdp-course
+  namespace: bigdata-infra-mxk
   labels:
     app: crowd-frontend
 spec:
@@ -33,24 +33,26 @@ spec:
     spec:
       containers:
         - name: crowd-frontend
-          image: registry.bbt.sspu.edu.cn/db-course/crowd-frontend:latest
+          image: harbor.bbt.sspu.edu.cn/sspu/crowd-frontend:1.0.0
           ports:
-            - containerPort: 5174
+            - containerPort: 80
               name: http
           resources:
             requests:
-              cpu: 100m
+              cpu: 125m
               memory: 128Mi
             limits:
               cpu: 500m
               memory: 256Mi
           livenessProbe:
-            tcpSocket:
-              port: 5174
-            initialDelaySeconds: 30
+            httpGet:
+              path: /
+              port: 80
+            initialDelaySeconds: 10
             periodSeconds: 20
           readinessProbe:
-            tcpSocket:
-              port: 5174
-            initialDelaySeconds: 15
+            httpGet:
+              path: /
+              port: 80
+            initialDelaySeconds: 5
             periodSeconds: 15

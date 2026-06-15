@@ -22,10 +22,14 @@ defineProps({
       { key: '', label: '全部', icon: '🍽️' },
       { key: '火锅', label: '火锅', icon: '🍲' },
       { key: '川菜', label: '川菜', icon: '🌶️' },
+      { key: '湘菜', label: '湘菜', icon: '🔥' },
       { key: '粤菜', label: '粤菜', icon: '🥟' },
+      { key: '本帮菜', label: '本帮菜', icon: '🦀' },
       { key: '日料', label: '日料', icon: '🍣' },
+      { key: '韩餐', label: '韩餐', icon: '🍖' },
       { key: '西餐', label: '西餐', icon: '🥩' },
       { key: '烧烤', label: '烧烤', icon: '🍢' },
+      { key: '西北菜', label: '西北菜', icon: '🐑' },
       { key: '快餐', label: '快餐', icon: '🍔' }
     ]
   }

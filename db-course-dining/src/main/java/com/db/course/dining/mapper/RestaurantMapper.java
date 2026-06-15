@@ -31,6 +31,7 @@ public interface RestaurantMapper {
             + "  <choose>"
             + "    <when test='sort == \"sales\"'>ORDER BY sales_count DESC</when>"
             + "    <when test='sort == \"rating\"'>ORDER BY avg_rating DESC</when>"
+            + "    <when test='sort == \"distance\"'>ORDER BY avg_rating DESC, sales_count DESC</when>"
             + "    <otherwise>ORDER BY sort_order ASC</otherwise>"
             + "  </choose>"
             + "</if>"
@@ -66,7 +67,11 @@ public interface RestaurantMapper {
                         @Param("priceMax") Integer priceMax,
                         @Param("taste") String taste);
 
-    @Select("SELECT * FROM t_restaurant WHERE city = #{city} AND is_open = 1 ORDER BY avg_rating DESC LIMIT #{limit}")
+    @Select("<script>"
+            + "SELECT * FROM t_restaurant WHERE is_open = 1"
+            + "<if test='city != null and city != \"\"'> AND city = #{city}</if>"
+            + " ORDER BY avg_rating DESC LIMIT #{limit}"
+            + "</script>")
     List<Restaurant> selectRecommendations(@Param("city") String city, @Param("limit") int limit);
 
     @Select("SELECT DISTINCT name FROM t_restaurant WHERE name LIKE CONCAT(#{keyword}, '%') LIMIT 10")

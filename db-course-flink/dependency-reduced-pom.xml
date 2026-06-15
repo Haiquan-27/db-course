@@ -8,7 +8,7 @@
   <modelVersion>4.0.0</modelVersion>
   <artifactId>db-course-flink</artifactId>
   <name>DB Course - Flink Streaming ETL</name>
-  <description>Flink streaming ETL jobs consuming Kafka and writing to HDFS/Hive</description>
+  <description>Flink 1.12 streaming ETL jobs consuming Kafka and writing to HDFS/Hive (JDK 8 compatible)</description>
   <build>
     <plugins>
       <plugin>
@@ -21,6 +21,12 @@
               <goal>shade</goal>
             </goals>
             <configuration>
+              <relocations>
+                <relocation>
+                  <pattern>org.apache.hadoop</pattern>
+                  <shadedPattern>shaded.org.apache.hadoop</shadedPattern>
+                </relocation>
+              </relocations>
               <transformers>
                 <transformer>
                   <mainClass>com.db.course.flink.TrackEventEtlJob</mainClass>
@@ -28,6 +34,9 @@
                 <transformer>
                   <resource>reference.conf</resource>
                 </transformer>
+                <transformer />
+                <transformer />
+                <transformer />
               </transformers>
               <filters>
                 <filter>
@@ -36,6 +45,7 @@
                     <exclude>META-INF/*.SF</exclude>
                     <exclude>META-INF/*.DSA</exclude>
                     <exclude>META-INF/*.RSA</exclude>
+                    <exclude>module-info.class</exclude>
                   </excludes>
                 </filter>
               </filters>
@@ -48,50 +58,14 @@
   <dependencies>
     <dependency>
       <groupId>org.apache.flink</groupId>
-      <artifactId>flink-streaming-java</artifactId>
-      <version>1.18.0</version>
+      <artifactId>flink-streaming-java_2.12</artifactId>
+      <version>1.12.7</version>
       <scope>provided</scope>
     </dependency>
     <dependency>
       <groupId>org.apache.flink</groupId>
-      <artifactId>flink-connector-kafka</artifactId>
-      <version>3.0.2-1.18</version>
-      <scope>provided</scope>
-    </dependency>
-    <dependency>
-      <groupId>org.apache.flink</groupId>
-      <artifactId>flink-connector-files</artifactId>
-      <version>1.18.0</version>
-      <scope>provided</scope>
-    </dependency>
-    <dependency>
-      <groupId>org.apache.flink</groupId>
-      <artifactId>flink-parquet</artifactId>
-      <version>1.18.0</version>
-      <scope>provided</scope>
-    </dependency>
-    <dependency>
-      <groupId>org.apache.flink</groupId>
-      <artifactId>flink-avro</artifactId>
-      <version>1.18.0</version>
-      <scope>provided</scope>
-    </dependency>
-    <dependency>
-      <groupId>org.apache.hadoop</groupId>
-      <artifactId>hadoop-common</artifactId>
-      <version>3.3.6</version>
-      <scope>provided</scope>
-    </dependency>
-    <dependency>
-      <groupId>org.apache.hadoop</groupId>
-      <artifactId>hadoop-hdfs</artifactId>
-      <version>3.3.6</version>
-      <scope>provided</scope>
-    </dependency>
-    <dependency>
-      <groupId>org.apache.flink</groupId>
-      <artifactId>flink-statebackend-rocksdb</artifactId>
-      <version>1.18.0</version>
+      <artifactId>flink-clients_2.12</artifactId>
+      <version>1.12.7</version>
       <scope>provided</scope>
     </dependency>
     <dependency>
@@ -99,6 +73,26 @@
       <artifactId>lombok</artifactId>
       <version>1.18.30</version>
       <scope>provided</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.junit.jupiter</groupId>
+      <artifactId>junit-jupiter</artifactId>
+      <version>5.10.1</version>
+      <scope>test</scope>
+      <exclusions>
+        <exclusion>
+          <artifactId>junit-jupiter-api</artifactId>
+          <groupId>org.junit.jupiter</groupId>
+        </exclusion>
+        <exclusion>
+          <artifactId>junit-jupiter-params</artifactId>
+          <groupId>org.junit.jupiter</groupId>
+        </exclusion>
+        <exclusion>
+          <artifactId>junit-jupiter-engine</artifactId>
+          <groupId>org.junit.jupiter</groupId>
+        </exclusion>
+      </exclusions>
     </dependency>
   </dependencies>
 </project>

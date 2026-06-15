@@ -65,7 +65,7 @@ public final class GzipUtils {
                 bos.write(buffer, 0, len);
             }
 
-            return bos.toString(StandardCharsets.UTF_8);
+            return bos.toString("UTF-8");
         } catch (IOException e) {
             log.error("Failed to decompress bytes: {}", e.getMessage(), e);
             return null;

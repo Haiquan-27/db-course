@@ -2,7 +2,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: mongodb-exporter
-  namespace: cdp-course
+  namespace: bigdata-infra-mxk
   labels:
     app: mongodb-exporter
 spec:
@@ -48,7 +48,7 @@ apiVersion: v1
 kind: Service
 metadata:
   name: mongodb-exporter-svc
-  namespace: cdp-course
+  namespace: bigdata-infra-mxk
   labels:
     app: mongodb-exporter
 spec:

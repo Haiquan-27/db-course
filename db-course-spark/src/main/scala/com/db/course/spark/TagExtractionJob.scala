@@ -36,6 +36,10 @@ object TagExtractionJob {
       .config("hive.exec.dynamic.partition.mode", "nonstrict")
       .getOrCreate()
 
+    var trackEvents: DataFrame = null
+    var restaurants: DataFrame = null
+    var menuItems: DataFrame = null
+
     try {
       // Validate Hive table existence
       validateHiveTables(spark, odsDb, dt)
@@ -43,9 +47,9 @@ object TagExtractionJob {
       // =====================================================================
       // Step 1: Read source tables
       // =====================================================================
-      val trackEvents = readTrackEvents(spark, odsDb, dt)
-      val restaurants = readRestaurants(spark, odsDb)
-      val menuItems = readMenuItems(spark, odsDb)
+      trackEvents = readTrackEvents(spark, odsDb, dt)
+      restaurants = readRestaurants(spark, odsDb)
+      menuItems = readMenuItems(spark, odsDb)
       val orders = readOrders(spark, odsDb, dt)
 
       // Cache frequently used data
@@ -110,14 +114,13 @@ object TagExtractionJob {
       val userTags = joinUserFeatures(
         spark,
         Seq(
-          cuisinePrefs.withColumnRenamed("cuisine_tags", "feature_value"),
-          tastePrefs.withColumnRenamed("taste_tags", "feature_value"),
-          activeMeal.withColumnRenamed("active_meal", "feature_value"),
-          priceLevel.withColumnRenamed("price_level", "feature_value_pricelvl"),
-          orderFreq.withColumnRenamed("order_freq", "feature_value"),
-          mealScene.withColumnRenamed("meal_scene", "feature_value"),
-          deviceInfo.withColumnRenamed("device_type", "feature_value_devtype")
-            .withColumnRenamed("os_type", "feature_value_ostype"),
+          cuisinePrefs,
+          tastePrefs,
+          activeMeal,
+          priceLevel,
+          orderFreq,
+          mealScene,
+          deviceInfo,
           userStats
         ),
         dt
@@ -130,9 +133,9 @@ object TagExtractionJob {
 
       println(s"[TagExtractionJob] Successfully completed for dt=$dt")
     } finally {
-      trackEvents.unpersist()
-      restaurants.unpersist()
-      menuItems.unpersist()
+      if (trackEvents != null) trackEvents.unpersist()
+      if (restaurants != null) restaurants.unpersist()
+      if (menuItems != null) menuItems.unpersist()
       spark.stop()
     }
   }
@@ -310,12 +313,12 @@ object TagExtractionJob {
       .filter($"event_type".isin("order", "click"))
       .withColumn("dish_id", $"extra_data") // simplified: in real data, parse JSON from extra_data
       .join(menuItems.select("dish_id", "taste_tags"), Seq("dish_id"), "left_outer")
-      .filter($"taste_tags".isNotNull && $"taste_tags".=!="")
+      .filter($"taste_tags".isNotNull && $"taste_tags" =!= "")
 
     // Split taste_tags (comma separated) into individual taste words
     val tasteWords = dishEvents
       .withColumn("taste", explode(split($"taste_tags", ",")))
-      .filter($"taste".=!="")
+      .filter($"taste" =!= "")
 
     // Count per user per taste word
     val userTasteCounts = tasteWords
@@ -359,7 +362,7 @@ object TagExtractionJob {
           .when($"hour_int" >= 21 || $"hour_int" < 3, lit("latenight"))
           .otherwise(lit("other"))
       )
-      .filter($"meal_period".=!="other")
+      .filter($"meal_period" =!= "other")
 
     // Count events per user per meal period
     val userMealCounts = withMealPeriod
@@ -389,7 +392,7 @@ object TagExtractionJob {
     import orders.sparkSession.implicits._
 
     val userAvgOrder = orders
-      .filter($"status".=!="cancelled")
+      .filter($"status" =!= "cancelled")
       .groupBy($"user_key")
       .agg(
         avg($"actual_amount").as("avg_order_amount"),
@@ -418,7 +421,7 @@ object TagExtractionJob {
     import orders.sparkSession.implicits._
 
     val userOrderCounts = orders
-      .filter($"status".=!="cancelled")
+      .filter($"status" =!= "cancelled")
       .groupBy($"user_key")
       .agg(count("*").as("order_count_30d"))
 
@@ -508,7 +511,7 @@ object TagExtractionJob {
 
     // Order stats
     val orderStats = orders
-      .filter($"status".=!="cancelled")
+      .filter($"status" =!= "cancelled")
       .groupBy($"user_key")
       .agg(
         count("*").as("total_orders_30d"),
@@ -596,7 +599,8 @@ object TagExtractionJob {
       )
 
     result.select(
-      $"join_key".as("user_key"),
+      $"join_key".as("user_id"),
+      $"join_key".as("device_id"),  // device_id = user_id for simplicity
       coalesce($"cuisine_tags", lit("")).as("cuisine_tags"),
       coalesce($"taste_tags", lit("")).as("taste_tags"),
       coalesce($"active_meal", lit("")).as("active_meal"),
@@ -630,11 +634,11 @@ object TagExtractionJob {
       .withColumn("dt", lit(dt))
 
     // Write in overwrite mode for the specific partition
+    // NOTE: Do NOT use .partitionBy() with .insertInto() — table already has partition columns defined
     withPartition
       .write
       .mode("overwrite")
       .format("orc")
-      .partitionBy("dt")
       .option("orc.compress", "snappy")
       .insertInto(s"${hiveDb}.dws_user_tag")
 

@@ -69,7 +69,7 @@
               <el-radio-group v-model="sortBy" size="small" @change="loadResults">
                 <el-radio-button value="rating">评分</el-radio-button>
                 <el-radio-button value="sales">销量</el-radio-button>
-                <el-radio-button value="distance">距离</el-radio-button>
+                <el-radio-button value="distance">综合</el-radio-button>
               </el-radio-group>
             </div>
           </div>
@@ -136,13 +136,13 @@ const filters = reactive({
   district: ''
 })
 
-const cuisineOptions = ['全部', '火锅', '川菜', '粤菜', '日料', '西餐', '烧烤', '快餐']
+const cuisineOptions = ['全部', '火锅', '川菜', '粤菜', '日料', '西餐', '烧烤', '快餐', '湘菜', '西北菜', '本帮菜', '韩餐']
 const priceOptions = [
-  { label: '¥0-30', value: 1 },
-  { label: '¥30-60', value: 2 },
-  { label: '¥60-100', value: 3 },
-  { label: '¥100-150', value: 4 },
-  { label: '¥150+', value: 5 }
+  { label: '经济实惠', value: 1 },
+  { label: '平价美味', value: 2 },
+  { label: '中等消费', value: 3 },
+  { label: '品质餐饮', value: 4 },
+  { label: '高端精致', value: 5 }
 ]
 const districtOptions = ['全部', '浦东新区', '朝阳区', '天河区', '武侯区', '福田区', '静安区']
 
@@ -175,9 +175,8 @@ async function loadResults() {
       sort: sortBy.value,
       keyword: route.query.kw || '',
       cuisine: filters.cuisine === '全部' ? '' : filters.cuisine,
-      city: '',
-      price_min: filters.priceLevel ? (filters.priceLevel - 1) * 30 : undefined,
-      price_max: filters.priceLevel ? filters.priceLevel * 30 + 50 : undefined,
+      priceMin: filters.priceLevel || undefined,
+      priceMax: filters.priceLevel || undefined,
       district: filters.district === '全部' ? '' : filters.district
     }
     Object.keys(params).forEach(k => params[k] === undefined || params[k] === '' ? delete params[k] : '')

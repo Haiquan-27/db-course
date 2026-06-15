@@ -1,0 +1,168 @@
+# Flink 1.12.7 Standalone Session for Kafka → HDFS ETL
+# Uses custom flink-hadoop image (pre-bundled Hadoop 3.3.6 JARs)
+# No initContainers needed — Hadoop JARs baked into image
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: flink-config
+  namespace: bigdata-infra-mxk
+data:
+  flink-conf.yaml: |
+    jobmanager.rpc.address: flink-jobmanager
+    jobmanager.rpc.port: 6123
+    jobmanager.memory.process.size: 1024m
+    taskmanager.memory.process.size: 2048m
+    taskmanager.numberOfTaskSlots: 8
+    parallelism.default: 16
+    blob.server.port: 6124
+    query.server.port: 6125
+    rest.port: 8081
+    taskmanager.rpc.port: 6122
+    state.backend: filesystem
+    state.checkpoints.dir: file:///tmp/flink-checkpoints
+    state.savepoints.dir: file:///tmp/flink-savepoints
+    execution.checkpointing.interval: 120s
+    execution.checkpointing.mode: EXACTLY_ONCE
+    execution.checkpointing.min-pause: 60s
+    execution.checkpointing.timeout: 10min
+    fs.default-scheme: hdfs://hdfs-namenode-svc:9000
+    fs.hdfs.hadoopconf: /opt/flink/hadoop-conf
+    env.hadoop.conf.dir: /opt/flink/hadoop-conf
+    high-availability: NONE
+    rest.flamegraph.enabled: true
+    env.java.opts: "-DHADOOP_CONF_DIR=/opt/flink/hadoop-conf"
+    env.java.opts.jobmanager: "-DHADOOP_CONF_DIR=/opt/flink/hadoop-conf"
+    env.java.opts.taskmanager: "-DHADOOP_CONF_DIR=/opt/flink/hadoop-conf -Djava.library.path=/opt/flink/lib"
+  core-site.xml: |
+    <?xml version="1.0" encoding="UTF-8"?>
+    <configuration>
+      <property><name>fs.defaultFS</name><value>hdfs://hdfs-namenode-svc:9000</value></property>
+    </configuration>
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: flink-jobmanager
+  namespace: bigdata-infra-mxk
+spec:
+  type: ClusterIP
+  selector:
+    app: flink
+    component: jobmanager
+  ports:
+    - name: rpc
+      port: 6123
+      targetPort: 6123
+    - name: blob
+      port: 6124
+      targetPort: 6124
+    - name: query
+      port: 6125
+      targetPort: 6125
+    - name: ui
+      port: 8081
+      targetPort: 8081
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: flink-jobmanager
+  namespace: bigdata-infra-mxk
+  labels:
+    app: flink
+    component: jobmanager
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: flink
+      component: jobmanager
+  template:
+    metadata:
+      labels:
+        app: flink
+        component: jobmanager
+    spec:
+      containers:
+        - name: jobmanager
+          image: harbor.bbt.sspu.edu.cn/sspu/flink-hadoop:1.12.7
+          command:
+            - /opt/flink/bin/flink-entrypoint.sh
+            - jobmanager
+          ports:
+            - containerPort: 6123
+              name: rpc
+            - containerPort: 6124
+              name: blob
+            - containerPort: 6125
+              name: query
+            - containerPort: 8081
+              name: ui
+          env:
+            - name: FLINK_HOME
+              value: /opt/flink
+          volumeMounts:
+            - name: flink-config
+              mountPath: /opt/flink-config
+          resources:
+            requests:
+              cpu: 500m
+              memory: 1536Mi
+            limits:
+              cpu: 2000m
+              memory: 3072Mi
+      volumes:
+        - name: flink-config
+          configMap:
+            name: flink-config
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: flink-taskmanager
+  namespace: bigdata-infra-mxk
+  labels:
+    app: flink
+    component: taskmanager
+spec:
+  serviceName: flink-taskmanager
+  replicas: 2
+  selector:
+    matchLabels:
+      app: flink
+      component: taskmanager
+  template:
+    metadata:
+      labels:
+        app: flink
+        component: taskmanager
+    spec:
+      containers:
+        - name: taskmanager
+          image: harbor.bbt.sspu.edu.cn/sspu/flink-hadoop:1.12.7
+          command:
+            - /opt/flink/bin/flink-entrypoint.sh
+            - taskmanager
+          ports:
+            - containerPort: 6122
+              name: rpc
+            - containerPort: 6125
+              name: query
+          env:
+            - name: FLINK_HOME
+              value: /opt/flink
+          volumeMounts:
+            - name: flink-config
+              mountPath: /opt/flink-config
+          resources:
+            requests:
+              cpu: 1000m
+              memory: 2560Mi
+            limits:
+              cpu: 2000m
+              memory: 4096Mi
+      volumes:
+        - name: flink-config
+          configMap:
+            name: flink-config
