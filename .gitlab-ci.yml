@@ -92,9 +92,9 @@ backend-build:
     paths:
       - db-course-dining/target/db-course-dining-1.0.0.jar
       - db-course-crowd/target/db-course-crowd-1.0.0.jar
-      - db-course-spark/target/db-course-spark-1.0.0.jar
-      - db-course-flink/target/db-course-flink-1.0.0.jar
-      - db-course-neo4j/target/db-course-neo4j-1.0.0.jar
+    exclude:
+      - db-course-dining/target/**/*.original
+      - db-course-crowd/target/**/*.original
     expire_in: 1 day
   rules:
     - if: $CI_COMMIT_BRANCH == "master"
