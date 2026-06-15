@@ -80,8 +80,26 @@
             </el-card>
 
             <!-- 操作 -->
-            <el-card class="section-card" v-if="canCancel">
+            <el-card class="section-card" v-if="canPay || canRefund || canCancel">
               <el-button
+                v-if="canPay"
+                type="primary"
+                style="width: 100%; margin-bottom: 8px"
+                @click="showPayModal = true"
+              >
+                立即支付
+              </el-button>
+              <el-button
+                v-if="canRefund"
+                type="warning"
+                plain
+                style="width: 100%; margin-bottom: 8px"
+                @click="handleRefund"
+              >
+                申请退款
+              </el-button>
+              <el-button
+                v-if="canCancel"
                 type="danger"
                 plain
                 style="width: 100%"
@@ -98,14 +116,22 @@
         <el-empty description="订单不存在" />
       </div>
     </div>
+
+    <!-- 支付弹窗 -->
+    <PaymentModal
+      v-model="showPayModal"
+      :amount="order?.actual_amount || order?.total_amount || '0.00'"
+      @success="handlePaySuccess"
+    />
   </div>
 </template>
 
 <script setup>
-import { ref, computed, onMounted, inject } from 'vue'
+import { ref, computed, onMounted, onUnmounted, inject } from 'vue'
 import { useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { getOrderDetail, cancelOrder } from '@/api/order'
+import { getOrderDetail, cancelOrder, payOrder, updateOrderStatus, refundOrder } from '@/api/order'
+import PaymentModal from '@/components/PaymentModal.vue'
 
 const route = useRoute()
 const tracker = inject('$tracker')
@@ -113,12 +139,20 @@ const tracker = inject('$tracker')
 const order = ref(null)
 const orderItems = ref([])
 const loading = ref(true)
+const showPayModal = ref(false)
+
+// Auto-progress timers
+let progressTimers = []
 
 onMounted(async () => {
   tracker?.track('page_view', {
     page_url: window.location.href
   })
   await loadOrder()
+})
+
+onUnmounted(() => {
+  clearProgressTimers()
 })
 
 async function loadOrder() {
@@ -129,11 +163,74 @@ async function loadOrder() {
       const data = res.data.data
       order.value = data.order || data
       orderItems.value = data.items || []
+      // Start auto-progress if in a progressable state
+      scheduleAutoProgress(order.value?.status)
     }
   } catch (e) {
     console.error('Failed to load order', e)
   } finally {
     loading.value = false
+  }
+}
+
+function clearProgressTimers() {
+  progressTimers.forEach(t => clearTimeout(t))
+  progressTimers = []
+}
+
+function scheduleAutoProgress(status) {
+  clearProgressTimers()
+  const orderId = route.params.id
+  const delays = { paid: 3000, cooking: 5000, delivering: 8000 }
+  const nextStatus = { paid: 'cooking', cooking: 'delivering', delivering: 'completed' }
+
+  if (delays[status]) {
+    const timer = setTimeout(async () => {
+      try {
+        await updateOrderStatus(orderId, { status: nextStatus[status] })
+        await loadOrder()
+      } catch (e) {
+        console.error('Auto-progress failed', e)
+      }
+    }, delays[status])
+    progressTimers.push(timer)
+  }
+}
+
+async function handlePaySuccess(payMethod) {
+  try {
+    await payOrder(route.params.id, { payMethod })
+    ElMessage.success('支付成功')
+    showPayModal.value = false
+    await loadOrder()
+    tracker?.track('pay', {
+      element_id: 'pay_order',
+      extra_data: { order_id: route.params.id, pay_method: payMethod }
+    })
+  } catch (e) {
+    ElMessage.error('支付失败，请重试')
+    showPayModal.value = false
+  }
+}
+
+async function handleRefund() {
+  try {
+    await ElMessageBox.confirm('确定要申请退款吗？退款后无法撤销。', '申请退款', {
+      confirmButtonText: '确定退款',
+      cancelButtonText: '再想想',
+      type: 'warning'
+    })
+    await refundOrder(route.params.id, { reason: '' })
+    ElMessage.success('退款申请已提交')
+    await loadOrder()
+    tracker?.track('refund', {
+      element_id: 'refund_order',
+      extra_data: { order_id: route.params.id }
+    })
+  } catch (e) {
+    if (e !== 'cancel') {
+      ElMessage.error('退款失败')
+    }
   }
 }
 
@@ -144,7 +241,8 @@ const statusType = computed(() => {
     cooking: 'warning',
     delivering: 'primary',
     completed: 'success',
-    cancelled: 'danger'
+    cancelled: 'danger',
+    refunded: 'danger'
   }
   return map[order.value?.status] || 'info'
 })
@@ -156,25 +254,32 @@ const statusText = computed(() => {
     cooking: '制作中',
     delivering: '配送中',
     completed: '已完成',
-    cancelled: '已取消'
+    cancelled: '已取消',
+    refunded: '已退款'
   }
   return map[order.value?.status] || order.value?.status
 })
 
-const canCancel = computed(() => {
-  return ['pending', 'paid'].includes(order.value?.status)
-})
+const canPay = computed(() => order.value?.status === 'pending')
+const canRefund = computed(() => ['paid', 'cooking', 'delivering'].includes(order.value?.status))
+const canCancel = computed(() => ['pending', 'paid', 'cooking', 'delivering'].includes(order.value?.status))
 
 const timelineSteps = computed(() => {
   const steps = [
     { label: '提交订单', time: order.value?.create_time || '', active: true },
-    { label: '支付成功', time: order.value?.pay_time || '', active: !!order.value?.pay_time },
-    { label: '商家接单', time: order.value?.accept_time || '', active: !!order.value?.accept_time },
-    { label: '配送中', time: order.value?.deliver_time || '', active: !!order.value?.deliver_time },
-    { label: '订单完成', time: order.value?.complete_time || '', active: order.value?.status === 'completed' }
+    { label: '支付成功', time: order.value?.pay_time || '', active: !!order.value?.pay_time }
   ]
+  if (order.value?.status === 'refunded') {
+    steps.push({ label: '已退款', time: '', active: true })
+    return steps
+  }
+  steps.push(
+    { label: '商家接单', time: '', active: ['cooking', 'delivering', 'completed'].includes(order.value?.status) },
+    { label: '配送中', time: '', active: ['delivering', 'completed'].includes(order.value?.status) },
+    { label: '订单完成', time: order.value?.complete_time || '', active: order.value?.status === 'completed' }
+  )
   if (order.value?.status === 'cancelled') {
-    steps.push({ label: '订单已取消', time: order.value?.cancel_time || '', active: true })
+    steps.push({ label: '订单已取消', time: '', active: true })
   }
   return steps
 })
