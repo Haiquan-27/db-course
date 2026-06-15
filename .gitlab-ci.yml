@@ -23,7 +23,7 @@ variables:
   HARBOR_REGISTRY: "harbor.bbt.sspu.edu.cn"
   HARBOR_PROJECT: "sspu"
   # ---------- Docker 镜像 (集群有代理, 直接用 Docker Hub) ----------
-  MAVEN_IMAGE: "maven:3.9-eclipse-temurin-17"
+  MAVEN_IMAGE: "maven:3.9.16-eclipse-temurin-17"
   NODE_IMAGE: "node:20-alpine"
   DOCKER_IMAGE: "docker:24.0"
   DIND_IMAGE: "docker:dind"
@@ -141,7 +141,7 @@ dining-frontend-build:
     - npm config set registry https://registry.npmmirror.com
   script:
     - cd db-course-dining-frontend
-    - npm ci
+    - npm ci --legacy-peer-deps
     - npm run build
   artifacts:
     paths:
@@ -167,7 +167,7 @@ crowd-frontend-build:
     - npm config set registry https://registry.npmmirror.com
   script:
     - cd db-course-crowd-frontend
-    - npm ci
+    - npm ci --legacy-peer-deps
     - npm run build
   artifacts:
     paths:
