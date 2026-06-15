@@ -34,7 +34,7 @@ variables:
   # ---------- Docker ----------
   DOCKER_DRIVER: overlay2
   DOCKER_TLS_CERTDIR: ""
-  DOCKER_HOST: "tcp://docker:2375"
+  DOCKER_HOST: "tcp://localhost:2375"
   # ---------- K8s ----------
   K8S_NAMESPACE: "bigdata-infra-mxk"
 
@@ -203,6 +203,13 @@ crowd-frontend-build:
 
 .docker-login: &docker-login
   - mkdir -p $HOME/.docker
+  - |
+    for i in $(seq 1 30); do
+      docker info > /dev/null 2>&1 && echo "Docker daemon ready" && break
+      echo "Waiting for Docker daemon... ($i/30)"
+      sleep 2
+    done
+  - docker info || (echo "Docker daemon not available after 60s" && exit 1)
   - AUTH=$(printf 'robot$$sspu+pusher:%s' "$HARBOR_PASSWORD" | base64 -w 0)
   - |
     printf '{"auths":{"%s":{"auth":"%s"}}}' "$HARBOR_REGISTRY" "$AUTH" > $HOME/.docker/config.json
