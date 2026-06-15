@@ -35,7 +35,9 @@ const DEFAULT_TEMPLATES = {
         { state: 'menu_view', next: { order: 0.15, back_to_detail: 0.3, scroll: 0.4, click_dish: 0.15 } },
         { state: 'order', next: { form_submit: 0.6, back_to_menu: 0.4 } },
         { state: 'form_submit', next: { order_success: 0.85, cancel: 0.15 } },
-        { state: 'order_success', next: { home: 0.7, order_history: 0.2, exit: 0.1 } }
+        { state: 'order_success', next: { pay: 1.0 } },
+        { state: 'pay', next: { refund: 0.1, exit: 0.9 } },
+        { state: 'refund', next: { exit: 1.0 } }
       ]
     },
     {
@@ -48,7 +50,9 @@ const DEFAULT_TEMPLATES = {
         { state: 'menu_view', next: { order: 0.2, back_to_detail: 0.3, scroll: 0.35, click_dish: 0.15 } },
         { state: 'order', next: { form_submit: 0.65, back_to_menu: 0.35 } },
         { state: 'form_submit', next: { order_success: 0.88, cancel: 0.12 } },
-        { state: 'order_success', next: { home: 0.7, order_history: 0.2, exit: 0.1 } }
+        { state: 'order_success', next: { pay: 1.0 } },
+        { state: 'pay', next: { refund: 0.1, exit: 0.9 } },
+        { state: 'refund', next: { exit: 1.0 } }
       ]
     },
     {
@@ -60,7 +64,9 @@ const DEFAULT_TEMPLATES = {
         { state: 'reorder', next: { order: 0.9, menu_view: 0.1 } },
         { state: 'order', next: { form_submit: 0.75, back: 0.25 } },
         { state: 'form_submit', next: { order_success: 0.92, cancel: 0.08 } },
-        { state: 'order_success', next: { home: 0.7, order_history: 0.2, exit: 0.1 } }
+        { state: 'order_success', next: { pay: 1.0 } },
+        { state: 'pay', next: { refund: 0.1, exit: 0.9 } },
+        { state: 'refund', next: { exit: 1.0 } }
       ]
     },
     {
@@ -107,7 +113,9 @@ const STATE_TO_EVENT_TYPE = {
   order_success:      'page_view',
   cancel:             'click',
   order_history:      'page_view',
-  reorder:            'click'
+  reorder:            'click',
+  pay:                'pay',
+  refund:             'refund'
 };
 
 /**
@@ -136,7 +144,9 @@ const STATE_TO_URL = {
   order_success:      '/order',
   cancel:             '/order/confirm',
   order_history:      '/profile/orders',
-  reorder:            '/order/confirm'
+  reorder:            '/order/confirm',
+  pay:                '/order',
+  refund:             '/order'
 };
 
 /** Device types and their weights for random assignment */
@@ -306,6 +316,11 @@ function getExtraData(event) {
     extra.order_amount = event.orderAmount || 0;
     extra.dish_count = event.dishCount || 1;
     extra.is_first_order = Math.random() < 0.15;
+  } else if (event.state === 'pay') {
+    extra.pay_method = Math.random() < 0.6 ? 'alipay' : 'wechat';
+    extra.order_amount = event.orderAmount || 0;
+  } else if (event.state === 'refund') {
+    extra.refund_reason = '用户申请退款';
   } else if (event.state === 'scroll') {
     extra.scroll_depth_pct = randInt(10, 95);
   } else if (event.state === 'click_dish') {
