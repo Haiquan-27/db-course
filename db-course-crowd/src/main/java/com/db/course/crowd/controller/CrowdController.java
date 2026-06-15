@@ -2,7 +2,6 @@ package com.db.course.crowd.controller;
 
 import com.db.course.common.dto.ApiResponse;
 import com.db.course.common.dto.CrowdQueryResponse;
-import com.db.course.common.dto.CrowdUserVO;
 import com.db.course.common.dto.PageResult;
 import com.db.course.common.entity.CrowdMeta;
 import com.db.course.common.utils.GzipUtils;
