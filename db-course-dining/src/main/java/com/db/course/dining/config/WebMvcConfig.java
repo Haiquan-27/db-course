@@ -20,6 +20,18 @@ public class WebMvcConfig implements WebMvcConfigurer {
 
     @Override
     public void addCorsMappings(CorsRegistry registry) {
+        registry.addMapping("/api/v1/track/**")
+                .allowedOrigins(
+                        "http://localhost:5174",
+                        "http://localhost:5173",
+                        "https://ad.cdp.bbt.sspu.edu.cn",
+                        "https://dine.cdp.bbt.sspu.edu.cn"
+                )
+                .allowedMethods("GET", "POST", "OPTIONS")
+                .allowedHeaders("*")
+                .allowCredentials(true)
+                .maxAge(3600);
+
         registry.addMapping("/**")
                 .allowedOriginPatterns("*")
                 .allowedMethods("GET", "POST", "PUT", "DELETE", "OPTIONS")

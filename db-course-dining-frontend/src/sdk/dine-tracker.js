@@ -10,10 +10,14 @@ class DineTracker {
     this.autoTrack = options.autoTrack !== false
     this.batchSize = options.batchSize || 10
     this.flushInterval = options.flushInterval || 5000
+    this.maxRetries = options.maxRetries || 3
+    this.maxQueueSize = options.maxQueueSize || 500
     this.eventQueue = []
     this.userId = this.getUserId()
     this._pageEnterTime = Date.now()
     this._deviceId = null
+    this._flushInProgress = false
+    this._retryCount = new Map()
 
     // 从 extraData 中提取的设备/OS 信息
     this._deviceType = this.detectDeviceType()
@@ -123,6 +127,10 @@ class DineTracker {
       console.warn('DineTracker: deviceId not ready')
       return
     }
+    if (this.eventQueue.length >= this.maxQueueSize) {
+      console.warn('DineTracker: queue full, dropping oldest event')
+      this.eventQueue.shift()
+    }
     const event = {
       device_id: this._deviceId,
       user_id: this.userId || data.user_id || '',
@@ -136,7 +144,7 @@ class DineTracker {
       device_type: data.device_type || this._deviceType,
       os_type: data.os_type || this._osType,
       extra_data: data.extra_data ? JSON.stringify(data.extra_data) : '',
-      event_time: new Date().toISOString()
+      event_time: new Date().toISOString().replace('Z', '')
     }
     this.eventQueue.push(event)
     if (this.eventQueue.length >= this.batchSize) {
@@ -145,21 +153,45 @@ class DineTracker {
   }
 
   /**
-   * 批量上报
+   * 批量上报，带重试与退避
    */
   async flush() {
-    if (this.eventQueue.length === 0) return
+    if (this._flushInProgress || this.eventQueue.length === 0) return
+    this._flushInProgress = true
     const batch = this.eventQueue.splice(0, this.batchSize)
+    const batchKey = batch.map(e => e.event_time + e.event_type).join('|')
+    let attempt = this._retryCount.get(batchKey) || 0
+
     try {
-      await fetch(`${this.apiBase}/track/batch`, {
+      const response = await fetch(`${this.apiBase}/track/batch`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(batch)
       })
+      if (!response.ok) {
+        throw new Error(`HTTP ${response.status}`)
+      }
+      this._retryCount.delete(batchKey)
     } catch (e) {
       console.warn('DineTracker: flush failed', e)
-      // 重新入队
-      this.eventQueue.unshift(...batch)
+      attempt += 1
+      if (attempt <= this.maxRetries) {
+        this._retryCount.set(batchKey, attempt)
+        const delay = Math.min(1000 * Math.pow(2, attempt - 1), 30000)
+        setTimeout(() => {
+          this.eventQueue.unshift(...batch)
+          this._flushInProgress = false
+          this.flush()
+        }, delay)
+        return
+      } else {
+        console.error('DineTracker: max retries exceeded, dropping batch')
+        this._retryCount.delete(batchKey)
+      }
+    }
+    this._flushInProgress = false
+    if (this.eventQueue.length >= this.batchSize) {
+      this.flush()
     }
   }
 
