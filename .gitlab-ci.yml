@@ -185,16 +185,7 @@ crowd-frontend-build:
 .kaniko-before: &kaniko-before
   - mkdir -p /kaniko/.docker
   - |
-    AUTH=$(printf '%s:%s' "$HARBOR_USERNAME" "$HARBOR_PASSWORD" | base64 -w 0)
-    cat > /kaniko/.docker/config.json <<EOF
-    {
-      "auths": {
-        "$HARBOR_REGISTRY": {
-          "auth": "$AUTH"
-        }
-      }
-    }
-    EOF
+    echo "{\"auths\":{\"$HARBOR_REGISTRY\":{\"username\":\"$HARBOR_USERNAME\",\"password\":\"$HARBOR_PASSWORD\"}}}" > /kaniko/.docker/config.json
   - |
     cat > .dockerignore <<'EOF'
     .git
