@@ -13,19 +13,19 @@
 #   deploy  → K8s 滚动更新 (手动触发)
 #
 # 所需 CI Variables (Settings → CI/CD → Variables):
-#   HARBOR_USERNAME   Harbor 用户名
-#   HARBOR_PASSWORD   Harbor 密码
-#   KUBE_CONFIG       base64 编码的 kubeconfig
+#   HARBOR_AUTH_BASE64  Harbor 认证的 base64 编码 (user:password)
+#   KUBE_CONFIG          base64 编码的 kubeconfig
 # =============================================================================
 
 variables:
   # ---------- 镜像仓库 ----------
   HARBOR_REGISTRY: "harbor.bbt.sspu.edu.cn"
   HARBOR_PROJECT: "sspu"
-  # ---------- Docker 镜像 (集群有代理, 直接用 Docker Hub) ----------
+  REGISTRY: "harbor.bbt.sspu.edu.cn/sspu"
+  # ---------- 镜像 ----------
   MAVEN_IMAGE: "maven:3.9.16-eclipse-temurin-17"
   NODE_IMAGE: "node:20-alpine"
-  KANIKO_IMAGE: "gcr.io/kaniko-project/executor:v1.23.2-debug"
+  KANIKO_IMAGE: "gcr.io/kaniko-project/executor:debug"
   KUBECTL_IMAGE: "bitnami/kubectl:1.28"
   # ---------- Maven ----------
   MAVEN_OPTS: "-Dmaven.repo.local=$CI_PROJECT_DIR/.m2/repository -Dmaven.artifact.threads=4"
@@ -176,27 +176,26 @@ crowd-frontend-build:
         - db-course-crowd-frontend/**/*
 
 # =============================================================================
-# Stage 2: PACKAGE — Docker 镜像构建 + 推送 (自动, 仅 master)
+# Stage 2: PACKAGE — Kaniko 构建镜像 + 推送 (自动, 仅 master)
 # =============================================================================
 # 使用 Kaniko executor 构建镜像并推送，无需 Docker daemon 或特权模式。
-# Kaniko 在非特权容器内直接构建 Dockerfile 并推送到 Harbor。
+# 照搬 serverless-yarn 项目的 Kaniko 配置模式。
 # =============================================================================
 
-.kaniko-before: &kaniko-before
-  - mkdir -p /kaniko/.docker
-  - |
-    HARBOR_AUTH=$(printf '%s:%s' "${HARBOR_USERNAME}" "${HARBOR_PASSWORD}" | base64 -w 0)
-    printf '{"auths":{"%s":{"auth":"%s"}}}' "$HARBOR_REGISTRY" "$HARBOR_AUTH" > /kaniko/.docker/config.json
-  - |
-    cat > .dockerignore <<'EOF'
-    .git
-    .claude/
-    docs/
-    deploy/
-    scripts/
-    *.md
-    node_modules/
-    EOF
+.kaniko_harbor_auth:
+  before_script:
+    - mkdir -p /kaniko/.docker
+    - echo "{\"auths\":{\"${HARBOR_REGISTRY}\":{\"auth\":\"${HARBOR_AUTH_BASE64}\"}}}" > /kaniko/.docker/config.json
+    - |
+      cat > .dockerignore <<'EOF'
+      .git
+      .claude/
+      docs/
+      deploy/
+      scripts/
+      *.md
+      node_modules/
+      EOF
 
 .package-rules: &package-rules
   - if: $CI_COMMIT_BRANCH == "master"
@@ -207,17 +206,16 @@ dining-api-image:
   image:
     name: $KANIKO_IMAGE
     entrypoint: [""]
+  extends: .kaniko_harbor_auth
   dependencies:
     - backend-build
-  before_script:
-    - *kaniko-before
   script:
     - /kaniko/executor
-      --skip-tls-verify
-      --context "${CI_PROJECT_DIR}"
-      --dockerfile "Dockerfile.ci.dining-api"
-      --destination "${HARBOR_REGISTRY}/${HARBOR_PROJECT}/dining-api:${CI_COMMIT_SHORT_SHA}"
-      --destination "${HARBOR_REGISTRY}/${HARBOR_PROJECT}/dining-api:latest"
+        --skip-tls-verify
+        --context=${CI_PROJECT_DIR}
+        --dockerfile=Dockerfile.ci.dining-api
+        --destination=${REGISTRY}/dining-api:${CI_COMMIT_TAG:-$CI_COMMIT_SHORT_SHA}
+        --destination=${REGISTRY}/dining-api:latest
   rules: *package-rules
 
 # ---------- crowd-api 镜像 ----------
@@ -226,17 +224,16 @@ crowd-api-image:
   image:
     name: $KANIKO_IMAGE
     entrypoint: [""]
+  extends: .kaniko_harbor_auth
   dependencies:
     - backend-build
-  before_script:
-    - *kaniko-before
   script:
     - /kaniko/executor
-      --skip-tls-verify
-      --context "${CI_PROJECT_DIR}"
-      --dockerfile "Dockerfile.ci.crowd-api"
-      --destination "${HARBOR_REGISTRY}/${HARBOR_PROJECT}/crowd-api:${CI_COMMIT_SHORT_SHA}"
-      --destination "${HARBOR_REGISTRY}/${HARBOR_PROJECT}/crowd-api:latest"
+        --skip-tls-verify
+        --context=${CI_PROJECT_DIR}
+        --dockerfile=Dockerfile.ci.crowd-api
+        --destination=${REGISTRY}/crowd-api:${CI_COMMIT_TAG:-$CI_COMMIT_SHORT_SHA}
+        --destination=${REGISTRY}/crowd-api:latest
   rules: *package-rules
 
 # ---------- dining-frontend 镜像 ----------
@@ -245,17 +242,16 @@ dining-frontend-image:
   image:
     name: $KANIKO_IMAGE
     entrypoint: [""]
+  extends: .kaniko_harbor_auth
   dependencies:
     - dining-frontend-build
-  before_script:
-    - *kaniko-before
   script:
     - /kaniko/executor
-      --skip-tls-verify
-      --context "${CI_PROJECT_DIR}"
-      --dockerfile "Dockerfile.ci.dining-frontend"
-      --destination "${HARBOR_REGISTRY}/${HARBOR_PROJECT}/dining-frontend:${CI_COMMIT_SHORT_SHA}"
-      --destination "${HARBOR_REGISTRY}/${HARBOR_PROJECT}/dining-frontend:latest"
+        --skip-tls-verify
+        --context=${CI_PROJECT_DIR}
+        --dockerfile=Dockerfile.ci.dining-frontend
+        --destination=${REGISTRY}/dining-frontend:${CI_COMMIT_TAG:-$CI_COMMIT_SHORT_SHA}
+        --destination=${REGISTRY}/dining-frontend:latest
   rules: *package-rules
 
 # ---------- crowd-frontend 镜像 ----------
@@ -264,17 +260,16 @@ crowd-frontend-image:
   image:
     name: $KANIKO_IMAGE
     entrypoint: [""]
+  extends: .kaniko_harbor_auth
   dependencies:
     - crowd-frontend-build
-  before_script:
-    - *kaniko-before
   script:
     - /kaniko/executor
-      --skip-tls-verify
-      --context "${CI_PROJECT_DIR}"
-      --dockerfile "Dockerfile.ci.crowd-frontend"
-      --destination "${HARBOR_REGISTRY}/${HARBOR_PROJECT}/crowd-frontend:${CI_COMMIT_SHORT_SHA}"
-      --destination "${HARBOR_REGISTRY}/${HARBOR_PROJECT}/crowd-frontend:latest"
+        --skip-tls-verify
+        --context=${CI_PROJECT_DIR}
+        --dockerfile=Dockerfile.ci.crowd-frontend
+        --destination=${REGISTRY}/crowd-frontend:${CI_COMMIT_TAG:-$CI_COMMIT_SHORT_SHA}
+        --destination=${REGISTRY}/crowd-frontend:latest
   rules: *package-rules
 
 # =============================================================================
@@ -292,7 +287,7 @@ deploy-dining-api:
   image: $KUBECTL_IMAGE
   script:
     - *deploy-before
-    - kubectl set image deployment/dining-api dining-api=${HARBOR_REGISTRY}/${HARBOR_PROJECT}/dining-api:${CI_COMMIT_SHORT_SHA} -n $K8S_NAMESPACE
+    - kubectl set image deployment/dining-api dining-api=${REGISTRY}/dining-api:${CI_COMMIT_SHORT_SHA} -n $K8S_NAMESPACE
     - kubectl rollout status deployment/dining-api -n $K8S_NAMESPACE --timeout=120s
   environment:
     name: production
@@ -307,7 +302,7 @@ deploy-crowd-api:
   image: $KUBECTL_IMAGE
   script:
     - *deploy-before
-    - kubectl set image deployment/crowd-api crowd-api=${HARBOR_REGISTRY}/${HARBOR_PROJECT}/crowd-api:${CI_COMMIT_SHORT_SHA} -n $K8S_NAMESPACE
+    - kubectl set image deployment/crowd-api crowd-api=${REGISTRY}/crowd-api:${CI_COMMIT_SHORT_SHA} -n $K8S_NAMESPACE
     - kubectl rollout status deployment/crowd-api -n $K8S_NAMESPACE --timeout=120s
   environment:
     name: production
@@ -322,11 +317,11 @@ deploy-dining-frontend:
   image: $KUBECTL_IMAGE
   script:
     - *deploy-before
-    - kubectl set image deployment/dining-frontend dining-frontend=${HARBOR_REGISTRY}/${HARBOR_PROJECT}/dining-frontend:${CI_COMMIT_SHORT_SHA} -n $K8S_NAMESPACE
+    - kubectl set image deployment/dining-frontend dining-frontend=${REGISTRY}/dining-frontend:${CI_COMMIT_SHORT_SHA} -n $K8S_NAMESPACE
     - kubectl rollout status deployment/dining-frontend -n $K8S_NAMESPACE --timeout=120s
   environment:
     name: production
-    url: https://dine.cdp.bbt.sspu.edu.cn
+    url: https://dine.cdp.bbt.bbt.sspu.edu.cn
   rules:
     - if: $CI_COMMIT_BRANCH == "master"
       when: manual
@@ -337,7 +332,7 @@ deploy-crowd-frontend:
   image: $KUBECTL_IMAGE
   script:
     - *deploy-before
-    - kubectl set image deployment/crowd-frontend crowd-frontend=${HARBOR_REGISTRY}/${HARBOR_PROJECT}/crowd-frontend:${CI_COMMIT_SHORT_SHA} -n $K8S_NAMESPACE
+    - kubectl set image deployment/crowd-frontend crowd-frontend=${REGISTRY}/crowd-frontend:${CI_COMMIT_SHORT_SHA} -n $K8S_NAMESPACE
     - kubectl rollout status deployment/crowd-frontend -n $K8S_NAMESPACE --timeout=120s
   environment:
     name: production
