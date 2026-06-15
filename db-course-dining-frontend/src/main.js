@@ -26,4 +26,8 @@ const tracker = new DineTracker({
 app.provide('$tracker', tracker)
 app.config.globalProperties.$tracker = tracker
 
+// Expose tracker globally for debugging / external scripts
+window.dineSdk = tracker
+window.DineTracker = DineTracker
+
 app.mount('#app')
