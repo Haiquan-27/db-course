@@ -26,7 +26,7 @@ variables:
   MAVEN_IMAGE: "maven:3.9.16-eclipse-temurin-17"
   NODE_IMAGE: "node:20-alpine"
   KANIKO_IMAGE: "gcr.io/kaniko-project/executor:debug"
-  KUBECTL_IMAGE: "alpine/kubectl:1.28"
+  KUBECTL_IMAGE: "harbor.bbt.sspu.edu.cn/sspu/kubectl:1.28"
   # ---------- Maven ----------
   MAVEN_OPTS: "-Dmaven.repo.local=$CI_PROJECT_DIR/.m2/repository -Dmaven.artifact.threads=4"
   MAVEN_CLI_OPTS: "-B -V --no-transfer-progress -s $CI_PROJECT_DIR/.m2/settings.xml"
