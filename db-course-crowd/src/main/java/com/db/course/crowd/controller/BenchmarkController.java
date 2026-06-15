@@ -17,6 +17,11 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.util.*;
 
+import com.db.course.common.entity.BenchmarkHistory;
+import com.db.course.crowd.service.BenchmarkHistoryService;
+
+import java.time.LocalDateTime;
+
 /**
  * Benchmark controller for comparing storage backend performance.
  * <p>
@@ -39,6 +44,7 @@ public class BenchmarkController {
 
     private final ApplicationContext applicationContext;
     private final CrowdMetrics crowdMetrics;
+    private final BenchmarkHistoryService benchmarkHistoryService;
 
     /**
      * Run a crowd query benchmark against ALL registered CrowdQueryService implementations.
@@ -146,7 +152,24 @@ public class BenchmarkController {
                 .summary(summary.isEmpty() ? null : summary)
                 .build();
 
+        // Persist benchmark results to history
+        try {
+            benchmarkHistoryService.saveBenchmarkResults(crowdId, benchmarks, summary);
+        } catch (Exception e) {
+            log.warn("Failed to save benchmark history: {}", e.getMessage());
+        }
+
         return ApiResponse.ok(result);
+    }
+
+    /**
+     * Get recent benchmark history.
+     */
+    @GetMapping("/history")
+    public ApiResponse<List<BenchmarkHistory>> getBenchmarkHistory() {
+        log.debug("Get benchmark history");
+        List<BenchmarkHistory> history = benchmarkHistoryService.listRecent(50);
+        return ApiResponse.ok(history);
     }
 
     /**

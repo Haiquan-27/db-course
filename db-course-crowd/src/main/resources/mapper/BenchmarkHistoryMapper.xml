@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.db.course.crowd.mapper.BenchmarkHistoryMapper">
+
+    <insert id="insertBatch">
+        INSERT INTO t_benchmark_history
+            (crowd_id, backend, operation, latency_ms, summary_json, run_time)
+        VALUES
+        <foreach collection="list" item="item" separator=",">
+            (#{item.crowdId}, #{item.backend}, #{item.operation},
+             #{item.latencyMs}, #{item.summaryJson}, #{item.runTime})
+        </foreach>
+    </insert>
+
+    <select id="selectRecent" resultType="com.db.course.common.entity.BenchmarkHistory">
+        SELECT id, crowd_id, backend, operation, latency_ms, summary_json, run_time
+        FROM t_benchmark_history
+        ORDER BY run_time DESC
+        LIMIT #{limit}
+    </select>
+
+</mapper>

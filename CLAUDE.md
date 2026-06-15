@@ -43,6 +43,10 @@ mvn test -pl db-course-crowd -Dtest=CrowdQueryIntegrationTest   # Run one test c
 mvn test -pl db-course-dining -Dtest=OrderServiceTest#testCreate  # Run single test method
 ```
 
+### JDK Version
+use jdk21 for springboot apps: export JAVA_HOME=/usr/lib/jvm/java-1.21.0-openjdk-amd64
+use jdk8 for bigdata apps: export JAVA_HOME=/usr/lib/jvm/java-1.8.0-openjdk-amd64
+
 ## Architecture
 
 ### Module Layout
