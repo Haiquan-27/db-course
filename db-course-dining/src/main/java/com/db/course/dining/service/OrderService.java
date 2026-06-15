@@ -6,6 +6,8 @@ import com.db.course.dining.vo.OrderDetailVO;
 import com.db.course.dining.vo.OrderResultVO;
 import com.db.course.dining.vo.OrderVO;
 
+import java.util.Map;
+
 /**
  * Service interface for order operations.
  */
@@ -30,4 +32,19 @@ public interface OrderService {
      * Cancel an order.
      */
     void cancelOrder(String orderId, String userId);
+
+    /**
+     * Pay for a pending order.
+     */
+    Map<String, Object> payOrder(String orderId, String userId, String payMethod);
+
+    /**
+     * Advance order status (cooking, delivering, completed).
+     */
+    void advanceStatus(String orderId, String status);
+
+    /**
+     * Refund an order.
+     */
+    Map<String, Object> refundOrder(String orderId, String userId, String reason);
 }

@@ -70,6 +70,55 @@ public class OrderController {
         return ApiResponse.ok(Collections.singletonMap("status", "cancelled"));
     }
 
+    @PostMapping("/{id}/pay")
+    public ApiResponse<Map<String, Object>> payOrder(
+            @PathVariable String id,
+            @RequestBody Map<String, String> body,
+            @RequestHeader("Authorization") String authHeader) {
+        String userId = resolveUserId(authHeader);
+        if (userId == null || "anonymous".equals(userId)) {
+            return ApiResponse.fail("Unauthorized");
+        }
+        String payMethod = body.get("payMethod");
+        try {
+            Map<String, Object> result = orderService.payOrder(id, userId, payMethod);
+            return ApiResponse.ok(result);
+        } catch (IllegalArgumentException | IllegalStateException e) {
+            return ApiResponse.fail(e.getMessage());
+        }
+    }
+
+    @PutMapping("/{id}/status")
+    public ApiResponse<Map<String, String>> advanceStatus(
+            @PathVariable String id,
+            @RequestBody Map<String, String> body) {
+        String status = body.get("status");
+        try {
+            orderService.advanceStatus(id, status);
+            return ApiResponse.ok(Collections.singletonMap("status", status));
+        } catch (IllegalArgumentException | IllegalStateException e) {
+            return ApiResponse.fail(e.getMessage());
+        }
+    }
+
+    @PostMapping("/{id}/refund")
+    public ApiResponse<Map<String, Object>> refundOrder(
+            @PathVariable String id,
+            @RequestBody(required = false) Map<String, String> body,
+            @RequestHeader("Authorization") String authHeader) {
+        String userId = resolveUserId(authHeader);
+        if (userId == null || "anonymous".equals(userId)) {
+            return ApiResponse.fail("Unauthorized");
+        }
+        String reason = body != null ? body.get("reason") : null;
+        try {
+            Map<String, Object> result = orderService.refundOrder(id, userId, reason);
+            return ApiResponse.ok(result);
+        } catch (IllegalArgumentException | IllegalStateException e) {
+            return ApiResponse.fail(e.getMessage());
+        }
+    }
+
     private String resolveUserId(String authHeader) {
         if (authHeader == null || !authHeader.startsWith("Bearer ")) {
             return "anonymous";

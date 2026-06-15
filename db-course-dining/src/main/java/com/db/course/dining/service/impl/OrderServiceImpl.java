@@ -25,7 +25,9 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Collectors;
 
 /**
@@ -152,11 +154,107 @@ public class OrderServiceImpl implements OrderService {
         if (!order.getUserId().equals(userId)) {
             throw new IllegalArgumentException("Order does not belong to user: " + userId);
         }
-        if (!"pending".equals(order.getStatus()) && !"paid".equals(order.getStatus())) {
+        if (!java.util.Set.of("pending", "paid", "cooking", "delivering").contains(order.getStatus())) {
             throw new IllegalStateException("Order cannot be cancelled in status: " + order.getStatus());
         }
         orderMapper.updateStatus(orderId, "cancelled");
         log.info("Order cancelled: orderId={}", orderId);
+    }
+
+    private static final java.util.Set<String> VALID_PAY_METHODS = java.util.Set.of("alipay", "wechat");
+    private static final java.util.Map<String, String> NEXT_STATUS = java.util.Map.of(
+            "paid", "cooking",
+            "cooking", "delivering",
+            "delivering", "completed"
+    );
+
+    @Override
+    @Transactional
+    public Map<String, Object> payOrder(String orderId, String userId, String payMethod) {
+        if (payMethod == null || !VALID_PAY_METHODS.contains(payMethod)) {
+            throw new IllegalArgumentException("Invalid pay method: " + payMethod);
+        }
+        Order order = orderMapper.selectById(orderId);
+        if (order == null) {
+            throw new IllegalArgumentException("Order not found: " + orderId);
+        }
+        if (!order.getUserId().equals(userId)) {
+            throw new IllegalArgumentException("Order does not belong to user: " + userId);
+        }
+        if (!"pending".equals(order.getStatus())) {
+            throw new IllegalStateException("Order cannot be paid in status: " + order.getStatus());
+        }
+
+        // Simulate payment processing delay
+        try {
+            Thread.sleep(2000);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+
+        LocalDateTime now = LocalDateTime.now();
+        String updatedRemark = (order.getRemark() != null ? order.getRemark() : "") + " [payMethod:" + payMethod + "]";
+        orderMapper.updatePayInfo(orderId, "paid", now, updatedRemark);
+
+        log.info("Order paid: orderId={}, payMethod={}", orderId, payMethod);
+
+        return Map.of(
+                "orderId", orderId,
+                "status", "paid",
+                "payTime", now.toString()
+        );
+    }
+
+    @Override
+    @Transactional
+    public void advanceStatus(String orderId, String status) {
+        if (!NEXT_STATUS.containsValue(status)) {
+            throw new IllegalArgumentException("Invalid target status: " + status);
+        }
+        Order order = orderMapper.selectById(orderId);
+        if (order == null) {
+            throw new IllegalArgumentException("Order not found: " + orderId);
+        }
+        String expectedCurrent = NEXT_STATUS.entrySet().stream()
+                .filter(e -> e.getValue().equals(status))
+                .map(java.util.Map.Entry::getKey)
+                .findFirst()
+                .orElse(null);
+        if (!expectedCurrent.equals(order.getStatus())) {
+            throw new IllegalStateException("Cannot advance to " + status + " from status: " + order.getStatus());
+        }
+        if ("completed".equals(status)) {
+            orderMapper.updateStatusWithCompleteTime(orderId, status, LocalDateTime.now());
+        } else {
+            orderMapper.updateStatus(orderId, status);
+        }
+        log.info("Order status advanced: orderId={}, newStatus={}", orderId, status);
+    }
+
+    @Override
+    @Transactional
+    public Map<String, Object> refundOrder(String orderId, String userId, String reason) {
+        Order order = orderMapper.selectById(orderId);
+        if (order == null) {
+            throw new IllegalArgumentException("Order not found: " + orderId);
+        }
+        if (!order.getUserId().equals(userId)) {
+            throw new IllegalArgumentException("Order does not belong to user: " + userId);
+        }
+        if (!java.util.Set.of("paid", "cooking", "delivering").contains(order.getStatus())) {
+            throw new IllegalStateException("Order cannot be refunded in status: " + order.getStatus());
+        }
+        String updatedRemark = order.getRemark() != null ? order.getRemark() : "";
+        if (reason != null && !reason.isBlank()) {
+            updatedRemark += " [refund:" + reason + "]";
+        }
+        orderMapper.updatePayInfo(orderId, "refunded", order.getPayTime(), updatedRemark);
+        log.info("Order refunded: orderId={}, reason={}", orderId, reason);
+
+        return Map.of(
+                "orderId", orderId,
+                "status", "refunded"
+        );
     }
 
     private OrderDetailVO buildOrderDetailVO(Order order) {
