@@ -53,3 +53,35 @@ CREATE TABLE IF NOT EXISTS t_user (
     register_time DATETIME,
     password_hash VARCHAR(128)
 );
+
+CREATE TABLE IF NOT EXISTS t_advertiser (
+    advertiser_id VARCHAR(64) PRIMARY KEY,
+    name VARCHAR(256),
+    brand VARCHAR(128),
+    restaurant_ids TEXT,
+    balance DECIMAL(12,2),
+    status INT DEFAULT 1
+);
+
+CREATE TABLE IF NOT EXISTS t_ad_campaign (
+    campaign_id VARCHAR(64) PRIMARY KEY,
+    advertiser_id VARCHAR(64),
+    ad_id VARCHAR(64),
+    crowd_id VARCHAR(128),
+    title VARCHAR(512),
+    content_type VARCHAR(32),
+    budget DECIMAL(12,2),
+    start_time TIMESTAMP,
+    end_time TIMESTAMP,
+    status INT DEFAULT 1
+);
+
+CREATE TABLE IF NOT EXISTS t_benchmark_history (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    crowd_id VARCHAR(128),
+    backend VARCHAR(32),
+    operation VARCHAR(64),
+    latency_ms BIGINT,
+    summary_json TEXT,
+    run_time TIMESTAMP
+);

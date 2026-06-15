@@ -30,3 +30,14 @@ INSERT INTO t_user_graph_edge (user_a, user_b, relationship_type, weight) VALUES
 -- Users
 INSERT INTO t_user (user_id, phone, nickname, city, district, register_time, password_hash) VALUES
 ('u_test_001', '13800138001', '测试用户A', '北京', '朝阳区', '2026-01-15 10:30:00', 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855');
+
+-- Test advertisers
+INSERT INTO t_advertiser (advertiser_id, name, brand, restaurant_ids, balance, status) VALUES
+    ('adv_test_001', '海底捞', '海底捞', 'r001,r002', 500000.00, 1),
+    ('adv_test_002', '西贝莜面村', '西贝', 'r003,r004', 300000.00, 1),
+    ('adv_test_003', '太二酸菜鱼', '太二', 'r005', 200000.00, 1);
+
+-- Test campaigns
+INSERT INTO t_ad_campaign (campaign_id, advertiser_id, ad_id, crowd_id, title, content_type, budget, start_time, end_time, status) VALUES
+    ('camp_test_001', 'adv_test_001', 'ad_test_001', 'crowd_dinner_spicy_20260605_a3f2', '火锅季满200减50', 'image', 500000.00, '2026-06-01 00:00:00', '2026-06-30 23:59:59', 1),
+    ('camp_test_002', 'adv_test_002', 'ad_test_002', 'crowd_lunch_light_20260605_b4e1', '家庭套餐8折优惠', 'image', 300000.00, '2026-06-01 00:00:00', '2026-06-25 23:59:59', 1);
