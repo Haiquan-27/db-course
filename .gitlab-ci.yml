@@ -277,10 +277,9 @@ crowd-frontend-image:
 # =============================================================================
 
 .deploy-before: &deploy-before
-  - mkdir -p $HOME/.kube
-  - echo "$KUBE_CONFIG" | base64 -d > $HOME/.kube/config
-  - chmod 600 $HOME/.kube/config
-  - export KUBECONFIG=$HOME/.kube/config
+  - echo "$KUBE_CONFIG" | base64 -d > /tmp/kubeconfig
+  - chmod 600 /tmp/kubeconfig
+  - kubectl config view --kubeconfig=/tmp/kubeconfig
 
 # ---------- 部署 dining-api ----------
 deploy-dining-api:
@@ -288,8 +287,8 @@ deploy-dining-api:
   image: $KUBECTL_IMAGE
   script:
     - *deploy-before
-    - kubectl set image deployment/dining-api dining-api=${REGISTRY}/dining-api:${CI_COMMIT_SHORT_SHA} -n $K8S_NAMESPACE
-    - kubectl rollout status deployment/dining-api -n $K8S_NAMESPACE --timeout=120s
+    - kubectl set image deployment/dining-api dining-api=${REGISTRY}/dining-api:${CI_COMMIT_SHORT_SHA} -n $K8S_NAMESPACE --kubeconfig=/tmp/kubeconfig
+    - kubectl rollout status deployment/dining-api -n $K8S_NAMESPACE --timeout=120s --kubeconfig=/tmp/kubeconfig
   environment:
     name: production
     url: https://api.dine.cdp.bbt.sspu.edu.cn
@@ -303,8 +302,8 @@ deploy-crowd-api:
   image: $KUBECTL_IMAGE
   script:
     - *deploy-before
-    - kubectl set image deployment/crowd-api crowd-api=${REGISTRY}/crowd-api:${CI_COMMIT_SHORT_SHA} -n $K8S_NAMESPACE
-    - kubectl rollout status deployment/crowd-api -n $K8S_NAMESPACE --timeout=120s
+    - kubectl set image deployment/crowd-api crowd-api=${REGISTRY}/crowd-api:${CI_COMMIT_SHORT_SHA} -n $K8S_NAMESPACE --kubeconfig=/tmp/kubeconfig
+    - kubectl rollout status deployment/crowd-api -n $K8S_NAMESPACE --timeout=120s --kubeconfig=/tmp/kubeconfig
   environment:
     name: production
     url: https://api.ad.cdp.bbt.sspu.edu.cn
@@ -318,8 +317,8 @@ deploy-dining-frontend:
   image: $KUBECTL_IMAGE
   script:
     - *deploy-before
-    - kubectl set image deployment/dining-frontend dining-frontend=${REGISTRY}/dining-frontend:${CI_COMMIT_SHORT_SHA} -n $K8S_NAMESPACE
-    - kubectl rollout status deployment/dining-frontend -n $K8S_NAMESPACE --timeout=120s
+    - kubectl set image deployment/dining-frontend dining-frontend=${REGISTRY}/dining-frontend:${CI_COMMIT_SHORT_SHA} -n $K8S_NAMESPACE --kubeconfig=/tmp/kubeconfig
+    - kubectl rollout status deployment/dining-frontend -n $K8S_NAMESPACE --timeout=120s --kubeconfig=/tmp/kubeconfig
   environment:
     name: production
     url: https://dine.cdp.bbt.bbt.sspu.edu.cn
@@ -333,8 +332,8 @@ deploy-crowd-frontend:
   image: $KUBECTL_IMAGE
   script:
     - *deploy-before
-    - kubectl set image deployment/crowd-frontend crowd-frontend=${REGISTRY}/crowd-frontend:${CI_COMMIT_SHORT_SHA} -n $K8S_NAMESPACE
-    - kubectl rollout status deployment/crowd-frontend -n $K8S_NAMESPACE --timeout=120s
+    - kubectl set image deployment/crowd-frontend crowd-frontend=${REGISTRY}/crowd-frontend:${CI_COMMIT_SHORT_SHA} -n $K8S_NAMESPACE --kubeconfig=/tmp/kubeconfig
+    - kubectl rollout status deployment/crowd-frontend -n $K8S_NAMESPACE --timeout=120s --kubeconfig=/tmp/kubeconfig
   environment:
     name: production
     url: https://ad.cdp.bbt.sspu.edu.cn
