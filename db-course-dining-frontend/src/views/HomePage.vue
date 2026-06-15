@@ -88,7 +88,7 @@
               @click="handleHotDishClick(dish)"
             >
               <el-image
-                :src="dish.image_url || '/img/dish/default.jpg'"
+                :src="dish.image_url || '/img/dish/default.svg'"
                 fit="cover"
                 class="hot-dish-img"
               >
@@ -179,7 +179,7 @@ function clickHotKeyword(kw) {
     element_id: 'hot_keyword',
     extra_data: { keyword: kw }
   })
-  router.push({ path: '/search', query: { kw } })
+  router.push({ path: '/search', query: { cuisine: kw } })
 }
 
 function handleCuisineSelect(cuisine) {

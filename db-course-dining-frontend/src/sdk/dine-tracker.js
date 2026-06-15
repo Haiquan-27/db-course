@@ -144,7 +144,7 @@ class DineTracker {
       device_type: data.device_type || this._deviceType,
       os_type: data.os_type || this._osType,
       extra_data: data.extra_data ? JSON.stringify(data.extra_data) : '',
-      event_time: new Date().toISOString().replace('Z', '')
+      event_time: this.formatEventTime(new Date())
     }
     this.eventQueue.push(event)
     if (this.eventQueue.length >= this.batchSize) {
@@ -299,6 +299,16 @@ class DineTracker {
         }
       }, 500)
     }, { passive: true })
+  }
+
+  /**
+   * Format date to ISO string with exactly 3-digit milliseconds
+   * e.g. "2026-06-15T12:30:45.123" (no trailing Z)
+   */
+  formatEventTime(date) {
+    const pad = (n, len = 2) => String(n).padStart(len, '0')
+    const ms = String(date.getMilliseconds()).padStart(3, '0')
+    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}.${ms}`
   }
 
   /**

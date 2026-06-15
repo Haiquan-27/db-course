@@ -70,4 +70,22 @@ public class RestaurantController {
         List<String> suggestions = restaurantService.getSuggestions(keyword);
         return ApiResponse.ok(suggestions);
     }
+
+    @GetMapping("/search")
+    public ApiResponse<PageResult<RestaurantVO>> searchRestaurants(
+            @RequestParam(required = false) String keyword,
+            @RequestParam(required = false) String cuisine,
+            @RequestParam(required = false) String city,
+            @RequestParam(required = false) String district,
+            @RequestParam(required = false) String sort,
+            @RequestParam(required = false, defaultValue = "1") int page,
+            @RequestParam(required = false, defaultValue = "20") int size,
+            @RequestParam(required = false) String mealTime,
+            @RequestParam(required = false) Integer priceMin,
+            @RequestParam(required = false) Integer priceMax,
+            @RequestParam(required = false) String taste) {
+        PageResult<RestaurantVO> result = restaurantService.listRestaurants(
+                cuisine, city, district, keyword, priceMin, priceMax, taste, sort, page, size);
+        return ApiResponse.ok(result);
+    }
 }
