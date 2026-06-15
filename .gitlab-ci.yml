@@ -201,7 +201,7 @@ crowd-frontend-build:
     EOF
 
 .docker-login: &docker-login
-  - docker login -u "$HARBOR_USERNAME" -p "$HARBOR_PASSWORD" "$HARBOR_REGISTRY"
+  - echo "$HARBOR_PASSWORD" | docker login "$HARBOR_REGISTRY" -u 'robot$sspu+pusher' --password-stdin
 
 .docker-services: &docker-services
   services:
