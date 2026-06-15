@@ -2,10 +2,10 @@
 # .gitlab-ci.yml — db-course CI/CD Pipeline
 # =============================================================================
 #
-# 国内镜像源:
-#   Docker: 阿里云 registry.cn-hangzhou.aliyuncs.com/library/*
+# 国内源:
 #   Maven:  南大 https://repo.nju.edu.cn/maven/
 #   npm:    淘宝 https://registry.npmmirror.com
+#   Docker: 集群有代理, 直接用 Docker Hub
 #
 # 流水线阶段:
 #   build   → 编译打包 (自动: master 分支 + MR)
@@ -22,14 +22,12 @@ variables:
   # ---------- 镜像仓库 ----------
   HARBOR_REGISTRY: "harbor.bbt.sspu.edu.cn"
   HARBOR_PROJECT: "sspu"
-  # ---------- 国内镜像加速 ----------
-  MAVEN_IMAGE: "registry.cn-hangzhou.aliyuncs.com/library/maven:3.9-eclipse-temurin-17"
-  JRE_IMAGE: "registry.cn-hangzhou.aliyuncs.com/library/eclipse-temurin:17-jre-alpine"
-  NODE_IMAGE: "registry.cn-hangzhou.aliyuncs.com/library/node:20-alpine"
-  NGINX_IMAGE: "registry.cn-hangzhou.aliyuncs.com/library/nginx:1.25-alpine"
-  DOCKER_IMAGE: "registry.cn-hangzhou.aliyuncs.com/library/docker:24.0"
-  DIND_IMAGE: "registry.cn-hangzhou.aliyuncs.com/library/docker:dind"
-  KUBECTL_IMAGE: "registry.cn-hangzhou.aliyuncs.com/library/bitnami/kubectl:1.28"
+  # ---------- Docker 镜像 (集群有代理, 直接用 Docker Hub) ----------
+  MAVEN_IMAGE: "maven:3.9-eclipse-temurin-17"
+  NODE_IMAGE: "node:20-alpine"
+  DOCKER_IMAGE: "docker:24.0"
+  DIND_IMAGE: "docker:dind"
+  KUBECTL_IMAGE: "bitnami/kubectl:1.28"
   # ---------- Maven ----------
   MAVEN_OPTS: "-Dmaven.repo.local=$CI_PROJECT_DIR/.m2/repository -Dmaven.artifact.threads=4"
   MAVEN_CLI_OPTS: "-B -V --no-transfer-progress -s $CI_PROJECT_DIR/.m2/settings.xml"
