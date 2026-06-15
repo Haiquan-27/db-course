@@ -277,8 +277,9 @@ crowd-frontend-image:
 # =============================================================================
 
 .deploy-before: &deploy-before
-  - echo "$KUBE_CONFIG" | base64 -d > /tmp/kubeconfig
+  - printf '%s' "$KUBE_CONFIG" | base64 -d > /tmp/kubeconfig
   - chmod 600 /tmp/kubeconfig
+  - head -5 /tmp/kubeconfig
   - kubectl config view --kubeconfig=/tmp/kubeconfig
 
 # ---------- 部署 dining-api ----------
