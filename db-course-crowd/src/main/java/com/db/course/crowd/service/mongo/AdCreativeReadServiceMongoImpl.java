@@ -1,5 +1,6 @@
 package com.db.course.crowd.service.mongo;
 
+import com.db.course.common.exception.StorageBackendException;
 import com.db.course.crowd.model.AdCreative;
 import com.db.course.crowd.service.AdCreativeReadService;
 import com.mongodb.client.MongoClient;
@@ -48,18 +49,26 @@ public class AdCreativeReadServiceMongoImpl implements AdCreativeReadService {
 
     @Override
     public AdCreative getCreative(String adId) {
-        Document doc = adCreativeCollection.find(Filters.eq("ad_id", adId)).first();
+        checkCollectionAvailable();
+        try {
+            Document doc = adCreativeCollection.find(Filters.eq("ad_id", adId)).first();
 
-        if (doc == null) {
-            log.warn("MongoDB: ad creative not found for adId={}", adId);
-            return null;
+            if (doc == null) {
+                log.warn("MongoDB: ad creative not found for adId={}", adId);
+                return null;
+            }
+
+            return documentToAdCreative(doc);
+        } catch (Exception e) {
+            log.error("MongoDB getCreative failed for adId={}: {}", adId, e.getMessage(), e);
+            throw new StorageBackendException(
+                    "mongo", "MongoDB query failed: " + e.getMessage(), e);
         }
-
-        return documentToAdCreative(doc);
     }
 
     @Override
     public List<AdCreative> listByAdvertiser(String advertiserId, int page, int size) {
+        checkCollectionAvailable();
         if (page < 1) {
             page = 1;
         }
@@ -69,19 +78,32 @@ public class AdCreativeReadServiceMongoImpl implements AdCreativeReadService {
 
         int skip = (page - 1) * size;
 
-        List<Document> docs = adCreativeCollection
-                .find(Filters.eq("advertiser_id", advertiserId))
-                .sort(Sorts.descending("create_time"))
-                .skip(skip)
-                .limit(size)
-                .into(new ArrayList<>());
+        try {
+            List<Document> docs = adCreativeCollection
+                    .find(Filters.eq("advertiser_id", advertiserId))
+                    .sort(Sorts.descending("create_time"))
+                    .skip(skip)
+                    .limit(size)
+                    .into(new ArrayList<>());
 
-        log.info("MongoDB listByAdvertiser: advertiserId={}, page={}, size={}, found={}",
-                advertiserId, page, size, docs.size());
+            log.info("MongoDB listByAdvertiser: advertiserId={}, page={}, size={}, found={}",
+                    advertiserId, page, size, docs.size());
 
-        return docs.stream()
-                .map(this::documentToAdCreative)
-                .collect(Collectors.toList());
+            return docs.stream()
+                    .map(this::documentToAdCreative)
+                    .collect(Collectors.toList());
+        } catch (Exception e) {
+            log.error("MongoDB listByAdvertiser failed for advertiserId={}: {}", advertiserId, e.getMessage(), e);
+            throw new StorageBackendException(
+                    "mongo", "MongoDB query failed: " + e.getMessage(), e);
+        }
+    }
+
+    private void checkCollectionAvailable() {
+        if (adCreativeCollection == null) {
+            throw new StorageBackendException(
+                    "mongo", "MongoDB collection is not available (client may not be connected)");
+        }
     }
 
     /**

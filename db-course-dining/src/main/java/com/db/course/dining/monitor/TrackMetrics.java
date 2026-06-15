@@ -1,6 +1,7 @@
 package com.db.course.dining.monitor;
 
 import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.DistributionSummary;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
 import org.springframework.stereotype.Component;
@@ -118,8 +119,9 @@ public class TrackMetrics {
      * Record order amount distribution.
      */
     public void recordOrderAmount(double amount) {
-        meterRegistry.summary("order_amount")
+        DistributionSummary.builder("order_amount")
                 .tag("component", "dining-api")
+                .register(meterRegistry)
                 .record(amount);
     }
 
