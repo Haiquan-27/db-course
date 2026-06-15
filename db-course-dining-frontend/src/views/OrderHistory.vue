@@ -117,7 +117,8 @@ const statusOptions = [
   { label: '制作中', value: 'cooking' },
   { label: '配送中', value: 'delivering' },
   { label: '已完成', value: 'completed' },
-  { label: '已取消', value: 'cancelled' }
+  { label: '已取消', value: 'cancelled' },
+  { label: '已退款', value: 'refunded' }
 ]
 
 onMounted(async () => {
@@ -136,7 +137,8 @@ function getStatusType(status) {
     cooking: 'warning',
     delivering: 'primary',
     completed: 'success',
-    cancelled: 'danger'
+    cancelled: 'danger',
+    refunded: 'danger'
   }
   return map[status] || 'info'
 }
@@ -148,7 +150,8 @@ function getStatusText(status) {
     cooking: '制作中',
     delivering: '配送中',
     completed: '已完成',
-    cancelled: '已取消'
+    cancelled: '已取消',
+    refunded: '已退款'
   }
   return map[status] || status
 }
