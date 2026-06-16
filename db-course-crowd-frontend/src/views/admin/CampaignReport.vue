@@ -66,11 +66,12 @@
 <script setup>
 import { ref, computed, onMounted } from 'vue'
 import { useRoute } from 'vue-router'
+import { useCampaignStore } from '../../stores/campaign'
 
 const route = useRoute()
 const campaignId = route.params.id
-
-const campaign = ref(null)
+const campaignStore = useCampaignStore()
+const campaign = computed(() => campaignStore.campaigns.find(c => c.campaign_id === campaignId) || null)
 
 const stats = ref([
   { label: '展示(Imp)', value: '1,250,000', color: '#409EFF', change: '+8.2%' },
@@ -81,14 +82,10 @@ const stats = ref([
   { label: 'ROI', value: '3.2x', color: '#5470C6', change: '+0.4x' }
 ])
 
-// Find campaign from store or mock
-import { useCampaignStore } from '../../stores/campaign'
-const campaignStore = useCampaignStore()
 onMounted(async () => {
   if (campaignStore.campaigns.length === 0) {
     await campaignStore.fetchList()
   }
-  campaign.value = campaignStore.campaigns.find(c => c.campaign_id === campaignId) || null
 })
 
 function formatTime(t) {
