@@ -145,7 +145,7 @@ public class BenchmarkStressServiceImpl implements BenchmarkStressService {
         throw new IllegalStateException("Unreachable: " + backend);
     }
 
-    static BenchmarkStressResult computeStats(
+    public static BenchmarkStressResult computeStats(
             String backend, int iterations, int errors, List<Long> latencies) {
         if (latencies.isEmpty()) {
             return BenchmarkStressResult.builder()
@@ -217,7 +217,7 @@ public class BenchmarkStressServiceImpl implements BenchmarkStressService {
                     .build();
             benchmarkHistoryService.save(history);
         } catch (Exception e) {
-            log.warn("Failed to save benchmark history: {}", e.getMessage());
+            log.warn("Failed to save benchmark history", e);
         }
     }
 }

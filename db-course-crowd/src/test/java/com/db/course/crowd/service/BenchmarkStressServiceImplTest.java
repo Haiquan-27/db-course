@@ -94,4 +94,23 @@ class BenchmarkStressServiceImplTest {
         assertThat(result.getErrors()).isEqualTo(5);
         assertThat(result.getIterations()).isEqualTo(5);
     }
+
+    @Test
+    void shouldComputePercentilesCorrectly() {
+        // Given 10 latencies [1..10] ms
+        java.util.List<Long> latencies = new java.util.ArrayList<>();
+        for (long i = 1; i <= 10; i++) latencies.add(i);
+
+        com.db.course.common.dto.BenchmarkStressResult result =
+                com.db.course.crowd.service.impl.BenchmarkStressServiceImpl.computeStats(
+                        "crowd-test", 10, 0, latencies);
+
+        assertThat(result.getMin()).isEqualTo(1.0);
+        assertThat(result.getMax()).isEqualTo(10.0);
+        assertThat(result.getAvg()).isEqualTo(5.5);
+        // P50 = linear interp at pos 4.5 = 5 + 0.5*(6-5) = 5.5
+        assertThat(result.getP50()).isEqualTo(5.5);
+        // P95 = pos 8.55 = 9 + 0.55*(10-9) = 9.55
+        assertThat(result.getP95()).isCloseTo(9.55, org.assertj.core.data.Percentage.withPercentage(0.1));
+    }
 }
