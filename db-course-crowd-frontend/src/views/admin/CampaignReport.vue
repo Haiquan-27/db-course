@@ -84,23 +84,11 @@ const stats = ref([
 // Find campaign from store or mock
 import { useCampaignStore } from '../../stores/campaign'
 const campaignStore = useCampaignStore()
-onMounted(() => {
+onMounted(async () => {
   if (campaignStore.campaigns.length === 0) {
-    campaignStore.fetchList()
+    await campaignStore.fetchList()
   }
-  // Find in store or just create mock
-  campaign.value = campaignStore.campaigns.find(c => c.campaign_id === campaignId) || {
-    campaign_id: campaignId,
-    advertiser_name: '海底捞',
-    title: '火锅季满200减50',
-    crowd_name: '晚餐辣味偏好人群',
-    budget: 500000,
-    status: 1,
-    spend: 95000,
-    content_type: 'image',
-    start_time: '2026-06-01T00:00:00Z',
-    end_time: '2026-06-30T23:59:59Z'
-  }
+  campaign.value = campaignStore.campaigns.find(c => c.campaign_id === campaignId) || null
 })
 
 function formatTime(t) {

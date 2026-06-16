@@ -149,8 +149,10 @@ async function toggleStatus(row) {
     await campaignStore.updateStatus(row.campaign_id, newStatus)
     row.status = newStatus
     ElMessage.success(newStatus === 1 ? '已恢复投放' : '已暂停投放')
-  } catch {
-    // cancelled
+  } catch (e) {
+    if (e !== 'cancel') {
+      ElMessage.error('状态更新失败')
+    }
   }
 }
 

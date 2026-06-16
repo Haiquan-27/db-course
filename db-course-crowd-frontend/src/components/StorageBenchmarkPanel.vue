@@ -31,7 +31,7 @@
 </template>
 
 <script setup>
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { Monitor } from '@element-plus/icons-vue'
 import { GRAFANA_DASHBOARDS, getGrafanaDashboardUrl } from '../config/grafana'
 
@@ -59,6 +59,8 @@ function openGrafana() {
   window.open(url, '_blank')
 }
 
+let timer = null
+
 function updateTime() {
   lastUpdated.value = new Date().toLocaleTimeString('zh-CN', { hour12: false })
 }
@@ -66,8 +68,12 @@ function updateTime() {
 onMounted(() => {
   updateTime()
   if (props.refreshInterval > 0) {
-    setInterval(updateTime, props.refreshInterval)
+    timer = setInterval(updateTime, props.refreshInterval)
   }
+})
+
+onUnmounted(() => {
+  if (timer) clearInterval(timer)
 })
 </script>
 

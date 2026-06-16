@@ -100,6 +100,9 @@
               <div class="hot-dish-price">¥{{ dish.price }}</div>
             </div>
           </div>
+          <div v-else-if="hotDishesError" class="empty-state">
+            <el-empty description="热门菜品数据暂不可用" />
+          </div>
           <div v-else-if="!loading" class="empty-state">
             <el-empty description="暂无热门菜品" />
           </div>
@@ -116,6 +119,7 @@
 import { ref, onMounted, inject } from 'vue'
 import { useRouter } from 'vue-router'
 import { Search } from '@element-plus/icons-vue'
+import { ElMessage } from 'element-plus'
 import { getRecommendations } from '@/api/restaurant'
 import { getHotMenuItems } from '@/api/menu'
 import RestaurantCard from '@/components/RestaurantCard.vue'
@@ -130,6 +134,7 @@ const activeCuisine = ref('')
 const recommendedRestaurants = ref([])
 const hotDishes = ref([])
 const loading = ref(true)
+const hotDishesError = ref(false)
 
 const hotKeywords = ['火锅', '川菜', '海底捞', '烧烤', '日料']
 
@@ -159,6 +164,10 @@ async function loadData() {
     }
   } catch (e) {
     console.error('Failed to load homepage data', e)
+    if (e?.response?.status === 404) {
+      hotDishesError.value = true
+      ElMessage.warning('热门菜品数据暂不可用')
+    }
   } finally {
     loading.value = false
   }

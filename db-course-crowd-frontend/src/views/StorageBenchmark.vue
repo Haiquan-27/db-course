@@ -171,9 +171,13 @@ async function runTest() {
     return
   }
   activeDashboard.value = GRAFANA_DASHBOARDS.storageBenchmark
-  await benchmarkStore.run(form.crowdId)
-  if (!benchmarkStore.loading) {
-    ElMessage.success('性能测试完成！')
+  try {
+    await benchmarkStore.run(form.crowdId)
+    if (benchmarkStore.results.length > 0) {
+      ElMessage.success('性能测试完成！')
+    }
+  } catch (e) {
+    ElMessage.error('性能测试失败，请检查后端服务是否正常')
   }
 }
 

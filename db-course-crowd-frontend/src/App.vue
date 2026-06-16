@@ -129,7 +129,8 @@ let timeTimer = null
 
 function handleLogout() {
   // Placeholder: in real app, clear auth and redirect
-  localStorage.clear()
+  localStorage.removeItem('token')
+  localStorage.removeItem('userInfo')
   window.location.reload()
 }
 

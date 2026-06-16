@@ -95,6 +95,7 @@
 <script setup>
 import { ref, onMounted, inject } from 'vue'
 import { useRouter } from 'vue-router'
+import { ElMessage } from 'element-plus'
 import { Shop } from '@element-plus/icons-vue'
 import { useUserStore } from '@/stores/user'
 import { getUserOrders } from '@/api/order'
@@ -123,6 +124,7 @@ const statusOptions = [
 
 onMounted(async () => {
   if (!userStore.isLoggedIn) {
+    ElMessage.warning('请先登录')
     router.push('/login')
     return
   }

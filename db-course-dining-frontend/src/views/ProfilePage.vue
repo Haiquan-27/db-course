@@ -129,6 +129,7 @@ const prefs = reactive({
 
 onMounted(async () => {
   if (!userStore.isLoggedIn) {
+    ElMessage.warning('请先登录')
     router.push('/login')
     return
   }

@@ -54,6 +54,12 @@ const routes = [
     name: 'OrderHistory',
     component: () => import('@/views/OrderHistory.vue'),
     meta: { title: '订单历史' }
+  },
+  {
+    path: '/cart',
+    name: 'Cart',
+    component: () => import('@/views/CartPage.vue'),
+    meta: { title: '购物车' }
   }
 ]
 

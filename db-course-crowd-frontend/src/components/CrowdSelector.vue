@@ -57,7 +57,8 @@
           <template #default="{ row }">
             <div class="tag-group">
               <el-tag
-                v-for="tag in (row.tags || row.dimensions ? Object.values(row.dimensions || {}) : [])"
+                v-if="row.tags"
+                v-for="tag in row.tags"
                 :key="tag"
                 size="small"
                 effect="plain"
@@ -66,7 +67,7 @@
                 {{ tag }}
               </el-tag>
               <el-tag
-                v-if="!row.tags && row.dimensions"
+                v-else-if="row.dimensions"
                 v-for="(v, k) in row.dimensions"
                 :key="k"
                 size="small"
