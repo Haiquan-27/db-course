@@ -233,11 +233,13 @@ public class CrowdMetrics {
      */
     public void recordStressTest(String backend, long latencyMs) {
         try {
-            Timer.builder("benchmark.stress.latency")
+            Timer.builder("benchmark.stress.latency")  // Micrometer appends _seconds for Prometheus
                     .description("Stress test iteration latency")
                     .tag("backend", backend)
+                    .publishPercentileHistogram(true)
+                    .publishPercentiles(0.5, 0.95, 0.99)
                     .register(meterRegistry)
-                    .record(latencyMs, java.util.concurrent.TimeUnit.MILLISECONDS);
+                    .record(latencyMs, TimeUnit.MILLISECONDS);
             Counter.builder("benchmark.stress.total")
                     .description("Stress test iterations executed")
                     .tag("backend", backend)
