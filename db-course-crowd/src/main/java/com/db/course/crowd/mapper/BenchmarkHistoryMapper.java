@@ -11,5 +11,7 @@ public interface BenchmarkHistoryMapper {
 
     void insertBatch(@Param("list") List<BenchmarkHistory> list);
 
+    void insert(BenchmarkHistory history);
+
     List<BenchmarkHistory> selectRecent(@Param("limit") int limit);
 }

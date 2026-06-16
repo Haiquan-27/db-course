@@ -50,4 +50,15 @@ public class BenchmarkHistoryServiceImpl implements BenchmarkHistoryService {
     public List<BenchmarkHistory> listRecent(int limit) {
         return benchmarkHistoryMapper.selectRecent(limit);
     }
+
+    @Override
+    public void save(BenchmarkHistory history) {
+        if (history == null) {
+            return;
+        }
+        if (history.getRunTime() == null) {
+            history.setRunTime(LocalDateTime.now());
+        }
+        benchmarkHistoryMapper.insert(history);
+    }
 }

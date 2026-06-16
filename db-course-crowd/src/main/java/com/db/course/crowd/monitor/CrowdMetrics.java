@@ -221,4 +221,16 @@ public class CrowdMetrics {
                 .register(meterRegistry)
                 .record(millis, TimeUnit.MILLISECONDS);
     }
+
+    /**
+     * Record a single iteration of a stress-test run. Histogram/percentile
+     * instrumentation will be wired up in Task 4; for now this is a stub so
+     * BenchmarkStressServiceImpl can compile and unit tests can mock it.
+     *
+     * @param backend    storage backend under stress
+     * @param latencyMs  iteration latency in milliseconds
+     */
+    public void recordStressTest(String backend, long latencyMs) {
+        // Implemented in Task 4
+    }
 }
