@@ -55,7 +55,7 @@ class DiningE2EJourneyTest {
     @Order(1)
     void step1_register() throws Exception {
         Map<String, Object> body = Map.of(
-                "phone", "13900001111",
+                "phone", "13900007777",
                 "password", "Pass1234",
                 "nickname", "E2EUser",
                 "city", "上海"
@@ -84,7 +84,7 @@ class DiningE2EJourneyTest {
     @Order(2)
     void step2_login() throws Exception {
         Map<String, Object> body = Map.of(
-                "phone", "13900001111",
+                "phone", "13900007777",
                 "password", "Pass1234"
         );
         mockMvc.perform(post("/api/v1/auth/login")
