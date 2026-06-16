@@ -50,6 +50,12 @@ const routes = [
     name: 'StorageBenchmark',
     component: () => import('../views/StorageBenchmark.vue'),
     meta: { title: '存储性能对比' }
+  },
+  {
+    path: '/benchmark/stress',
+    name: 'BenchmarkStress',
+    component: () => import('../views/BenchmarkStress.vue'),
+    meta: { title: '压测染色', requiresAuth: false }
   }
 ]
 
