@@ -57,6 +57,7 @@ stages:
   - build
   - package
   - deploy
+  - docs
 
 # =============================================================================
 # Stage 1: BUILD — 编译打包 (自动)
@@ -339,3 +340,46 @@ deploy-crowd-frontend:
   rules:
     - if: $CI_COMMIT_BRANCH == "master"
       when: manual
+
+# =============================================================================
+# Stage 4: DOCS — GitLab Pages 文档站点
+# =============================================================================
+# 仅 master 分支触发，构建 MkDocs 站点并发布到 GitLab Pages。
+# 访问地址: https://db-course.pages.bbt.sspu.edu.cn
+# =============================================================================
+
+# ---------- 文档测试 (MR 分支) ----------
+docs-test:
+  stage: docs
+  image: python:3.8-buster
+  before_script:
+    - pip install -r requirements.txt
+  script:
+    - mkdocs build --strict --verbose --site-dir test
+  artifacts:
+    paths:
+      - test
+  rules:
+    - if: $CI_COMMIT_REF_NAME != $CI_DEFAULT_BRANCH
+      changes:
+        - docs/**/*
+        - mkdocs.yml
+        - requirements.txt
+
+# ---------- GitLab Pages (master 分支) ----------
+pages:
+  stage: docs
+  image: python:3.8-buster
+  before_script:
+    - pip install -r requirements.txt
+  script:
+    - mkdocs build --strict --verbose
+  artifacts:
+    paths:
+      - public
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+      changes:
+        - docs/**/*
+        - mkdocs.yml
+        - requirements.txt

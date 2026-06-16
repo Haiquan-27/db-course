@@ -108,7 +108,7 @@
 
 ### §14 K8s 教学部署
 
-- 单 Namespace 模型 (`cdp-course`)
+- 单 Namespace 模型 (`bigdata-infra-mxk`)
 - 共享 Infra vs 学生 Workspace
 - 两层 Nginx (Ingress Controller + 策略 Nginx)
 - 域名体系 (8 个子域名)
