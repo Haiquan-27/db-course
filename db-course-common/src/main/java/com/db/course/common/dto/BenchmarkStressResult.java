@@ -8,6 +8,10 @@ import lombok.NoArgsConstructor;
 
 import java.util.Map;
 
+/**
+ * Result DTO for the stress-test endpoint. Contains latency percentile stats
+ * (P50/P95/P99) and a coarse latency histogram.
+ */
 @Data
 @Builder
 @NoArgsConstructor

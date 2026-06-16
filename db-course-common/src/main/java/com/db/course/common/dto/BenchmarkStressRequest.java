@@ -6,6 +6,10 @@ import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
+/**
+ * Request DTO for the stress-test endpoint. {@code backend} is injected via the
+ * X-Storage-Backend HTTP header by the controller, not bound from JSON body.
+ */
 @Data
 @Builder
 @NoArgsConstructor
