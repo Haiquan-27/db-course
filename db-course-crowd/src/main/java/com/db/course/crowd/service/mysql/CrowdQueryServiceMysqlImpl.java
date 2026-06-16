@@ -24,7 +24,7 @@ import java.util.List;
  * Activated by {@code @Profile("mysql")}.
  */
 @Slf4j
-@Service
+@Service("crowd-mysql")
 @RequiredArgsConstructor
 @Profile("mysql")
 public class CrowdQueryServiceMysqlImpl implements CrowdQueryService {

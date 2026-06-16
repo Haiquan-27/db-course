@@ -13,6 +13,15 @@
         </foreach>
     </insert>
 
+    <insert id="insert" parameterType="com.db.course.common.entity.BenchmarkHistory"
+            useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO t_benchmark_history
+            (crowd_id, backend, operation, latency_ms, summary_json, run_time)
+        VALUES
+            (#{crowdId}, #{backend}, #{operation},
+             #{latencyMs}, #{summaryJson}, #{runTime})
+    </insert>
+
     <select id="selectRecent" resultType="com.db.course.common.entity.BenchmarkHistory">
         SELECT id, crowd_id, backend, operation, latency_ms, summary_json, run_time
         FROM t_benchmark_history

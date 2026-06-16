@@ -30,7 +30,7 @@ import java.util.List;
  * Activated by {@code @Profile("neo4j")}.
  */
 @Slf4j
-@Service
+@Service("graph-neo4j")
 @RequiredArgsConstructor
 @Profile("neo4j")
 public class GraphQueryServiceNeo4jImpl implements GraphQueryService {

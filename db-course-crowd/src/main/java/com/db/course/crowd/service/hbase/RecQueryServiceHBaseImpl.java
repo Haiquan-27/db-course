@@ -34,7 +34,7 @@ import java.util.List;
  * Activated by {@code @Profile("hbase")}.
  */
 @Slf4j
-@Service
+@Service("rec-hbase")
 @RequiredArgsConstructor
 @Profile("hbase")
 @Primary

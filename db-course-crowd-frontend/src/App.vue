@@ -60,6 +60,10 @@
           <el-icon><TrendCharts /></el-icon>
           <template #title>性能对比</template>
         </el-menu-item>
+        <el-menu-item index="/benchmark/stress">
+          <el-icon><Histogram /></el-icon>
+          <template #title>压测染色</template>
+        </el-menu-item>
       </el-menu>
 
       <div class="sidebar-collapse" @click="isCollapsed = !isCollapsed">
@@ -107,7 +111,7 @@
 <script setup>
 import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { useRoute } from 'vue-router'
-import { Promotion, Odometer, TrendCharts, Fold, Expand } from '@element-plus/icons-vue'
+import { Promotion, Odometer, TrendCharts, Histogram, Fold, Expand } from '@element-plus/icons-vue'
 
 const route = useRoute()
 const isCollapsed = ref(false)

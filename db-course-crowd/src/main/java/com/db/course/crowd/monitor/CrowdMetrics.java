@@ -3,6 +3,7 @@ package com.db.course.crowd.monitor;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
 import java.util.concurrent.TimeUnit;
@@ -19,6 +20,7 @@ import java.util.concurrent.atomic.AtomicLong;
  * - crowd_cache_hit_ratio: Derived gauge for Redis cache hit rate
  * - active_users: Gauge for real-time active users from Redis HyperLogLog
  */
+@Slf4j
 @Component
 public class CrowdMetrics {
 
@@ -220,5 +222,31 @@ public class CrowdMetrics {
                 .publishPercentileHistogram(true)
                 .register(meterRegistry)
                 .record(millis, TimeUnit.MILLISECONDS);
+    }
+
+    /**
+     * Record a stress test iteration's latency. backend 是固定 8 种枚举值，
+     * 不会引发 cardinality 爆炸（呼应既有审计 P0#5 的教训：不要把 crowdId/userId 当 tag）。
+     *
+     * @param backend    storage backend under stress
+     * @param latencyMs  iteration latency in milliseconds
+     */
+    public void recordStressTest(String backend, long latencyMs) {
+        try {
+            Timer.builder("benchmark.stress.latency")  // Micrometer appends _seconds for Prometheus
+                    .description("Stress test iteration latency")
+                    .tag("backend", backend)
+                    .publishPercentileHistogram(true)
+                    .publishPercentiles(0.5, 0.95, 0.99)
+                    .register(meterRegistry)
+                    .record(latencyMs, TimeUnit.MILLISECONDS);
+            Counter.builder("benchmark.stress.total")
+                    .description("Stress test iterations executed")
+                    .tag("backend", backend)
+                    .register(meterRegistry)
+                    .increment();
+        } catch (Exception e) {
+            log.debug("Failed to record stress metric: {}", e.getMessage());
+        }
     }
 }

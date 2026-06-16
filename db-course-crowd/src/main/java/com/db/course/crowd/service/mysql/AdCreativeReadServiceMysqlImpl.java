@@ -23,7 +23,7 @@ import java.util.List;
  * Activated by {@code @Profile("mysql-json")}.
  */
 @Slf4j
-@Service
+@Service("ad-mysql-json")
 @RequiredArgsConstructor
 @Profile("mysql-json")
 public class AdCreativeReadServiceMysqlImpl implements AdCreativeReadService {

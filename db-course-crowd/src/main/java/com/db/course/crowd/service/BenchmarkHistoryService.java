@@ -11,4 +11,12 @@ public interface BenchmarkHistoryService {
     void saveBenchmarkResults(String crowdId, List<BenchmarkItem> items, Map<String, String> summary);
 
     List<BenchmarkHistory> listRecent(int limit);
+
+    /**
+     * Persist a single benchmark history record. Used by the stress-test
+     * endpoint where each run produces one aggregated record per backend.
+     *
+     * @param history the record to save (id will be set by DB on insert)
+     */
+    void save(BenchmarkHistory history);
 }
