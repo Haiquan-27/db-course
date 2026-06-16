@@ -3,14 +3,20 @@ package com.db.course.crowd.controller;
 import com.db.course.common.dto.ApiResponse;
 import com.db.course.common.dto.BenchmarkItem;
 import com.db.course.common.dto.BenchmarkResult;
+import com.db.course.common.dto.BenchmarkStressRequest;
+import com.db.course.common.dto.BenchmarkStressResult;
 import com.db.course.common.dto.CrowdQueryResponse;
 import com.db.course.crowd.monitor.CrowdMetrics;
+import com.db.course.crowd.service.BenchmarkStressService;
 import com.db.course.crowd.service.CrowdQueryService;
 import io.micrometer.core.instrument.Timer;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationContext;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -43,6 +49,7 @@ public class BenchmarkController {
     private final ApplicationContext applicationContext;
     private final CrowdMetrics crowdMetrics;
     private final BenchmarkHistoryService benchmarkHistoryService;
+    private final BenchmarkStressService benchmarkStressService;
 
     /**
      * Run a crowd query benchmark against ALL registered CrowdQueryService implementations.
@@ -158,6 +165,24 @@ public class BenchmarkController {
         }
 
         return ApiResponse.ok(result);
+    }
+
+    /**
+     * Stress test a single backend N times. The X-Storage-Backend header picks
+     * which backend (e.g. "crowd-hbase", "rec-mysql", "graph-neo4j").
+     * Returns p50/p95/p99/min/max/avg/stddev + histogram.
+     */
+    @PostMapping("/stress")
+    public ApiResponse<BenchmarkStressResult> stress(
+            @RequestHeader("X-Storage-Backend") String backend,
+            @RequestBody BenchmarkStressRequest request) {
+        request.setBackend(backend);
+        try {
+            BenchmarkStressResult result = benchmarkStressService.run(request);
+            return ApiResponse.ok(result);
+        } catch (IllegalArgumentException e) {
+            return ApiResponse.fail(e.getMessage());
+        }
     }
 
     /**
