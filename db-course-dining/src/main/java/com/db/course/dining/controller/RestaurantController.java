@@ -58,10 +58,11 @@ public class RestaurantController {
 
     @GetMapping("/recommendations")
     public ApiResponse<List<RestaurantVO>> getRecommendations(
+            @RequestParam(required = false) String userId,
             @RequestParam(required = false) String city,
             @RequestParam(required = false) String mealTime,
             @RequestParam(required = false, defaultValue = "20") int limit) {
-        List<RestaurantVO> list = restaurantService.getRecommendations(city, mealTime, limit);
+        List<RestaurantVO> list = restaurantService.getRecommendations(userId, city, mealTime, limit);
         return ApiResponse.ok(list);
     }
 

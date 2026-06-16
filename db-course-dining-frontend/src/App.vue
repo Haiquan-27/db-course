@@ -24,7 +24,7 @@
         </div>
         <div class="nav-area">
           <el-button text @click="$router.push('/')">首页</el-button>
-          <el-button text circle @click="$router.push('/cart')">
+          <el-button text circle @click="$router.push('/cart')" aria-label="购物车">
             <el-badge :value="cartStore.itemCount" :max="99" :hidden="cartStore.itemCount === 0">
               <el-icon><ShoppingCart /></el-icon>
             </el-badge>
@@ -173,7 +173,7 @@ function handleUserCommand(command) {
 
 .app-footer {
   background: #2c3e50;
-  color: #e0e0e0;
+  color: #bdc3c7;
   text-align: center;
   padding: 20px;
   height: auto;

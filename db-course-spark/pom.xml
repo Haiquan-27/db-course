@@ -34,6 +34,14 @@
             <scope>provided</scope>
         </dependency>
 
+        <!-- Spark MLlib — ALS collaborative filtering (provided by Spark runtime) -->
+        <dependency>
+            <groupId>org.apache.spark</groupId>
+            <artifactId>spark-mllib_2.12</artifactId>
+            <version>${spark.version}</version>
+            <scope>provided</scope>
+        </dependency>
+
         <!-- Hadoop client (provided by cluster) -->
         <dependency>
             <groupId>org.apache.hadoop</groupId>

@@ -5,6 +5,8 @@ import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
+import java.util.Map;
+
 /**
  * User profile VO.
  */
@@ -27,5 +29,5 @@ public class UserProfileVO {
 
     private String district;
 
-    private String preferences;
+    private Map<String, Object> preferences;
 }

@@ -127,12 +127,14 @@ import { Search } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import { getRecommendations } from '@/api/restaurant'
 import { getHotMenuItems } from '@/api/menu'
+import { useUserStore } from '@/stores/user'
 import RestaurantCard from '@/components/RestaurantCard.vue'
 import CuisineNav from '@/components/CuisineNav.vue'
 import AdBanner from '@/components/AdBanner.vue'
 
 const router = useRouter()
 const tracker = inject('$tracker')
+const userStore = useUserStore()
 
 const searchKeyword = ref('')
 const activeCuisine = ref('')
@@ -159,8 +161,12 @@ async function loadData() {
   loading.value = true
   loadError.value = false
   try {
+    const params = { city: userStore.city || '', meal_time: '', limit: 12 }
+    if (userStore.userId) {
+      params.user_id = userStore.userId
+    }
     const [restRes, dishRes] = await Promise.all([
-      getRecommendations({ city: '', meal_time: '', limit: 12 }),
+      getRecommendations(params),
       getHotMenuItems({ city: '', limit: 20 })
     ])
     if (restRes.data.code === 0) {
@@ -175,6 +181,8 @@ async function loadData() {
     if (e?.response?.status === 404) {
       hotDishesError.value = true
       ElMessage.warning('热门菜品数据暂不可用')
+    } else {
+      ElMessage.error('加载首页数据失败，请稍后重试')
     }
   } finally {
     loading.value = false
@@ -222,8 +230,9 @@ function handleHotDishClick(dish) {
     element_id: 'hot_dish',
     extra_data: { name: dish.name, dish_id: dish.dish_id || dish.id }
   })
-  if (dish.restaurant_id) {
-    router.push(`/restaurant/${dish.restaurant_id}`)
+  const restaurantId = dish.restaurant_id || dish.restaurantId
+  if (restaurantId) {
+    router.push(`/restaurant/${restaurantId}`)
   } else {
     ElMessage.info('暂无餐厅详情')
   }
@@ -343,16 +352,6 @@ function handleHotDishClick(dish) {
 .hot-dishes-scroll {
   overflow-x: auto;
   padding-bottom: 8px;
-  scrollbar-width: thin;
-}
-
-.hot-dishes-scroll::-webkit-scrollbar {
-  height: 4px;
-}
-
-.hot-dishes-scroll::-webkit-scrollbar-thumb {
-  background: #c0c4cc;
-  border-radius: 2px;
 }
 
 .hot-dishes-track {

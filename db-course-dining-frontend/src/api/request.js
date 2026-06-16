@@ -40,7 +40,7 @@ request.interceptors.response.use(
           localStorage.removeItem('dine_token')
           localStorage.removeItem('dine_user_id')
           localStorage.removeItem('dine_nickname')
-          window.location.href = '/login'
+          window.location.href = '/login?redirect=' + encodeURIComponent(window.location.pathname + window.location.search)
           break
         case 403:
           ElMessage.error('没有权限')

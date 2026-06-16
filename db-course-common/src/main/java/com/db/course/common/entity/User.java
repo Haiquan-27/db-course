@@ -32,4 +32,7 @@ public class User {
     @JsonProperty("register_time")
     @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss")
     private LocalDateTime registerTime;
+
+    @JsonProperty("preferences_json")
+    private String preferencesJson;
 }

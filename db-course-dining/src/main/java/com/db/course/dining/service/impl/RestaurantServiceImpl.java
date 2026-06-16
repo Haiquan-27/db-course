@@ -1,5 +1,6 @@
 package com.db.course.dining.service.impl;
 
+import com.db.course.common.dto.ApiResponse;
 import com.db.course.common.dto.PageResult;
 import com.db.course.common.entity.MenuItem;
 import com.db.course.common.entity.Restaurant;
@@ -13,11 +14,14 @@ import com.db.course.dining.vo.RestaurantDetailVO;
 import com.db.course.dining.vo.RestaurantVO;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestTemplate;
 
 import java.math.BigDecimal;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Collectors;
 
 /**
@@ -31,6 +35,10 @@ public class RestaurantServiceImpl implements RestaurantService {
     private final RestaurantMapper restaurantMapper;
     private final MenuItemMapper menuItemMapper;
     private final MenuCategoryMapper menuCategoryMapper;
+    private final RestTemplate restTemplate;
+
+    @Value("${crowd.api.base-url:http://localhost:8081}")
+    private String crowdApiBaseUrl;
 
     @Override
     public PageResult<RestaurantVO> listRestaurants(String cuisine, String city, String district,
@@ -117,7 +125,56 @@ public class RestaurantServiceImpl implements RestaurantService {
     }
 
     @Override
-    public List<RestaurantVO> getRecommendations(String city, String mealTime, int limit) {
+    @SuppressWarnings("unchecked")
+    public List<RestaurantVO> getRecommendations(String userId, String city, String mealTime, int limit) {
+        // Try personalized recommendations from System B (crowd/ad platform)
+        if (userId != null && !userId.isEmpty()) {
+            try {
+                StringBuilder urlBuilder = new StringBuilder(crowdApiBaseUrl)
+                        .append("/api/rec/{userId}?limit={limit}");
+                if (city != null && !city.isEmpty()) {
+                    urlBuilder.append("&city={city}");
+                }
+                if (mealTime != null && !mealTime.isEmpty()) {
+                    urlBuilder.append("&mealTime={mealTime}");
+                }
+
+                ApiResponse<?> response;
+                if (city != null && !city.isEmpty() && mealTime != null && !mealTime.isEmpty()) {
+                    response = restTemplate.getForObject(
+                            urlBuilder.toString(), ApiResponse.class, userId, limit, city, mealTime);
+                } else if (city != null && !city.isEmpty()) {
+                    response = restTemplate.getForObject(
+                            urlBuilder.toString(), ApiResponse.class, userId, limit, city);
+                } else if (mealTime != null && !mealTime.isEmpty()) {
+                    response = restTemplate.getForObject(
+                            urlBuilder.toString(), ApiResponse.class, userId, limit, mealTime);
+                } else {
+                    response = restTemplate.getForObject(
+                            urlBuilder.toString(), ApiResponse.class, userId, limit);
+                }
+
+                if (response != null && response.getCode() == 0 && response.getData() != null) {
+                    List<Map<String, Object>> recs = (List<Map<String, Object>>) response.getData();
+                    if (recs != null && !recs.isEmpty()) {
+                        log.info("Got {} personalized recs from System B for userId={}", recs.size(), userId);
+                        return recs.stream()
+                                .map(m -> {
+                                    Object id = m.get("restaurant_id");
+                                    return id == null ? null : restaurantMapper.selectById(id.toString());
+                                })
+                                .filter(r -> r != null)
+                                .map(this::toRestaurantVO)
+                                .collect(Collectors.toList());
+                    }
+                }
+            } catch (Exception e) {
+                log.warn("Failed to get personalized recs from System B, falling back to popularity: {}",
+                        e.getMessage());
+            }
+        }
+
+        // Fallback: popularity-based ranking
         List<Restaurant> restaurants = restaurantMapper.selectRecommendations(city, limit);
         return restaurants.stream()
                 .map(this::toRestaurantVO)
