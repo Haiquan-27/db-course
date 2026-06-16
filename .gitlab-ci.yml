@@ -55,6 +55,7 @@ cache:
 # =============================================================================
 stages:
   - build
+  - integration-test
   - package
   - deploy
   - docs
@@ -383,3 +384,41 @@ pages:
         - docs/**/*
         - mkdocs.yml
         - requirements.txt
+
+# =============================================================================
+# Stage: INTEGRATION-TEST — Testcontainers real-backend tests
+# MR 上自动跑；master 上手动跑；allow_failure 不阻塞 build
+# =============================================================================
+integration-test:
+  stage: integration-test
+  image: $MAVEN_IMAGE
+  needs: ["backend-build"]
+  services:
+    - name: docker:dind
+      alias: docker
+  variables:
+    DOCKER_HOST: tcp://docker:2375
+    DOCKER_TLS_CERTDIR: ""
+    DOCKER_DRIVER: overlay2
+  before_script:
+    - apt-get update -y && apt-get install -y docker.io
+  script:
+    - mvn -B $MAVEN_CLI_OPTS verify
+        -pl db-course-dining,db-course-crowd
+        -DfailIfNoTests=false
+        -Dgroups=testcontainers
+  rules:
+    - if: $CI_MERGE_REQUEST_IID
+      when: on_success
+    - if: $CI_COMMIT_BRANCH == "master"
+      when: manual
+  allow_failure: true
+  timeout: 15m
+  cache:
+    key:
+      files:
+        - pom.xml
+      prefix: integration-test
+    paths:
+      - .m2/repository/
+    policy: pull
