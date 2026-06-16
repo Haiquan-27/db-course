@@ -1,7 +1,18 @@
 <template>
   <div class="order-item-row">
+    <el-image
+      v-if="item.image_url"
+      :src="item.image_url"
+      fit="cover"
+      class="item-thumbnail"
+    >
+      <template #error>
+        <div class="item-thumb-placeholder" />
+      </template>
+    </el-image>
+    <div class="item-thumb-placeholder" v-else />
     <div class="item-dish">
-      <span class="dish-name">{{ item.dish_name }}</span>
+      <span class="dish-name" :title="item.dish_name">{{ item.dish_name }}</span>
       <span class="dish-spec" v-if="item.spec_desc">({{ item.spec_desc }})</span>
     </div>
     <div class="item-price">¥{{ item.unit_price || item.price }}</div>
@@ -43,8 +54,26 @@ defineEmits(['add', 'remove'])
   min-width: 0;
 }
 
+.item-thumbnail,
+.item-thumb-placeholder {
+  width: 60px;
+  height: 60px;
+  border-radius: 6px;
+  flex-shrink: 0;
+}
+
+.item-thumb-placeholder {
+  background: #f0f0f0;
+}
+
 .dish-name {
   font-size: 14px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 200px;
+  display: inline-block;
+  vertical-align: bottom;
 }
 
 .dish-spec {

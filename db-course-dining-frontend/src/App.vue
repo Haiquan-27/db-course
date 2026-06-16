@@ -24,6 +24,11 @@
         </div>
         <div class="nav-area">
           <el-button text @click="$router.push('/')">首页</el-button>
+          <el-button text circle @click="$router.push('/cart')">
+            <el-badge :value="cartStore.itemCount" :max="99" :hidden="cartStore.itemCount === 0">
+              <el-icon><ShoppingCart /></el-icon>
+            </el-badge>
+          </el-button>
           <template v-if="userStore.isLoggedIn">
             <el-dropdown @command="handleUserCommand">
               <el-button text>
@@ -61,10 +66,12 @@
 import { ref, inject } from 'vue'
 import { useRouter } from 'vue-router'
 import { useUserStore } from '@/stores/user'
-import { Search, ArrowDown } from '@element-plus/icons-vue'
+import { useCartStore } from '@/stores/cart'
+import { Search, ArrowDown, ShoppingCart } from '@element-plus/icons-vue'
 
 const router = useRouter()
 const userStore = useUserStore()
+const cartStore = useCartStore()
 const tracker = inject('$tracker')
 
 const searchKeyword = ref('')
@@ -139,6 +146,7 @@ function handleUserCommand(command) {
 .search-area {
   flex: 1;
   max-width: 480px;
+  min-width: 160px;
 }
 
 .header-search :deep(.el-input__wrapper) {
@@ -154,6 +162,7 @@ function handleUserCommand(command) {
   align-items: center;
   gap: 4px;
   flex-shrink: 0;
+  margin-left: auto;
 }
 
 .app-main {
@@ -164,7 +173,7 @@ function handleUserCommand(command) {
 
 .app-footer {
   background: #2c3e50;
-  color: #bdc3c7;
+  color: #e0e0e0;
   text-align: center;
   padding: 20px;
   height: auto;

@@ -328,6 +328,14 @@ function goToCheckout() {
   gap: 16px;
   font-size: 14px;
   color: #7f8c8d;
+  flex-wrap: wrap;
+}
+
+.restaurant-meta span {
+  max-width: 300px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .detail-body {

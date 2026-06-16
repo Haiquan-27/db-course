@@ -268,6 +268,10 @@ function goToRestaurant(restaurant) {
 
 .search-empty {
   padding: 60px 0;
+  min-height: 300px;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
 }
 
 .pagination-wrap {

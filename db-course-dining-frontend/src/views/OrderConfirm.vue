@@ -100,7 +100,7 @@ function handleAdd(item) {
   cartStore.addItem({
     dish_id: item.dish_id,
     name: item.dish_name,
-    price: item.price || item.unit_price,
+    price: item.price ?? item.unit_price,
     restaurant_id: cartStore.restaurantId,
     restaurant_name: cartStore.restaurantName,
     sku_id: item.sku_id || '',

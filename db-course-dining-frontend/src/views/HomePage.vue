@@ -56,7 +56,7 @@
           <el-col
             v-for="r in recommendedRestaurants"
             :key="r.restaurant_id || r.id"
-            :xs="12"
+            :xs="24"
             :sm="8"
             :md="6"
             :lg="6"
@@ -100,6 +100,11 @@
               <div class="hot-dish-price">¥{{ dish.price }}</div>
             </div>
           </div>
+          <div v-else-if="loadError" class="empty-state">
+            <el-empty description="加载失败，请稍后重试">
+              <el-button type="primary" @click="loadData">重新加载</el-button>
+            </el-empty>
+          </div>
           <div v-else-if="hotDishesError" class="empty-state">
             <el-empty description="热门菜品数据暂不可用" />
           </div>
@@ -135,6 +140,7 @@ const recommendedRestaurants = ref([])
 const hotDishes = ref([])
 const loading = ref(true)
 const hotDishesError = ref(false)
+const loadError = ref(false)
 
 const hotKeywords = ['火锅', '川菜', '海底捞', '烧烤', '日料']
 
@@ -151,6 +157,7 @@ onMounted(async () => {
 
 async function loadData() {
   loading.value = true
+  loadError.value = false
   try {
     const [restRes, dishRes] = await Promise.all([
       getRecommendations({ city: '', meal_time: '', limit: 12 }),
@@ -164,6 +171,7 @@ async function loadData() {
     }
   } catch (e) {
     console.error('Failed to load homepage data', e)
+    loadError.value = true
     if (e?.response?.status === 404) {
       hotDishesError.value = true
       ElMessage.warning('热门菜品数据暂不可用')
@@ -214,6 +222,11 @@ function handleHotDishClick(dish) {
     element_id: 'hot_dish',
     extra_data: { name: dish.name, dish_id: dish.dish_id || dish.id }
   })
+  if (dish.restaurant_id) {
+    router.push(`/restaurant/${dish.restaurant_id}`)
+  } else {
+    ElMessage.info('暂无餐厅详情')
+  }
 }
 </script>
 
@@ -330,6 +343,16 @@ function handleHotDishClick(dish) {
 .hot-dishes-scroll {
   overflow-x: auto;
   padding-bottom: 8px;
+  scrollbar-width: thin;
+}
+
+.hot-dishes-scroll::-webkit-scrollbar {
+  height: 4px;
+}
+
+.hot-dishes-scroll::-webkit-scrollbar-thumb {
+  background: #c0c4cc;
+  border-radius: 2px;
 }
 
 .hot-dishes-track {

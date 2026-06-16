@@ -58,7 +58,7 @@
         <el-form-item label="所在区域" prop="district">
           <el-select v-model="form.district" placeholder="请选择区域" style="width: 100%">
             <el-option
-              v-for="d in districts"
+              v-for="d in filteredDistricts"
               :key="d"
               :label="d"
               :value="d"
@@ -88,7 +88,7 @@
 </template>
 
 <script setup>
-import { ref, reactive, inject } from 'vue'
+import { ref, reactive, inject, computed, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { Iphone, Lock, User } from '@element-plus/icons-vue'
@@ -110,9 +110,33 @@ const form = reactive({
   district: ''
 })
 
-const cities = ['北京', '上海', '广州', '深圳', '成都', '杭州', '武汉', '重庆', '南京', '西安', '长沙', '天津']
+const cityDistrictMap = {
+  '北京': ['朝阳区', '海淀区', '东城区', '西城区', '丰台区', '昌平区'],
+  '上海': ['浦东新区', '静安区', '徐汇区', '黄浦区', '长宁区', '闵行区'],
+  '广州': ['天河区', '越秀区', '海珠区', '荔湾区', '番禺区', '白云区'],
+  '深圳': ['福田区', '南山区', '罗湖区', '宝安区', '龙岗区', '龙华区'],
+  '成都': ['武侯区', '锦江区', '青羊区', '金牛区', '成华区', '高新区'],
+  '杭州': ['西湖区', '上城区', '拱墅区', '滨江区', '萧山区', '余杭区'],
+  '武汉': ['洪山区', '江汉区', '武昌区', '江岸区', '硚口区', '汉阳区'],
+  '重庆': ['渝中区', '江北区', '沙坪坝区', '九龙坡区', '南岸区', '渝北区'],
+  '南京': ['玄武区', '鼓楼区', '秦淮区', '建邺区', '雨花台区', '栖霞区'],
+  '西安': ['雁塔区', '碑林区', '莲湖区', '未央区', '新城区', '灞桥区'],
+  '长沙': ['岳麓区', '芙蓉区', '天心区', '开福区', '雨花区', '望城区'],
+  '天津': ['和平区', '河西区', '南开区', '河东区', '河北区', '红桥区']
+}
 
-const districts = ['浦东新区', '朝阳区', '天河区', '武侯区', '福田区', '静安区', '西湖区', '洪山区', '渝中区', '玄武区', '雁塔区', '岳麓区']
+const cities = Object.keys(cityDistrictMap)
+
+const filteredDistricts = computed(() => {
+  if (!form.city) return []
+  return cityDistrictMap[form.city] || []
+})
+
+watch(() => form.city, (newCity, oldCity) => {
+  if (oldCity && newCity !== oldCity) {
+    form.district = ''
+  }
+})
 
 const validateConfirm = (rule, value, callback) => {
   if (value !== form.password) {

@@ -28,6 +28,18 @@ const routes = [
     meta: { title: '投放数据报表' }
   },
   {
+    path: '/admin/crowd',
+    redirect: '/admin/campaigns'
+  },
+  {
+    path: '/admin/benchmark',
+    redirect: '/benchmark'
+  },
+  {
+    path: '/admin/report',
+    redirect: '/admin/campaigns'
+  },
+  {
     path: '/dashboard',
     name: 'RealtimeBoard',
     component: () => import('../views/dashboard/RealTimeBoard.vue'),

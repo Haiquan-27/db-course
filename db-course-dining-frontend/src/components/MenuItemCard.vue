@@ -41,7 +41,7 @@
           <div class="item-actions">
             <el-button
               type="primary"
-              text
+              plain
               :icon="Remove"
               circle
               @click.stop="$emit('remove', item)"
@@ -50,6 +50,7 @@
             <span class="item-count" v-if="count > 0">{{ count }}</span>
             <el-button
               type="primary"
+              plain
               :icon="Plus"
               circle
               @click.stop="$emit('add', item)"

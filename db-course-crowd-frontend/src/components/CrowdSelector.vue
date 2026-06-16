@@ -97,7 +97,7 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, watch } from 'vue'
 import { User, ArrowDown, Search } from '@element-plus/icons-vue'
 import { useCrowdStore } from '../stores/crowd'
 
@@ -112,6 +112,10 @@ const crowdStore = useCrowdStore()
 const dialogVisible = ref(false)
 const searchKeyword = ref('')
 const selectedCrowd = ref(props.modelValue)
+
+watch(() => props.modelValue, (val) => {
+  selectedCrowd.value = val
+}, { immediate: true })
 
 const selectedName = computed(() => props.modelValue?.name || '')
 

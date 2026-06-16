@@ -48,7 +48,7 @@
         </el-table-column>
         <el-table-column label="预算(元)" prop="budget" width="120" align="right">
           <template #default="{ row }">
-            {{ row.budget.toLocaleString() }}
+            {{ row.budget?.toLocaleString() ?? '-' }}
           </template>
         </el-table-column>
         <el-table-column label="状态" prop="status" width="90" align="center">
@@ -60,14 +60,14 @@
         </el-table-column>
         <el-table-column label="CTR" prop="ctr" width="90" align="right">
           <template #default="{ row }">
-            <span :style="{ color: row.ctr > 3 ? '#67C23A' : '#E6A23C', fontWeight: 600 }">
-              {{ row.ctr.toFixed(2) }}%
+            <span :style="{ color: (row.ctr ?? 0) > 3 ? '#67C23A' : '#E6A23C', fontWeight: 600 }">
+              {{ (row.ctr ?? 0).toFixed(2) }}%
             </span>
           </template>
         </el-table-column>
         <el-table-column label="消耗(元)" prop="spend" width="110" align="right">
           <template #default="{ row }">
-            {{ row.spend.toLocaleString() }}
+            {{ row.spend?.toLocaleString() ?? '-' }}
           </template>
         </el-table-column>
         <el-table-column label="创意类型" prop="content_type" width="90" align="center">
@@ -150,7 +150,7 @@ async function toggleStatus(row) {
     row.status = newStatus
     ElMessage.success(newStatus === 1 ? '已恢复投放' : '已暂停投放')
   } catch (e) {
-    if (e !== 'cancel') {
+    if (e !== 'cancel' && e !== 'close') {
       ElMessage.error('状态更新失败')
     }
   }

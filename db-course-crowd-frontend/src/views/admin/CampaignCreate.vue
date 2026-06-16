@@ -56,7 +56,7 @@
             v-model="form.start_time"
             type="datetime"
             placeholder="选择开始时间"
-            value-format="YYYY-MM-DDTHH:mm:ss[Z]"
+            value-format="YYYY-MM-DD HH:mm:ss"
             style="width:300px"
           />
         </el-form-item>
@@ -66,13 +66,13 @@
             v-model="form.end_time"
             type="datetime"
             placeholder="选择结束时间"
-            value-format="YYYY-MM-DDTHH:mm:ss[Z]"
+            value-format="YYYY-MM-DD HH:mm:ss"
             style="width:300px"
           />
         </el-form-item>
 
         <el-form-item>
-          <el-button type="primary" :loading="submitting" @click="handleSubmit">
+          <el-button type="primary" :loading="submitting" :disabled="!hasAdvertisers" @click="handleSubmit">
             创建投放
           </el-button>
           <el-button @click="$router.back()">取消</el-button>
@@ -109,7 +109,7 @@
 </template>
 
 <script setup>
-import { ref, reactive, onMounted, watch } from 'vue'
+import { ref, reactive, onMounted, watch, computed } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { useCampaignStore } from '../../stores/campaign'
@@ -119,6 +119,8 @@ const router = useRouter()
 const campaignStore = useCampaignStore()
 const formRef = ref(null)
 const submitting = ref(false)
+
+const hasAdvertisers = computed(() => campaignStore.advertisers.length > 0)
 
 const selectedCrowd = ref(null)
 
@@ -143,7 +145,19 @@ const rules = {
   content_type: [{ required: true, message: '请选择创意类型', trigger: 'change' }],
   budget: [{ required: true, message: '请输入预算', trigger: 'blur' }],
   start_time: [{ required: true, message: '请选择开始时间', trigger: 'change' }],
-  end_time: [{ required: true, message: '请选择结束时间', trigger: 'change' }]
+  end_time: [
+    { required: true, message: '请选择结束时间', trigger: 'change' },
+    {
+      validator: (rule, value, callback) => {
+        if (value && form.start_time && new Date(value) <= new Date(form.start_time)) {
+          callback(new Error('结束时间必须晚于开始时间'))
+        } else {
+          callback()
+        }
+      },
+      trigger: 'change'
+    }
+  ]
 }
 
 async function handleSubmit() {
@@ -165,8 +179,11 @@ async function handleSubmit() {
   }
 }
 
-onMounted(() => {
-  campaignStore.fetchAdvertisers()
+onMounted(async () => {
+  await campaignStore.fetchAdvertisers()
+  if (!hasAdvertisers.value) {
+    ElMessage.warning('暂无可用广告主，请检查后端数据')
+  }
 })
 </script>
 

@@ -103,7 +103,7 @@
               <template #default="{ row }"> {{ Math.floor(row.clicks * 0.032) }} </template>
             </el-table-column>
             <el-table-column label="ROI" width="80" align="right">
-              <template #default="{ row }"> {{ (row.clicks * 0.032 * 85 / row.spend).toFixed(1) }}x </template>
+              <template #default="{ row }"> {{ row.spend > 0 ? (row.clicks * 0.032 * 85 / row.spend).toFixed(1) : '0.0' }}x </template>
             </el-table-column>
           </el-table>
         </el-card>
