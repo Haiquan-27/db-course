@@ -51,8 +51,8 @@
 git clone https://github.com/db-course/crowd-packet-system.git
 cd db-course
 
-# 2. 启动全部中间件 (12 个容器)
-cd config && docker-compose up -d
+# 2. 启动全部中间件 (12 个容器, 含 Flume 不含 Flink)
+cd config && docker compose up -d
 
 # 3. 编译项目
 mvn clean compile -DskipTests
@@ -65,7 +65,7 @@ cd db-course-crowd && mvn spring-boot:run -Dspring.profiles.active=hbase
 
 # 6. 启动前端
 cd db-course-dining-frontend && npm install && npm run dev    # 端口 5173
-cd db-course-crowd-frontend && npm install && npm run dev    # 端口 5174
+cd db-course-crowd-frontend && npm install && npm run dev    # 端口 5174 (vite.config.js 指定)
 
 # 7. 生成测试数据 (lab 模式: 50万用户, 7天)
 cd scripts/data-generator && npm install && node master-coordinator.js --profile lab

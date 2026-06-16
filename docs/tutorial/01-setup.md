@@ -77,10 +77,13 @@ mvn clean compile -DskipTests
 
 ## 3. 启动中间件 (Docker Compose)
 
-项目在 `scripts/deploy/docker-compose.yml` 中定义了所有 12 个中间件服务：
+项目在 `config/docker-compose.yml` 中定义了 12 个中间件服务（MySQL、Redis、ZooKeeper、Kafka、HDFS NameNode/DataNode、Hive Metastore、HBase、Neo4j、MongoDB、DolphinScheduler、Flume）。
+
+!!! note "Flink 不在 Docker Compose 中"
+    Flink 仅在 Kubernetes 部署中提供（`deploy/k8s/infra/flink-deploy.yaml`）。本地开发时如需运行 Flink ETL Job，请单独部署 Flink 集群或以 standalone 模式运行。
 
 ```bash
-cd scripts/deploy
+cd config
 
 # 启动所有中间件服务 (后台运行)
 docker compose up -d
@@ -91,18 +94,19 @@ docker compose ps
 
 **预期输出**:
 ```
-NAME                    IMAGE                       STATUS
-db-course-mysql         mysql:8.0                   Up (healthy)
-db-course-redis         redis:7-alpine              Up (healthy)
-db-course-kafka         confluentinc/cp-kafka:7.5    Up
-db-course-flume         apache/flume:1.11            Up
-db-course-hdfs-nn       apache/hadoop:3.3.6          Up
-db-course-hdfs-dn       apache/hadoop:3.3.6          Up
-db-course-hbase-master  apache/hbase:2.5             Up
-db-course-hbase-rs      apache/hbase:2.5             Up
-db-course-neo4j         neo4j:5-community            Up
-db-course-mongodb       mongo:7                     Up
-db-course-dolphin       apache/dolphinscheduler:3.2  Up
+NAME                        IMAGE                                       STATUS
+db-course-mysql             mysql:8.0                                   Up (healthy)
+db-course-redis             redis:7.2-alpine                            Up (healthy)
+db-course-zookeeper         confluentinc/cp-zookeeper:7.5.0             Up
+db-course-kafka             confluentinc/cp-kafka:7.5.0                 Up
+db-course-namenode          bde2020/hadoop-namenode:3.2.1               Up
+db-course-datanode          bde2020/hadoop-datanode:3.2.1               Up
+db-course-hive-metastore    bde2020/hive:2.3.2                          Up
+db-course-hbase             dajobe/hbase:2.5.5                          Up
+db-course-neo4j             neo4j:5.14                                  Up
+db-course-mongodb           mongo:7.0                                   Up
+db-course-dolphinscheduler  apache/dolphinscheduler-standalone-server:3.2.0  Up
+db-course-flume             flume:1.11.0                                Up
 ```
 
 ---
@@ -125,20 +129,20 @@ docker exec db-course-redis redis-cli PING
 ### Kafka
 
 ```bash
-docker exec db-course-kafka kafka-topics.sh --bootstrap-server localhost:9092 --list
+docker exec db-course-kafka kafka-topics --bootstrap-server localhost:9092 --list
 # 输出: (暂无 topic, 空列表)
 ```
 
 ### HDFS
 
 ```bash
-docker exec db-course-hdfs-nn hdfs dfsadmin -report | head -5
+docker exec db-course-namenode hdfs dfsadmin -report | head -5
 ```
 
 ### HBase
 
 ```bash
-docker exec db-course-hbase-master hbase shell -n >>EOF
+docker exec db-course-hbase hbase shell -n <<EOF
 status 'summary'
 EOF
 ```
@@ -153,6 +157,9 @@ curl -X POST http://localhost:7474/db/neo4j/tx/commit \
 # 预期: {"results":[{"columns":["n"],"data":[{"row":[1]}]}],"errors":[]}
 ```
 
+!!! warning "Neo4j 密码一致性"
+    Docker Compose 中 Neo4j 默认密码为 `neo4j/password`，但 `application-neo4j.yml` 中配置的密码为 `neo4j`。本地开发时需统一，建议修改 `application-neo4j.yml` 中的 `spring.neo4j.authentication.password` 为 `password`，或通过环境变量 `NEO4J_PASSWORD` 覆盖。
+
 ### MongoDB
 
 ```bash
@@ -166,24 +173,32 @@ docker exec db-course-mongodb mongosh --eval "db.adminCommand('ping')"
 
 ### 5.1 MySQL DDL
 
-```bash
-# 创建数据库和表结构
-mysql -h 127.0.0.1 -uroot -proot < config/hive-ddl.sql
+Spring Boot 项目使用 Hibernate 自动建表（`spring.jpa.hibernate.ddl-auto=update`），无需手动执行 DDL。如需手动初始化，可参考测试目录下的 schema 文件：
 
-# 查看表是否创建成功
-mysql -h 127.0.0.1 -uroot -proot -e "USE db_course; SHOW TABLES;"
+```bash
+# 点餐平台表结构
+mysql -h 127.0.0.1 -uroot -proot < db-course-dining/src/test/resources/schema.sql
+
+# 人群包平台 MySQL 对比基线表结构
+mysql -h 127.0.0.1 -uroot -proot < db-course-crowd/src/test/resources/schema.sql
 ```
 
 ### 5.2 HBase 建表
 
 ```bash
-docker exec db-course-hbase-master hbase shell <<EOF
+docker exec db-course-hbase hbase shell <<EOF
 create_namespace 'crowd'
 create 'crowd:crowd_packet', {NAME=>'cf', VERSIONS=>1, COMPRESSION=>'SNAPPY'}
 list
 EOF
 
 # 预期输出包含: crowd:crowd_packet
+```
+
+也可使用项目提供的建表脚本：
+
+```bash
+docker exec -i db-course-hbase hbase shell < config/hbase-create.txt
 ```
 
 ### 5.3 Neo4j 约束
@@ -309,8 +324,8 @@ curl http://localhost:8080/api/v1/restaurants/recommendations?city=上海&limit=
 echo "=== MySQL ===" && mysql -h127.0.0.1 -uroot -proot -e "SELECT 1" && \
 echo "=== Redis ===" && docker exec db-course-redis redis-cli PING && \
 echo "=== Kafka ===" && docker exec db-course-kafka kafka-topics.sh --bootstrap-server localhost:9092 --list && \
-echo "=== HDFS ===" && docker exec db-course-hdfs-nn hdfs dfs -ls / && \
-echo "=== HBase ===" && docker exec db-course-hbase-master hbase shell -n -e "list" && \
+echo "=== HDFS ===" && docker exec db-course-namenode hdfs dfs -ls / && \
+echo "=== HBase ===" && docker exec db-course-hbase hbase shell -n -e "list" && \
 echo "=== Neo4j ===" && curl -s -o /dev/null -w "%{http_code}" http://localhost:7474 && \
 echo "=== MongoDB ===" && docker exec db-course-mongodb mongosh --quiet --eval "1+1" && \
 echo "=== System A API ===" && curl -s -o /dev/null -w "%{http_code}" http://localhost:8080/actuator/health && \

@@ -292,7 +292,7 @@ public class CrowdQueryServiceMysqlImpl implements CrowdQueryService { ... }
      │   │              │ │ Neo4j,  │ │ Dolphin    │ │
      │   │              │ │ MongoDB │ │ Scheduler  │ │
      │   └─────────────┘ └─────────┘ └────────────┘ │
-     │              Namespace: cdp-course             │
+     │              Namespace: bigdata-infra-mxk       │
      └────────────────────────────────────────────────┘
 ```
 
