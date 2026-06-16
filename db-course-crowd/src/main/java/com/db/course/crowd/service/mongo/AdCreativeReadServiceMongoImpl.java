@@ -34,7 +34,7 @@ import java.util.stream.Collectors;
  * Activated by {@code @Profile("mongo")}.
  */
 @Slf4j
-@Service
+@Service("ad-mongo")
 @Profile("mongo")
 public class AdCreativeReadServiceMongoImpl implements AdCreativeReadService {
 

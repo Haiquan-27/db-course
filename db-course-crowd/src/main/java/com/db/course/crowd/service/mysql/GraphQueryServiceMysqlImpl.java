@@ -25,7 +25,7 @@ import java.util.List;
  * Activated by {@code @Profile("mysql-graph")}.
  */
 @Slf4j
-@Service
+@Service("graph-mysql")
 @RequiredArgsConstructor
 @Profile("mysql-graph")
 public class GraphQueryServiceMysqlImpl implements GraphQueryService {

@@ -21,7 +21,7 @@ import java.util.List;
  * Activated by {@code @Profile("mysql")}.
  */
 @Slf4j
-@Service
+@Service("rec-mysql")
 @RequiredArgsConstructor
 @Profile("mysql")
 public class RecQueryServiceMysqlImpl implements RecQueryService {
