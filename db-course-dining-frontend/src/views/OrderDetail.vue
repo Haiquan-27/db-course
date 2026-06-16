@@ -81,32 +81,34 @@
 
             <!-- 操作 -->
             <el-card class="section-card" v-if="canPay || canRefund || canCancel">
-              <el-button
-                v-if="canPay"
-                type="primary"
-                style="width: 100%; margin-bottom: 8px"
-                @click="showPayModal = true"
-              >
-                立即支付
-              </el-button>
-              <el-button
-                v-if="canRefund"
-                type="warning"
-                plain
-                style="width: 100%; margin-bottom: 8px"
-                @click="handleRefund"
-              >
-                申请退款
-              </el-button>
-              <el-button
-                v-if="canCancel"
-                type="danger"
-                plain
-                style="width: 100%"
-                @click="handleCancel"
-              >
-                取消订单
-              </el-button>
+              <div class="action-row">
+                <el-button
+                  v-if="canPay"
+                  class="action-btn"
+                  type="primary"
+                  @click="showPayModal = true"
+                >
+                  立即支付
+                </el-button>
+                <el-button
+                  v-if="canRefund"
+                  class="action-btn"
+                  type="warning"
+                  plain
+                  @click="handleRefund"
+                >
+                  申请退款
+                </el-button>
+                <el-button
+                  v-if="canCancel"
+                  class="action-btn"
+                  type="danger"
+                  plain
+                  @click="handleCancel"
+                >
+                  取消订单
+                </el-button>
+              </div>
             </el-card>
           </el-col>
         </el-row>
@@ -337,6 +339,24 @@ async function handleCancel() {
 
 .section-card {
   margin-bottom: 16px;
+}
+
+.action-row {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* Stretch every button to full width and remove the inline-block descender gap
+   that otherwise makes solid (primary) and plain (warning/danger) buttons look
+   vertically/horizontally misaligned. */
+.action-row .action-btn {
+  width: 100%;
+  margin-left: 0;
+  margin-right: 0;
+  display: flex;
+  justify-content: center;
+  align-items: center;
 }
 
 .order-id {

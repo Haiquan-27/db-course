@@ -30,9 +30,11 @@ public interface RestaurantService {
     MenuVO getMenu(String restaurantId, String categoryId);
 
     /**
-     * Get restaurant recommendations based on city.
+     * Get restaurant recommendations. If userId is provided, attempts
+     * personalized recommendations from the crowd/ad platform;
+     * falls back to popularity ranking otherwise.
      */
-    List<RestaurantVO> getRecommendations(String city, String mealTime, int limit);
+    List<RestaurantVO> getRecommendations(String userId, String city, String mealTime, int limit);
 
     /**
      * Get search suggestions for autocomplete.

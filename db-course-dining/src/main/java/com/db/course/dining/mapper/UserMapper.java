@@ -39,4 +39,7 @@ public interface UserMapper {
 
     @Select("SELECT password_hash FROM t_user WHERE user_id = #{userId}")
     String selectPasswordByUserId(@Param("userId") String userId);
+
+    @Update("UPDATE t_user SET preferences_json = #{preferencesJson} WHERE user_id = #{userId}")
+    int updatePreferencesJson(@Param("userId") String userId, @Param("preferencesJson") String preferencesJson);
 }

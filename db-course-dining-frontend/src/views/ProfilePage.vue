@@ -103,13 +103,14 @@
 
 <script setup>
 import { ref, reactive, onMounted, inject } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRouter, useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { UserFilled } from '@element-plus/icons-vue'
 import { useUserStore } from '@/stores/user'
 import { getUserBehavior } from '@/api/user'
 
 const router = useRouter()
+const route = useRoute()
 const userStore = useUserStore()
 const tracker = inject('$tracker')
 
@@ -130,7 +131,7 @@ const prefs = reactive({
 onMounted(async () => {
   if (!userStore.isLoggedIn) {
     ElMessage.warning('请先登录')
-    router.push('/login')
+    router.push({ path: '/login', query: { redirect: route.fullPath } })
     return
   }
   tracker?.track('page_view', { page_url: window.location.href })

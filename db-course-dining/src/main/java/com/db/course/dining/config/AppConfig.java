@@ -4,6 +4,8 @@ import com.db.course.common.entity.SnowflakeIdGenerator;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
+import org.springframework.web.client.RestTemplate;
 
 /**
  * Application-level bean configuration.
@@ -17,6 +19,14 @@ public class AppConfig {
 
     @Value("${snowflake.datacenter-id:0}")
     private long datacenterId;
+
+    @Bean
+    public RestTemplate restTemplate() {
+        SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
+        factory.setConnectTimeout(2000);
+        factory.setReadTimeout(3000);
+        return new RestTemplate(factory);
+    }
 
     @Bean
     public SnowflakeIdGenerator snowflakeIdGenerator() {

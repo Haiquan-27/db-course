@@ -5,31 +5,34 @@ import com.db.course.common.dto.RegisterRequest;
 import com.db.course.common.entity.SnowflakeIdGenerator;
 import com.db.course.common.entity.User;
 import com.db.course.dining.mapper.IdMappingMapper;
+import com.db.course.dining.mapper.OrderMapper;
+import com.db.course.dining.mapper.TrackEventMapper;
 import com.db.course.dining.mapper.UserMapper;
 import com.db.course.dining.service.UserService;
 import com.db.course.dining.vo.LoginResultVO;
 import com.db.course.dining.vo.UserBehaviorVO;
 import com.db.course.dining.vo.UserProfileVO;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.Collections;
+import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 
-/**
- * User service implementation with real MyBatis queries.
- *
- * Manages user registration, login, profile, preferences, and behavior data.
- * Uses Redis-backed token store for cross-Pod session management.
- */
 @Slf4j
 @Service
 @RequiredArgsConstructor
@@ -37,28 +40,27 @@ public class UserServiceImpl implements UserService {
 
     private final UserMapper userMapper;
     private final IdMappingMapper idMappingMapper;
+    private final OrderMapper orderMapper;
+    private final TrackEventMapper trackEventMapper;
     private final SnowflakeIdGenerator snowflakeIdGenerator;
     private final org.springframework.data.redis.core.StringRedisTemplate redisTemplate;
+    private final ObjectMapper objectMapper;
 
-    // Fallback in-memory store for test/edge-case scenarios where Redis is unavailable
     private final java.util.concurrent.ConcurrentHashMap<String, String> fallbackTokenStore = new java.util.concurrent.ConcurrentHashMap<>();
 
     private static final String TOKEN_KEY_PREFIX = "db-course:token:";
-    private static final long TOKEN_TTL_SECONDS = 604800; // 7 days
+    private static final long TOKEN_TTL_SECONDS = 604800;
 
     @Override
     @Transactional
     public LoginResultVO register(RegisterRequest request, String deviceId) {
-        // Check phone uniqueness
         if (userMapper.countByPhone(request.getPhone()) > 0) {
             throw new IllegalArgumentException("Phone number already registered: " + request.getPhone());
         }
 
-        // Generate user ID
         String userId = snowflakeIdGenerator.nextIdStr("u_");
         LocalDateTime now = LocalDateTime.now();
 
-        // Create user
         User user = new User();
         user.setUserId(userId);
         user.setPhone(request.getPhone());
@@ -68,15 +70,12 @@ public class UserServiceImpl implements UserService {
         user.setRegisterTime(now);
         userMapper.insert(user);
 
-        // Store password hash
         String passwordHash = hashPassword(request.getPassword());
         userMapper.updatePassword(userId, passwordHash);
 
-        // Generate token
         String token = UUID.randomUUID().toString().replace("-", "");
         storeToken(token, userId);
 
-        // Update ID mapping if deviceId is provided
         if (deviceId != null && !deviceId.isEmpty()) {
             var mapping = idMappingMapper.selectByDeviceId(deviceId);
             if (mapping != null) {
@@ -88,7 +87,6 @@ public class UserServiceImpl implements UserService {
         }
 
         log.info("User registered: userId={}, phone={}", userId, request.getPhone());
-
         return new LoginResultVO(userId, token, request.getNickname());
     }
 
@@ -100,20 +98,16 @@ public class UserServiceImpl implements UserService {
         }
 
         User user = userOpt.get();
-
-        // Verify password
         String passwordHash = hashPassword(request.getPassword());
         String storedHash = userMapper.selectPasswordByUserId(user.getUserId());
         if (storedHash == null || !storedHash.equals(passwordHash)) {
             throw new IllegalArgumentException("Invalid password");
         }
 
-        // Generate or reuse token
         String token = UUID.randomUUID().toString().replace("-", "");
         storeToken(token, user.getUserId());
 
         log.info("User login: userId={}, phone={}", user.getUserId(), request.getPhone());
-
         return new LoginResultVO(user.getUserId(), token, user.getNickname());
     }
 
@@ -131,47 +125,125 @@ public class UserServiceImpl implements UserService {
         vo.setAvatarUrl(user.getAvatarUrl());
         vo.setCity(user.getCity());
         vo.setDistrict(user.getDistrict());
-        // Preferences could be stored in extra field; return empty for now
-        vo.setPreferences("");
+        vo.setPreferences(parsePreferencesJson(user.getPreferencesJson()));
         return vo;
     }
 
     @Override
+    @Transactional
     public void updatePreferences(String userId, String preferences) {
         log.info("Update preferences: userId={}, preferences={}", userId, preferences);
+        userMapper.updatePreferencesJson(userId, preferences);
     }
 
     @Override
     public UserBehaviorVO getUserBehavior(String userId) {
-        // For teaching project, return empty behavior summary.
-        // In production, this would query track events and orders.
         UserBehaviorVO vo = new UserBehaviorVO();
-        vo.setRecentViews(Collections.emptyList());
-        vo.setRecentSearches(Collections.emptyList());
-        UserBehaviorVO.OrderStats stats = new UserBehaviorVO.OrderStats(0, "0.00", Collections.emptyMap());
+
+        List<Map<String, Object>> recentViews = trackEventMapper.selectRecentViewsByUserId(userId, 10);
+        List<UserBehaviorVO.ViewRecord> viewRecords = recentViews.stream().map(row -> {
+            UserBehaviorVO.ViewRecord r = new UserBehaviorVO.ViewRecord();
+            r.setRestaurantId((String) row.get("restaurant_id"));
+            r.setRestaurantName((String) row.get("restaurant_name"));
+            Object eventTime = row.get("event_time");
+            if (eventTime != null) {
+                String timeStr;
+                if (eventTime instanceof java.sql.Timestamp ts) {
+                    timeStr = ts.toLocalDateTime()
+                            .format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"));
+                } else if (eventTime instanceof LocalDateTime ldt) {
+                    timeStr = ldt.format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"));
+                } else {
+                    timeStr = eventTime.toString();
+                }
+                r.setViewTime(timeStr);
+            }
+            return r;
+        }).toList();
+        vo.setRecentViews(viewRecords);
+
+        List<String> recentSearches = trackEventMapper.selectRecentSearchKeywordsByUserId(userId, 10);
+        vo.setRecentSearches(recentSearches);
+
+        Map<String, Object> agg = orderMapper.aggregateUserOrderStats(userId);
+        Map<String, Integer> statusDistribution = new HashMap<>();
+        String[] statuses = {"pending", "paid", "cooking", "delivering",
+                "completed", "cancelled", "refunded"};
+        for (String s : statuses) {
+            statusDistribution.put(s, toInt(agg == null ? null : agg.get("status_" + s)));
+        }
+
+        int totalOrders = toInt(agg == null ? null : agg.get("total_orders"));
+        BigDecimal totalSpend = toBigDecimal(agg == null ? null : agg.get("total_spend"));
+
+        UserBehaviorVO.OrderStats stats = new UserBehaviorVO.OrderStats(
+                totalOrders,
+                totalSpend != null ? totalSpend.toPlainString() : "0.00",
+                statusDistribution
+        );
         vo.setOrderStats(stats);
         return vo;
     }
 
-    /**
-     * Validate a bearer token and return the user ID.
-     */
+    private static int toInt(Object v) {
+        if (v == null) return 0;
+        if (v instanceof Number n) return n.intValue();
+        try { return Integer.parseInt(v.toString()); } catch (NumberFormatException e) { return 0; }
+    }
+
+    private static BigDecimal toBigDecimal(Object v) {
+        if (v == null) return BigDecimal.ZERO;
+        if (v instanceof BigDecimal bd) return bd;
+        if (v instanceof Number n) return BigDecimal.valueOf(n.doubleValue());
+        try { return new BigDecimal(v.toString()); } catch (NumberFormatException e) { return BigDecimal.ZERO; }
+    }
+
     public String validateToken(String token) {
         try {
             String userId = redisTemplate.opsForValue().get(TOKEN_KEY_PREFIX + token);
-            if (userId != null) return userId;
+            if (userId != null) {
+                return userId;
+            }
         } catch (Exception e) {
-            log.debug("Redis token lookup failed, fallback to memory: {}", e.getMessage());
+            log.warn("Redis token lookup failed, using in-memory fallback (single-pod only!): {}", e.getMessage());
         }
-        return fallbackTokenStore.get(token);
+        String fallbackUserId = fallbackTokenStore.get(token);
+        if (fallbackUserId != null) {
+            log.warn("Token served from in-memory fallback — NOT safe in multi-pod deployments. token={} userId={}",
+                    token, fallbackUserId);
+        }
+        return fallbackUserId;
+    }
+
+    private Map<String, Object> parsePreferencesJson(String json) {
+        if (json == null || json.isEmpty()) {
+            return Collections.emptyMap();
+        }
+        try {
+            return objectMapper.readValue(json, new TypeReference<Map<String, Object>>() {});
+        } catch (JsonProcessingException e) {
+            log.debug("Failed to parse preferences JSON: {}", e.getMessage());
+            return Collections.emptyMap();
+        }
     }
 
     private void storeToken(String token, String userId) {
         try {
             redisTemplate.opsForValue().set(TOKEN_KEY_PREFIX + token, userId, TOKEN_TTL_SECONDS, TimeUnit.SECONDS);
         } catch (Exception e) {
-            log.debug("Redis token store failed, fallback to memory: {}", e.getMessage());
+            log.warn("Redis token store failed, using in-memory fallback (single-pod only!): {}", e.getMessage());
             fallbackTokenStore.put(token, userId);
+        }
+    }
+
+    @jakarta.annotation.PostConstruct
+    public void logRedisHealthOnStartup() {
+        try {
+            String pong = redisTemplate.getConnectionFactory().getConnection().ping();
+            log.info("Redis token store connected: {}", pong);
+        } catch (Exception e) {
+            log.error("Redis UNAVAILABLE at startup — token storage will use in-memory fallback. " +
+                    "Multi-pod deployments WILL break authentication. Reason: {}", e.getMessage());
         }
     }
 

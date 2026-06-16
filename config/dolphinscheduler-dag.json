@@ -7,7 +7,7 @@
     "tenantCode": "default",
     "warningGroupId": null,
     "globalParams": "[{\"prop\":\"biz_date\",\"direct\":\"IN\",\"type\":\"VARCHAR\",\"value\":\"${system.biz.date}\"},{\"prop\":\"hive_ods_db\",\"direct\":\"IN\",\"type\":\"VARCHAR\",\"value\":\"ods\"},{\"prop\":\"hive_dws_db\",\"direct\":\"IN\",\"type\":\"VARCHAR\",\"value\":\"dws\"},{\"prop\":\"hbase_table\",\"direct\":\"IN\",\"type\":\"VARCHAR\",\"value\":\"crowd:crowd_packet\"}]",
-    "locations": "{\"1001\":{\"name\":\"check_ods_partition\",\"targetarr\":\"\",\"x\":414,\"y\":84},\"1002\":{\"name\":\"spark_tag_extraction\",\"targetarr\":\"1001\",\"x\":272,\"y\":261},\"1003\":{\"name\":\"neo4j_graph_build\",\"targetarr\":\"1001\",\"x\":584,\"y\":261},\"1004\":{\"name\":\"spark_crowd_compute\",\"targetarr\":\"1002,1003\",\"x\":414,\"y\":440},\"1005\":{\"name\":\"redis_cache_warm\",\"targetarr\":\"1004\",\"x\":272,\"y\":617},\"1006\":{\"name\":\"neo4j_crowd_expand\",\"targetarr\":\"1004\",\"x\":586,\"y\":617}}",
+    "locations": "{\"1001\":{\"name\":\"check_ods_partition\",\"targetarr\":\"\",\"x\":414,\"y\":84},\"1002\":{\"name\":\"spark_tag_extraction\",\"targetarr\":\"1001\",\"x\":272,\"y\":261},\"1003\":{\"name\":\"neo4j_graph_build\",\"targetarr\":\"1001\",\"x\":584,\"y\":261},\"1004\":{\"name\":\"spark_crowd_compute\",\"targetarr\":\"1002,1003\",\"x\":414,\"y\":440},\"1005\":{\"name\":\"redis_cache_warm\",\"targetarr\":\"1004\",\"x\":200,\"y\":617},\"1007\":{\"name\":\"spark_als_rec\",\"targetarr\":\"1004\",\"x\":414,\"y\":617},\"1006\":{\"name\":\"neo4j_crowd_expand\",\"targetarr\":\"1004\",\"x\":628,\"y\":617}}",
     "connectStrategy": "AND",
     "timeout": 7200,
     "executionType": "PARALLEL"
@@ -285,6 +285,54 @@
           "name": "neo4j_crowd_expand",
           "taskType": "SHELL"
         }
+      },
+      {
+        "code": 1007,
+        "name": "spark_als_rec",
+        "description": "Spark ALS job: train implicit feedback matrix factorization model with crowd-augmented pseudo-ratings, generate top-N restaurant recommendations per user, write to Hive ADS and HBase.",
+        "taskType": "SPARK",
+        "taskParams": {
+          "localParams": [],
+          "rawScript": "",
+          "resourceList": [],
+          "mainClass": "com.db.course.spark.ALSRecJob",
+          "mainJar": {
+            "id": -1,
+            "fullName": "hdfs:///jars/spark-als-rec.jar",
+            "alias": "spark-als-rec.jar"
+          },
+          "mainArgs": "--dt ${biz_date} --als-rank 10 --als-iter 10 --top-n 50 --rec-window 30 --hbase-table-crowd ${hbase_table}",
+          "otherParams": null,
+          "deployMode": "cluster",
+          "driverCores": 4,
+          "driverMemory": "4G",
+          "numExecutors": 30,
+          "executorMemory": "8G",
+          "executorCores": 4,
+          "appName": "spark_als_rec_${biz_date}",
+          "programType": "JAVA",
+          "sparkVersion": "SPARK3",
+          "others": "--conf spark.sql.adaptive.enabled=true --conf spark.dynamicAllocation.enabled=true --conf spark.serializer=org.apache.spark.serializer.KryoSerializer",
+          "taskType": "SPARK"
+        },
+        "flag": "YES",
+        "taskPriority": "HIGH",
+        "workerGroup": "default",
+        "environmentCode": -1,
+        "failRetryTimes": 2,
+        "failRetryInterval": 120000,
+        "timeoutFlag": "OPEN",
+        "timeoutNotifyStrategy": "FAILED",
+        "timeout": 7200000,
+        "delayTime": 0,
+        "depRelation": "AND",
+        "taskGroupId": 0,
+        "taskGroupPriority": 0,
+        "taskDefinitionJsonObj": {
+          "code": 1007,
+          "name": "spark_als_rec",
+          "taskType": "SPARK"
+        }
       }
     ],
     "taskRelationJson": [
@@ -315,6 +363,10 @@
       {
         "preTaskCode": 1004,
         "postTaskCode": 1006
+      },
+      {
+        "preTaskCode": 1004,
+        "postTaskCode": 1007
       }
     ],
     "taskDefinitionJsonObj": {}

@@ -189,6 +189,33 @@ TBLPROPERTIES (
 
 DESCRIBE ads_crowd_packet;
 
+-- ---------------------------------------------------------------------------
+-- ads_als_rec — ALS personalized recommendation results
+-- One row per (user, restaurant, rank), with data provenance tracking.
+-- Populated by Spark ALSRecJob
+-- ---------------------------------------------------------------------------
+DROP TABLE IF EXISTS ads_als_rec;
+
+CREATE EXTERNAL TABLE ads_als_rec (
+    user_id           STRING,
+    restaurant_id     STRING,
+    predicted_rating  DOUBLE,
+    rank              INT,
+    data_source       STRING,   -- 'behavior', 'crowd_aug', 'mixed'
+    model_version     STRING,
+    rec_gen_date      STRING
+)
+PARTITIONED BY (dt STRING)
+STORED AS ORC
+LOCATION 'hdfs:///warehouse/ads/als_rec'
+TBLPROPERTIES (
+    'orc.compress' = 'SNAPPY',
+    'orc.bloom.filter.columns' = 'user_id,restaurant_id',
+    'external.table.purge' = 'true'
+);
+
+DESCRIBE ads_als_rec;
+
 -- =============================================================================
 -- Post-DDL verification
 -- =============================================================================

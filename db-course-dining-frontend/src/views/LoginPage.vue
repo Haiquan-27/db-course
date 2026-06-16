@@ -52,12 +52,13 @@
 
 <script setup>
 import { ref, reactive, inject } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRouter, useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { Iphone, Lock } from '@element-plus/icons-vue'
 import { useUserStore } from '@/stores/user'
 
 const router = useRouter()
+const route = useRoute()
 const userStore = useUserStore()
 const tracker = inject('$tracker')
 
@@ -93,7 +94,12 @@ async function handleLogin() {
         element_id: 'login_submit'
       })
       ElMessage.success('登录成功')
-      router.push('/')
+      const redirect = route.query.redirect
+      if (redirect) {
+        router.push(redirect)
+      } else {
+        router.push('/')
+      }
     } else {
       ElMessage.error('登录失败，请检查账号密码')
     }

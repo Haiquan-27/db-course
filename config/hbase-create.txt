@@ -99,7 +99,43 @@ split 'crowd:user_tag', ['\x02', '\x04', '\x06', '\x08']
 describe 'crowd:user_tag'
 
 -- ===========================================================================
--- 4. Verify all tables
+-- 4. Create als_rec table
+--    Stores per-user ALS Top-N restaurant recommendations.
+--    RowKey:  \x02<user_id_rev>
+--             (\x02 salt byte to distinguish from user_tag table which uses \x01)
+--    Column Family: rec
+--      rec:restaurant_ids    → JSON array of top 50 restaurant IDs
+--      rec:scores            → JSON array of corresponding predicted scores
+--      rec:data_sources      → JSON array of data source labels (behavior|crowd_aug|mixed)
+--      rec:gen_date          → generation date (yyyyMMdd)
+--      rec:model_version     → model version string
+--      rec:num_recs          → number of recommendations stored
+-- ===========================================================================
+create 'crowd:als_rec',
+  {NAME => 'rec',
+   VERSIONS => 1,
+   COMPRESSION => 'SNAPPY',
+   BLOOMFILTER => 'ROW',
+   DATA_BLOCK_ENCODING => 'FAST_DIFF',
+   BLOCKCACHE => true,
+   BLOCKSIZE => 65536,
+   TTL => '604800',             -- 7-day TTL, regenerated daily
+   IN_MEMORY => false}
+
+-- Pre-split: 4 regions for uniform user_id distribution
+-- RowKey = \x02 + reversed(user_id)
+-- Split points cover the key space
+-- Region 0: [\x02, \x03)
+-- Region 1: [\x03, \x05)
+-- Region 2: [\x05, \x07)
+-- Region 3: [\x07, \x09)
+-- Region 4: [\x09,  )
+split 'crowd:als_rec', ['\x03', '\x05', '\x07', '\x09']
+
+describe 'crowd:als_rec'
+
+-- ===========================================================================
+-- 5. Verify all tables
 -- ===========================================================================
 list_namespace_tables 'crowd'
 status 'detailed'
