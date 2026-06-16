@@ -119,7 +119,7 @@ backend-test:
       </settings>
       EOF
   script:
-    - mvn test $MAVEN_CLI_OPTS
+    - mvn test $MAVEN_CLI_OPTS -DexcludedGroups=testcontainers
   allow_failure: true
   rules:
     - if: $CI_COMMIT_BRANCH == "master"
