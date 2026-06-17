@@ -99,6 +99,7 @@ backend-build:
     expire_in: 1 day
   rules:
     - if: $CI_COMMIT_BRANCH == "master"
+    - if: $CI_COMMIT_BRANCH == "fix/remaining-issues"
     - if: $CI_MERGE_REQUEST_IID
 
 # ---------- 后端: 单元测试 (允许失败, 不阻塞镜像构建) ----------
