@@ -18,7 +18,7 @@ data:
     </configuration>
   core-site.xml: |
     <configuration>
-      <property><name>fs.defaultFS</name><value>hdfs://hdfs-namenode-svc:9000</value></property>
+      <property><name>fs.defaultFS</name><value>hdfs://10.100.1.114:9000</value></property>
     </configuration>
   seed-data.sql: |
     CREATE DATABASE IF NOT EXISTS ods; CREATE DATABASE IF NOT EXISTS dws; CREATE DATABASE IF NOT EXISTS ads;
@@ -60,9 +60,9 @@ spec:
             - |
               set -e
               SS="/opt/spark/bin/spark-sql --master local[4] \
-                --conf spark.hadoop.fs.defaultFS=hdfs://hdfs-namenode-svc:9000 \
+                --conf spark.hadoop.fs.defaultFS=hdfs://10.100.1.114:9000 \
                 --conf spark.hadoop.hive.metastore.uris=thrift://hive-metastore-svc:9083 \
-                --conf spark.sql.warehouse.dir=hdfs://hdfs-namenode-svc:9000/user/hive/warehouse"
+                --conf spark.sql.warehouse.dir=hdfs://10.100.1.114:9000/user/hive/warehouse"
               echo "Running seed data..."
               $SS -f /opt/config/seed-data.sql
               echo "Init done."
@@ -106,10 +106,10 @@ spec:
                 --master "local[4]" \
                 --packages org.apache.spark:spark-sql-kafka-0-10_2.12:3.5.0 \
                 --conf spark.jars.ivy=/tmp/ivy \
-                --conf spark.hadoop.fs.defaultFS=hdfs://hdfs-namenode-svc:9000 \
+                --conf spark.hadoop.fs.defaultFS=hdfs://10.100.1.114:9000 \
                 --conf spark.hadoop.hive.metastore.uris=thrift://hive-metastore-svc:9083 \
-                --conf spark.sql.warehouse.dir=hdfs://hdfs-namenode-svc:9000/user/hive/warehouse \
-                hdfs://hdfs-namenode-svc:9000/tmp/db-course-spark.jar \
+                --conf spark.sql.warehouse.dir=hdfs://10.100.1.114:9000/user/hive/warehouse \
+                hdfs://10.100.1.114:9000/tmp/db-course-spark.jar \
                 --dt 20260611 --bootstrap-servers kafka-svc:9092 --topic track-raw
           resources:
             requests: { cpu: "500m", memory: "4Gi" }
@@ -141,7 +141,7 @@ spec:
             - |
               set -e
               DT="20260611"
-              HDFS="hdfs://hdfs-namenode-svc:9000"
+              HDFS="hdfs://10.100.1.114:9000"
               HMS="thrift://hive-metastore-svc:9083"
               WAREHOUSE="${HDFS}/user/hive/warehouse"
               RM="yarn-resourcemanager-svc.bigdata-infra-mxk.svc.sspu.local"

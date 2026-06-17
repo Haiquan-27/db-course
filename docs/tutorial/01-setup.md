@@ -349,6 +349,125 @@ echo "=== System B API ===" && curl -s -o /dev/null -w "%{http_code}" http://loc
 
 ---
 
+## 11. DolphinScheduler 批处理流水线部署
+
+当所有中间件启动后，通过 `scripts/dolphinscheduler-orchestrate.py` 一键部署大数据批处理流水线到 DolphinScheduler。
+
+### 11.1 架构说明
+
+流水线由 **10 个独立 Workflow** 组成，每个可单独触发和重跑：
+
+```
+Spark 作业提交到 Serverless YARN @ 10.100.1.114:8032
+HDFS 读写指向 hdfs://10.100.1.114:9000
+Hive Metastore / Kafka / MySQL / HBase / Neo4j 继续使用 K8s 内部 DNS
+```
+
+**定时调度链** (Asia/Shanghai):
+
+| 时间 | Workflow | 执行方式 | 说明 |
+|------|----------|---------|------|
+| 02:00 | `kafka-to-ods` | Spark on YARN | Kafka 消费 → Hive ODS |
+| 02:30 | `tag-extraction` | Spark on YARN | ODS → 用户标签 DWS |
+| 03:00 | `crowd-compute` | Spark on YARN | 标签 → 15 种人群包 → HBase |
+| 03:00 | `neo4j-graph-build` | java -jar (本地) | MySQL → Neo4j 图谱 |
+| 04:00 | `als-rec` | Spark on YARN | ALS 推荐 → HBase |
+| 04:00 | `crowd-expand` | java -jar (本地) | Neo4j 图遍历扩展人群 |
+| 04:30 | `redis-cache-warm` | curl API | 人群包缓存预热 |
+
+**手动触发**:
+| Workflow | 说明 |
+|----------|------|
+| `init-hive-tables` | Hive DDL 建库建表 (首次运行) |
+| `flink-streaming-etl` | Flink 流式 ETL Job 部署 |
+| `data-generator` | Node.js 测试数据生成 |
+
+### 11.2 前置条件
+
+在运行编排脚本之前，确保：
+
+1. **DS worker 节点网络可达 YARN/HDFS**:
+   ```bash
+   # 验证 YARN 连通性 (需先安装 Hadoop 客户端)
+   yarn node -list
+   # 预期: 列出 3 个 NodeManager
+
+   # 验证 HDFS 连通性
+   hdfs dfs -ls /
+   ```
+
+2. **Spark JAR 已上传到 HDFS**:
+   ```bash
+   hdfs dfs -mkdir -p /tmp /user/spark
+   hdfs dfs -put db-course-spark/target/db-course-spark-1.0.jar /tmp/
+   ```
+
+3. **spark-jars.zip 已上传到 HDFS** (加速 YARN 分发):
+   ```bash
+   cd $SPARK_HOME/jars && zip -q /tmp/spark-jars.zip *.jar
+   hdfs dfs -put -f /tmp/spark-jars.zip /user/spark/
+   ```
+
+4. **Kafka connector JAR 已上传**:
+   ```bash
+   hdfs dfs -put spark-sql-kafka-0-10_2.12-3.5.0.jar /user/spark/
+   ```
+
+### 11.3 一键部署
+
+```bash
+cd /home/xmg333/db-course
+
+# 首次部署: 清理旧 workflow + 创建全部 10 个 workflow + 上线调度
+python3 scripts/dolphinscheduler-orchestrate.py --clean
+
+# 后续更新 (不清除已有 workflow, 仅更新)
+python3 scripts/dolphinscheduler-orchestrate.py
+
+# 仅创建不发布
+python3 scripts/dolphinscheduler-orchestrate.py --skip-release --skip-schedule
+```
+
+**预期输出**: 10 个 Workflow 全部创建成功，状态为 `ONLINE`，7 个定时调度已激活。
+
+### 11.4 手动触发验证
+
+在 DolphinScheduler Web UI (`http://dolphinscheduler.bbt.sspu.edu.cn/dolphinscheduler`) 中：
+
+1. **首次运行**: 手动触发 `init-hive-tables` → 确认 Hive 表创建成功
+2. **数据准备**: 手动触发 `data-generator` → 生成测试数据
+3. **启动流式**: 手动触发 `flink-streaming-etl` → Flink Job 开始消费 Kafka
+4. **跑批验证**: 手动触发 `kafka-to-ods` → `tag-extraction` → `crowd-compute`，验证结果
+
+```bash
+# 验证 Hive 表
+hive -e "SHOW TABLES IN ods; SHOW TABLES IN dws; SHOW TABLES IN ads;"
+
+# 验证人群包
+hbase shell -n <<EOF
+count 'crowd:crowd_packet'
+EOF
+
+# 验证 ALS 推荐
+hbase shell -n <<EOF
+count 'crowd:als_rec'
+EOF
+```
+
+### 11.5 独立重跑
+
+每个 Workflow 可独立触发，无需重跑整个流水线：
+
+| 场景 | 操作 |
+|------|------|
+| 仅重跑人群计算 | DS UI → `crowd-compute` → 手动触发 |
+| 重跑某天数据 | DS UI → 对应 Workflow → 补数 (设置自定义 biz_date) |
+| 重建 Neo4j 图 | DS UI → `neo4j-graph-build` → 手动触发 |
+| 修复 Hive 表结构 | DS UI → `init-hive-tables` → 手动触发 |
+| 重新生成测试数据 | DS UI → `data-generator` → 手动触发 |
+
+---
+
 ## 下一步
 
 环境搭建完成后，进入 [教程 2: 点餐平台](02-dining-platform.md) 了解系统A的完整功能。
