@@ -45,6 +45,12 @@ TOKEN = "7688403157ba1d4f13048d00f7c332c6"
 PROJECT_CODE = 176241325779040
 PROJECT_NAME = "bigdata-mxk"
 
+# GitLab CI artifacts (worker pulls JARs from here)
+GITLAB_URL = "http://git.bbt.sspu.edu.cn"
+GITLAB_TOKEN = "glpat-V1-dDwvImLb2EoyTd3DFs286MQp1OjEH.01.0w15l7f8i"
+GITLAB_PROJECT = "jxy1%2Fdb-course"
+GITLAB_ARTIFACT_BRANCH = "master"  # pull JARs from latest master pipeline
+
 # Serverless YARN cluster (10.100.1.114)
 HDFS_NN = "hdfs://10.100.1.114:9000"
 YARN_RM = "10.100.1.114:8032"
@@ -159,6 +165,42 @@ def api_delete(path, params=None):
         print(f"  Error on DELETE {path}: {e}")
         return {"code": -1, "msg": str(e), "data": None, "failed": True, "success": False}
 
+
+# ============================================================
+# Shell helper: download JAR from CI + upload to HDFS
+# ============================================================
+
+_CI_PULL_SHELL = rf'''# --- CI artifact helper ---
+CI_URL="{GITLAB_URL}/api/v4/projects/{GITLAB_PROJECT}"
+CI_TOKEN="{GITLAB_TOKEN}"
+CI_BRANCH="{GITLAB_ARTIFACT_BRANCH}"
+
+ci_pull() {{
+  local artifact_path="$1" job_name="$2" output="$3"
+  if [ -f "$output" ] && [ $(stat -c%s "$output" 2>/dev/null) -gt 1000000 ]; then
+    echo "  CI pull: $output cached ($(stat -c%s "$output") bytes)"
+    return 0
+  fi
+  echo "  CI pull: downloading $artifact_path (job=$job_name)..."
+  curl -sL --max-time 300 --header "PRIVATE-TOKEN: $CI_TOKEN" \
+    "${{CI_URL}}/jobs/artifacts/${{CI_BRANCH}}/raw/${{artifact_path}}?job=${{job_name}}" \
+    -o "$output"
+  local sz=$(stat -c%s "$output" 2>/dev/null)
+  echo "  CI pull: $output $sz bytes"
+}}
+
+hdfs_put() {{
+  local local_file="$1" hdfs_path="$2"
+  local hdfs_size=$(curl -s "http://10.100.1.114:9870/webhdfs/v1${{hdfs_path}}?op=GETFILESTATUS" 2>/dev/null | python3 -c "import sys,json; print(json.load(sys.stdin).get('FileStatus',{{}}).get('length',0))" 2>/dev/null || echo "0")
+  if [ "$hdfs_size" -gt 1000000 ] 2>/dev/null; then
+    echo "  HDFS: $hdfs_path already exists ($hdfs_size bytes)"
+    return 0
+  fi
+  echo "  HDFS: uploading to $hdfs_path..."
+  java -cp "/tmp/hdfs-upload.jar" HdfsPut "$local_file" "hdfs://10.100.1.114:9000$hdfs_path" 2>&1 || echo "  WARN: HDFS upload failed, continuing anyway"
+}}
+# --- end helpers ---
+'''
 
 # ============================================================
 # Spark YARN Base Configuration Helper
@@ -531,13 +573,18 @@ export JAVA_HOME=/opt/java/openjdk
 export SPARK_HOME=/opt
 DT=$(date +%Y%m%d)
 
+{_CI_PULL_SHELL}
+
+SPARK_JAR=/tmp/db-course-spark.jar
+ci_pull "db-course-spark/target/db-course-spark-1.0.0.jar" "backend-build" "$SPARK_JAR"
+
 {yarn_base}
 
 echo "=== Running KafkaToOdsJob for dt=$DT ==="
 $SPARK_HOME/bin/spark-submit $SPARK_YARN_BASE \
   --jars hdfs://10.100.1.114:9000/tmp/spark-sql-kafka-0-10_2.13-3.5.0.jar \
   --class com.db.course.spark.KafkaToOdsJob \
-  {SPARK_JAR_PATH} \
+  $SPARK_JAR \
   --dt $DT --bootstrap-servers {KAFKA_BROKERS} --topic track-raw
 echo "KafkaToOdsJob completed (exit=$?)"
 '''
@@ -574,15 +621,20 @@ def create_tag_extraction_workflow():
     tag_extraction_shell = rf'''#!/bin/bash
 set -e
 export JAVA_HOME=/opt/java/openjdk
+export SPARK_HOME=/opt
 DT=$(date +%Y%m%d)
+
+{_CI_PULL_SHELL}
+
+SPARK_JAR=/tmp/db-course-spark.jar
+ci_pull "db-course-spark/target/db-course-spark-1.0.0.jar" "backend-build" "$SPARK_JAR"
 
 {yarn_base}
 
 echo "=== Running TagExtractionJob for dt=$DT ==="
-export SPARK_HOME=/opt
 $SPARK_HOME/bin/spark-submit $SPARK_YARN_BASE \
   --class com.db.course.spark.TagExtractionJob \
-  {SPARK_JAR_PATH} --dt $DT --hive-db dws
+  $SPARK_JAR --dt $DT --hive-db dws
 echo "TagExtractionJob completed (exit=$?)"
 '''
 
@@ -628,15 +680,20 @@ def create_crowd_compute_workflow():
     crowd_compute_shell = rf'''#!/bin/bash
 set -e
 export JAVA_HOME=/opt/java/openjdk
+export SPARK_HOME=/opt
 DT=$(date +%Y%m%d)
+
+{_CI_PULL_SHELL}
+
+SPARK_JAR=/tmp/db-course-spark.jar
+ci_pull "db-course-spark/target/db-course-spark-1.0.0.jar" "backend-build" "$SPARK_JAR"
 
 {yarn_base}
 
 echo "=== Running CrowdComputeJob for dt=$DT ==="
-export SPARK_HOME=/opt
 $SPARK_HOME/bin/spark-submit $SPARK_YARN_BASE \
   --class com.db.course.spark.CrowdComputeJob \
-  {SPARK_JAR_PATH} --dt ${{DT}} \
+  $SPARK_JAR --dt ${{DT}} \
   --hbase-namespace default --hbase-table crowd_packet \
   --hbase-zookeeper-quorum {HBASE_ZK} --zookeeper-znode-parent {HBASE_ZK_ZNODE} \
   --mysql-url "{MYSQL_URL}" --mysql-user {MYSQL_USER} --mysql-password {MYSQL_PASS} \
@@ -679,10 +736,11 @@ set -e
 export JAVA_HOME=/opt/java/openjdk
 DT=$(date +%Y%m%d)
 
-echo "=== Downloading neo4j JAR from HDFS ==="
+{_CI_PULL_SHELL}
+
 NEO4J_JAR=/tmp/db-course-neo4j.jar
-curl -s -L "http://10.100.1.114:9870/webhdfs/v1/tmp/db-course-neo4j.jar?op=OPEN" -o $NEO4J_JAR 2>/dev/null
-ls -la $NEO4J_JAR || echo "WARN: cannot download neo4j JAR from HDFS"
+ci_pull "db-course-neo4j/target/db-course-neo4j-1.0.0.jar" "backend-build" "$NEO4J_JAR"
+
 echo "=== Running GraphBuildJob for dt=$DT ==="
 java -jar $NEO4J_JAR \
   --dt $DT \
@@ -739,15 +797,20 @@ def create_als_rec_workflow():
     als_rec_shell = rf'''#!/bin/bash
 set -e
 export JAVA_HOME=/opt/java/openjdk
+export SPARK_HOME=/opt
 DT=$(date +%Y%m%d)
+
+{_CI_PULL_SHELL}
+
+SPARK_JAR=/tmp/db-course-spark.jar
+ci_pull "db-course-spark/target/db-course-spark-1.0.0.jar" "backend-build" "$SPARK_JAR"
 
 {yarn_base}
 
 echo "=== Running ALSRecJob for dt=$DT ==="
-export SPARK_HOME=/opt
 $SPARK_HOME/bin/spark-submit $SPARK_YARN_BASE \
   --class com.db.course.spark.ALSRecJob \
-  {SPARK_JAR_PATH} --dt ${{DT}} \
+  $SPARK_JAR --dt ${{DT}} \
   --rec-window 30 --als-rank 10 --als-iter 10 --top-n 50 \
   --hbase-zookeeper-quorum {HBASE_ZK} --zookeeper-znode-parent {HBASE_ZK_ZNODE}
 echo "ALSRecJob completed (exit=$?)"
@@ -784,6 +847,11 @@ set -e
 export JAVA_HOME=/opt/java/openjdk
 DT=$(date +%Y%m%d)
 
+{_CI_PULL_SHELL}
+
+NEO4J_JAR=/tmp/db-course-neo4j.jar
+ci_pull "db-course-neo4j/target/db-course-neo4j-1.0.0.jar" "backend-build" "$NEO4J_JAR"
+
 CROWD_ID=$(mysql -h mysql-svc.bigdata-infra-mxk.svc.cluster.local -u root -proot db_course -N -e \
   "SELECT crowd_id FROM t_crowd_meta WHERE storage_type='hbase' ORDER BY gen_time DESC LIMIT 1" 2>/dev/null)
 
@@ -798,7 +866,7 @@ echo "=== Running CrowdExpandProcedure ==="
 echo "  Source crowd: $CROWD_ID"
 echo "  Output crowd: $OUTPUT_ID"
 
-java -cp /opt/db-course/db-course-neo4j-1.0.0.jar \
+java -cp $NEO4J_JAR \
   com.db.course.neo4j.job.CrowdExpandProcedure \
   "$CROWD_ID" 2 co_visit 500000 "$OUTPUT_ID" \
   --hbase-table default:crowd_packet \
