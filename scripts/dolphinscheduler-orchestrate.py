@@ -189,9 +189,17 @@ ci_pull() {{
     return 0
   fi
   echo "  CI pull: downloading $artifact_path (job=$job_name, sha=$latest_sha)..."
-  curl -sL --max-time 300 --header "PRIVATE-TOKEN: $CI_TOKEN" \
-    "${{CI_URL}}/jobs/artifacts/${{CI_BRANCH}}/raw/${{artifact_path}}?job=${{job_name}}" \
-    -o "$output"
+  for attempt in 1 2 3; do
+    curl -sL --max-time 300 --header "PRIVATE-TOKEN: $CI_TOKEN" \
+      "${{CI_URL}}/jobs/artifacts/${{CI_BRANCH}}/raw/${{artifact_path}}?job=${{job_name}}" \
+      -o "$output"
+    # Verify zip integrity (JARs are zips)
+    if unzip -t "$output" >/dev/null 2>&1 || jar tf "$output" >/dev/null 2>&1; then
+      break
+    fi
+    echo "  CI pull: corrupt download (attempt $attempt), retrying..."
+    rm -f "$output"
+  done
   echo "$latest_sha" > "$sha_file"
   echo "  CI pull: $output $(stat -c%s "$output" 2>/dev/null) bytes"
 }}
@@ -741,7 +749,7 @@ def create_neo4j_graph_build_workflow():
 
     neo4j_graph_build_shell = rf'''#!/bin/bash
 set -e
-export JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64
+export JAVA_HOME=/opt/java/openjdk
 DT=$(date +%Y%m%d)
 
 {_CI_PULL_SHELL}
@@ -755,7 +763,7 @@ $JAVA_HOME/bin/java -jar $NEO4J_JAR \
   --neo4j-uri {NEO4J_URI} \
   --neo4j-user {NEO4J_USER} \
   --neo4j-password {NEO4J_PASS} \
-  --mysql-url "jdbc:mysql://mysql-svc.bigdata-infra-mxk.svc.cluster.local:3306/db_course?user={MYSQL_USER}&password={MYSQL_PASS}&useSSL=false&serverTimezone=Asia/Shanghai"
+  --mysql-url "jdbc:mysql://mysql-svc.bigdata-infra-mxk.svc.cluster.local:3306/db_course?user={MYSQL_USER}&password={MYSQL_PASS}&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Shanghai"
 echo "GraphBuildJob completed (exit=$?)"
 '''
 
@@ -853,7 +861,7 @@ def create_crowd_expand_workflow():
 
     crowd_expand_shell = rf'''#!/bin/bash
 set -e
-export JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64
+export JAVA_HOME=/opt/java/openjdk
 DT=$(date +%Y%m%d)
 
 {_CI_PULL_SHELL}
@@ -961,7 +969,7 @@ def create_flink_streaming_etl_workflow():
 
     flink_deploy_shell = rf'''#!/bin/bash
 set -e
-export JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64
+export JAVA_HOME=/opt/java/openjdk
 export FLINK_HOME=/opt
 export HADOOP_CONF_DIR=/opt
 export HADOOP_CLASSPATH=$(find /opt/jars -name "hadoop-*.jar" -o -name "guava-*.jar" | tr "\n" ":")
