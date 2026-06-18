@@ -30,6 +30,17 @@
         <dependency>
             <groupId>com.db.course</groupId>
             <artifactId>db-course-common</artifactId>
+            <exclusions>
+                <!-- Flink runs on JDK 8; Spring Boot 3.2 is JDK 17-only -->
+                <exclusion>
+                    <groupId>org.springframework.boot</groupId>
+                    <artifactId>spring-boot-starter-web</artifactId>
+                </exclusion>
+                <exclusion>
+                    <groupId>org.springframework.boot</groupId>
+                    <artifactId>spring-boot-starter-validation</artifactId>
+                </exclusion>
+            </exclusions>
         </dependency>
 
         <!-- Flink core (JDK 8 compatible) -->
