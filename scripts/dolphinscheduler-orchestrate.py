@@ -806,7 +806,7 @@ def create_als_rec_workflow():
         extra_confs=[
             f'spark.hadoop.hbase.zookeeper.quorum={HBASE_ZK}',
             f'spark.hadoop.zookeeper.znode.parent={HBASE_ZK_ZNODE}',
-            f'spark.hadoop.hbase.rootdir=hdfs://10.100.1.114:9000/hbase',
+            f'spark.hadoop.hbase.rootdir=hdfs://hdfs-namenode-svc.{_NS}:9000/hbase',
             'spark.sql.adaptive.enabled=true',
             'spark.sql.adaptive.coalescePartitions.enabled=true',
             'spark.sql.adaptive.skewJoin.enabled=true',
@@ -832,6 +832,7 @@ $SPARK_HOME/bin/spark-submit $SPARK_YARN_BASE \
   --class com.db.course.spark.ALSRecJob \
   $SPARK_JAR --dt ${{DT}} \
   --rec-window 30 --als-rank 10 --als-iter 10 --top-n 50 \
+  --hbase-namespace default --hbase-table-crowd crowd_packet --hbase-table-als als_rec \
   --hbase-zookeeper-quorum {HBASE_ZK} --zookeeper-znode-parent {HBASE_ZK_ZNODE}
 echo "ALSRecJob completed (exit=$?)"
 '''
