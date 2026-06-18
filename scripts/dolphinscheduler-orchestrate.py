@@ -502,9 +502,12 @@ $SPARK_HOME/bin/spark-sql --master local[4] \
   --conf spark.sql.warehouse.dir=$WH \
   --conf spark.sql.catalogImplementation=hive \
   -e "
-CREATE DATABASE IF NOT EXISTS ods LOCATION '$WH/ods.db';
-CREATE DATABASE IF NOT EXISTS dws LOCATION '$WH/dws.db';
-CREATE DATABASE IF NOT EXISTS ads LOCATION '$WH/ads.db';
+DROP DATABASE IF EXISTS ods CASCADE;
+DROP DATABASE IF EXISTS dws CASCADE;
+DROP DATABASE IF EXISTS ads CASCADE;
+CREATE DATABASE ods LOCATION '$WH/ods.db';
+CREATE DATABASE dws LOCATION '$WH/dws.db';
+CREATE DATABASE ads LOCATION '$WH/ads.db';
 
 CREATE TABLE IF NOT EXISTS ods.ods_track_event (
   event_id STRING, device_id STRING, user_id STRING, event_type STRING,
