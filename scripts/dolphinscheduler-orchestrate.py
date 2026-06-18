@@ -654,7 +654,8 @@ echo "=== Running MySQLToOdsJob (dimension sync) for dt=$DT ==="
 $SPARK_HOME/bin/spark-submit $SPARK_YARN_BASE \
   --class com.db.course.spark.MySQLToOdsJob \
   $SPARK_JAR --dt $DT \
-  --mysql-url "{MYSQL_URL}" --hive-db ods
+  --mysql-url "jdbc:mysql://mysql-svc.{_NS}:3306/db_course_dining" \
+  --mysql-user {MYSQL_USER} --mysql-password {MYSQL_PASS} --hive-db ods
 echo "MySQLToOdsJob completed (exit=$?)"
 '''
 
