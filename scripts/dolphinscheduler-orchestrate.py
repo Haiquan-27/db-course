@@ -65,7 +65,7 @@ MYSQL_USER = "root"
 MYSQL_PASS = "root"
 NEO4J_URI = f"bolt://graphdb-svc.{_NS}:7687"
 NEO4J_USER = "neo4j"
-NEO4J_PASS = "neo4j"
+NEO4J_PASS = "password"
 HBASE_ZK = f"zookeeper-svc.{_NS}:2181"
 HBASE_ZK_ZNODE = "/hbase"
 REDIS_HOST = f"redis-svc.{_NS}"
@@ -975,10 +975,10 @@ echo "=== Submitting Flink TrackEventEtlJob to YARN ==="
 $FLINK_HOME/bin/flink run \
   -d \
   -m yarn-cluster \
-  -yn 2 \
-  -ys 4 \
+  -p 4 \
   -yjm 1024 \
   -ytm 2048 \
+  -ys 4 \
   -yqu root.default \
   -c com.db.course.flink.TrackEventEtlJob \
   $FLINK_JAR \
