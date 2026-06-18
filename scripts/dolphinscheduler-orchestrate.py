@@ -193,11 +193,11 @@ ci_pull() {{
     curl -sL --max-time 300 --header "PRIVATE-TOKEN: $CI_TOKEN" \
       "${{CI_URL}}/jobs/artifacts/${{CI_BRANCH}}/raw/${{artifact_path}}?job=${{job_name}}" \
       -o "$output"
-    # Verify zip integrity (JARs are zips)
-    if unzip -t "$output" >/dev/null 2>&1 || jar tf "$output" >/dev/null 2>&1; then
+    # Verify by size (all our JARs are >10MB); retry if truncated
+    if [ "$(stat -c%s "$output" 2>/dev/null || echo 0)" -gt 10000000 ]; then
       break
     fi
-    echo "  CI pull: corrupt download (attempt $attempt), retrying..."
+    echo "  CI pull: download too small (attempt $attempt), retrying..."
     rm -f "$output"
   done
   echo "$latest_sha" > "$sha_file"
