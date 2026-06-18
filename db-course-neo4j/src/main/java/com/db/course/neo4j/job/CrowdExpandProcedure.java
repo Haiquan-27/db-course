@@ -285,15 +285,17 @@ public class CrowdExpandProcedure {
      * Build the Cypher relationship path pattern based on expand type.
      */
     private String buildRelationshipPattern(String expandType) {
-        return switch (expandType.toLowerCase()) {
-            case "co_visit" -> "[:CO_VISIT*1.." + depth + "]";
-            case "co_taste" -> "[:CO_TASTE*1.." + depth + "]";
-            case "both" -> "[:CO_VISIT|CO_TASTE*1.." + depth + "]";
-            default -> {
+        switch (expandType.toLowerCase()) {
+            case "co_visit":
+                return "[:CO_VISIT*1.." + depth + "]";
+            case "co_taste":
+                return "[:CO_TASTE*1.." + depth + "]";
+            case "both":
+                return "[:CO_VISIT|CO_TASTE*1.." + depth + "]";
+            default:
                 log.warn("Unknown expandType '{}', defaulting to CO_VISIT", expandType);
-                yield "[:CO_VISIT*1.." + depth + "]";
-            }
-        };
+                return "[:CO_VISIT*1.." + depth + "]";
+        }
     }
 
     /**
