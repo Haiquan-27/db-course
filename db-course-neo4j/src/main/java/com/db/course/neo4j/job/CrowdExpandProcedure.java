@@ -312,11 +312,10 @@ public class CrowdExpandProcedure {
                 "RETURN DISTINCT similar.user_id AS userId " +
                 "LIMIT $limit";
 
-        Map<String, Object> params = Map.of(
-                "seedId", seedId,
-                "seedSet", new ArrayList<>(seedSet),
-                "limit", remainingLimit
-        );
+        Map<String, Object> params = new java.util.HashMap<>();
+        params.put("seedId", seedId);
+        params.put("seedSet", new ArrayList<>(seedSet));
+        params.put("limit", remainingLimit);
 
         try (Session session = neo4jDriver.session(SessionConfig.forDatabase("neo4j"))) {
             return session.executeRead(tx -> {
