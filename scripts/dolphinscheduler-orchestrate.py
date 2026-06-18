@@ -184,7 +184,7 @@ ci_pull() {{
     python3 -c "import sys,json; print(json.load(sys.stdin).get('commit',{{}}).get('id','')[:8])" 2>/dev/null)
   local sha_file="${{output}}.sha"
   local cached_sha=$(cat "$sha_file" 2>/dev/null)
-  if [ -f "$output" ] && [ "$(stat -c%s "$output" 2>/dev/null)" -gt 1000000 ] && [ "$latest_sha" = "$cached_sha" ]; then
+  if [ -f "$output" ] && [ "$(stat -c%s "$output" 2>/dev/null)" -gt 1000000 ] && [ -n "$latest_sha" ] && [ "$latest_sha" = "$cached_sha" ]; then
     echo "  CI pull: $output cached (sha=$cached_sha)"
     return 0
   fi
@@ -741,7 +741,7 @@ def create_neo4j_graph_build_workflow():
 
     neo4j_graph_build_shell = rf'''#!/bin/bash
 set -e
-export JAVA_HOME=/opt/java/openjdk
+export JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64
 DT=$(date +%Y%m%d)
 
 {_CI_PULL_SHELL}
@@ -853,7 +853,7 @@ def create_crowd_expand_workflow():
 
     crowd_expand_shell = rf'''#!/bin/bash
 set -e
-export JAVA_HOME=/opt/java/openjdk
+export JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64
 DT=$(date +%Y%m%d)
 
 {_CI_PULL_SHELL}
@@ -961,7 +961,7 @@ def create_flink_streaming_etl_workflow():
 
     flink_deploy_shell = rf'''#!/bin/bash
 set -e
-export JAVA_HOME=/opt/java/openjdk
+export JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64
 export FLINK_HOME=/opt
 export HADOOP_CONF_DIR=/opt
 export HADOOP_CLASSPATH=$(find /opt/jars -name "hadoop-*.jar" -o -name "guava-*.jar" | tr "\n" ":")
