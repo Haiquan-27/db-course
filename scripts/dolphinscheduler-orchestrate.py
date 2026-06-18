@@ -177,16 +177,23 @@ CI_BRANCH="{GITLAB_ARTIFACT_BRANCH}"
 
 ci_pull() {{
   local artifact_path="$1" job_name="$2" output="$3"
-  if [ -f "$output" ] && [ $(stat -c%s "$output" 2>/dev/null) -gt 1000000 ]; then
-    echo "  CI pull: $output cached ($(stat -c%s "$output") bytes)"
+  # Cache by commit SHA: re-download only when branch HEAD changed
+  local branch_enc="${{CI_BRANCH//\//%2F}}"
+  local latest_sha=$(curl -s --max-time 15 --header "PRIVATE-TOKEN: $CI_TOKEN" \
+    "${{CI_URL}}/repository/branches/${{branch_enc}}" 2>/dev/null | \
+    python3 -c "import sys,json; print(json.load(sys.stdin).get('commit',{{}}).get('id','')[:8])" 2>/dev/null)
+  local sha_file="${{output}}.sha"
+  local cached_sha=$(cat "$sha_file" 2>/dev/null)
+  if [ -f "$output" ] && [ "$(stat -c%s "$output" 2>/dev/null)" -gt 1000000 ] && [ "$latest_sha" = "$cached_sha" ]; then
+    echo "  CI pull: $output cached (sha=$cached_sha)"
     return 0
   fi
-  echo "  CI pull: downloading $artifact_path (job=$job_name)..."
+  echo "  CI pull: downloading $artifact_path (job=$job_name, sha=$latest_sha)..."
   curl -sL --max-time 300 --header "PRIVATE-TOKEN: $CI_TOKEN" \
     "${{CI_URL}}/jobs/artifacts/${{CI_BRANCH}}/raw/${{artifact_path}}?job=${{job_name}}" \
     -o "$output"
-  local sz=$(stat -c%s "$output" 2>/dev/null)
-  echo "  CI pull: $output $sz bytes"
+  echo "$latest_sha" > "$sha_file"
+  echo "  CI pull: $output $(stat -c%s "$output" 2>/dev/null) bytes"
 }}
 
 hdfs_put() {{
