@@ -228,7 +228,7 @@ public class GraphBuildJob {
                 "    u.district = row.district, " +
                 "    u.device_id = row.deviceId";
 
-        Neo4jConnectionManager.executeWrite(neo4jDriver, cypher, Map.of("rows", rows));
+        Neo4jConnectionManager.executeWrite(neo4jDriver, cypher, java.util.Collections.singletonMap("rows", rows));
     }
 
     // ========================================================================
@@ -286,7 +286,7 @@ public class GraphBuildJob {
                 "    r.district = row.district, " +
                 "    r.tags = row.tags";
 
-        Neo4jConnectionManager.executeWrite(neo4jDriver, cypher, Map.of("rows", rows));
+        Neo4jConnectionManager.executeWrite(neo4jDriver, cypher, java.util.Collections.singletonMap("rows", rows));
     }
 
     // ========================================================================
@@ -332,7 +332,7 @@ public class GraphBuildJob {
         if (!cuisineRows.isEmpty()) {
             Neo4jConnectionManager.executeWrite(neo4jDriver,
                     "UNWIND $rows AS row MERGE (c:Cuisine {name: row.name})",
-                    Map.of("rows", cuisineRows));
+                    java.util.Collections.singletonMap("rows", cuisineRows));
             log.info("  Created {} Cuisine nodes", cuisineRows.size());
         }
 
@@ -366,7 +366,7 @@ public class GraphBuildJob {
                 "MATCH (c:Cuisine {name: rel.cuisineType}) " +
                 "MERGE (r)-[:BELONGS_TO]->(c)";
 
-        Neo4jConnectionManager.executeWrite(neo4jDriver, cypher, Map.of("rels", rels));
+        Neo4jConnectionManager.executeWrite(neo4jDriver, cypher, java.util.Collections.singletonMap("rels", rels));
     }
 
     // ========================================================================
@@ -415,7 +415,7 @@ public class GraphBuildJob {
         if (!tasteRows.isEmpty()) {
             Neo4jConnectionManager.executeWrite(neo4jDriver,
                     "UNWIND $rows AS row MERGE (t:Taste {name: row.name})",
-                    Map.of("rows", tasteRows));
+                    java.util.Collections.singletonMap("rows", tasteRows));
             log.info("  Created {} Taste nodes", tasteRows.size());
         }
 
@@ -457,7 +457,7 @@ public class GraphBuildJob {
                 "MATCH (t:Taste {name: rel.tasteName}) " +
                 "MERGE (r)-[:HAS_TASTE]->(t)";
 
-        Neo4jConnectionManager.executeWrite(neo4jDriver, cypher, Map.of("rels", rels));
+        Neo4jConnectionManager.executeWrite(neo4jDriver, cypher, java.util.Collections.singletonMap("rels", rels));
     }
 
     /**
@@ -498,7 +498,7 @@ public class GraphBuildJob {
 
             Neo4jConnectionManager.executeWrite(neo4jDriver,
                     "UNWIND $rows AS row MERGE (s:Scene {name: row.name})",
-                    Map.of("rows", sceneRows));
+                    java.util.Collections.singletonMap("rows", sceneRows));
             log.info("  Created {} Scene nodes", sceneRows.size());
         }
     }
@@ -562,7 +562,7 @@ public class GraphBuildJob {
                 "MERGE (u1)-[c:CO_VISIT {common_restaurant: row.commonRestaurant}]->(u2) " +
                 "SET c.count = row.count";
 
-        Neo4jConnectionManager.executeWrite(neo4jDriver, cypher, Map.of("rows", rows));
+        Neo4jConnectionManager.executeWrite(neo4jDriver, cypher, java.util.Collections.singletonMap("rows", rows));
     }
 
     // ========================================================================
@@ -668,7 +668,7 @@ public class GraphBuildJob {
                 "MATCH (u2:User {user_id: row.userId2}) " +
                 "MERGE (u1)-[c:CO_TASTE]->(u2) " +
                 "SET c.taste = 'similar', c.similarity = row.similarity";
-        Neo4jConnectionManager.executeWrite(neo4jDriver, cypher, Map.of("rows", rows));
+        Neo4jConnectionManager.executeWrite(neo4jDriver, cypher, java.util.Collections.singletonMap("rows", rows));
         return rows.size();
     }
 
@@ -734,7 +734,7 @@ public class GraphBuildJob {
                 "SET v.count = row.count, " +
                 "    v.last_time = row.lastTime";
 
-        Neo4jConnectionManager.executeWrite(neo4jDriver, cypher, Map.of("rows", rows));
+        Neo4jConnectionManager.executeWrite(neo4jDriver, cypher, java.util.Collections.singletonMap("rows", rows));
     }
 
     private int buildOrderedEdges() throws Exception {
@@ -785,6 +785,6 @@ public class GraphBuildJob {
                 "    o.total_spend = row.totalSpend, " +
                 "    o.last_time = row.lastTime";
 
-        Neo4jConnectionManager.executeWrite(neo4jDriver, cypher, Map.of("rows", rows));
+        Neo4jConnectionManager.executeWrite(neo4jDriver, cypher, java.util.Collections.singletonMap("rows", rows));
     }
 }

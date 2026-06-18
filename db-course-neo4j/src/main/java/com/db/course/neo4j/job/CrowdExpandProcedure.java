@@ -304,7 +304,7 @@ public class CrowdExpandProcedure {
     private List<String> expandSingleUser(String seedId, Set<String> seedSet,
                                           String relPattern, int remainingLimit) {
         if (remainingLimit <= 0) {
-            return List.of();
+            return java.util.Arrays.asList();
         }
 
         String cypher = "MATCH (u:User {user_id: $seedId})-" + relPattern + "-(similar:User) " +
