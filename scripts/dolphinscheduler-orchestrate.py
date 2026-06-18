@@ -763,7 +763,7 @@ $JAVA_HOME/bin/java -jar $NEO4J_JAR \
   --neo4j-uri {NEO4J_URI} \
   --neo4j-user {NEO4J_USER} \
   --neo4j-password {NEO4J_PASS} \
-  --mysql-url "{MYSQL_URL}"
+  --mysql-url "jdbc:mysql://mysql-svc.{_NS}:3306/db_course_dining?user={MYSQL_USER}&password={MYSQL_PASS}&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Shanghai"
 echo "GraphBuildJob completed (exit=$?)"
 '''
 
