@@ -957,6 +957,7 @@ set -e
 export JAVA_HOME=/opt/java/openjdk
 export FLINK_HOME=/opt
 export HADOOP_CONF_DIR=/opt
+export HADOOP_CLASSPATH=$(find /opt/jars -name "hadoop-*.jar" -o -name "guava-*.jar" | tr "\n" ":")
 
 {_CI_PULL_SHELL}
 
