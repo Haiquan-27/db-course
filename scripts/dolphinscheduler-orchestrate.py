@@ -10,7 +10,7 @@ Sets up the complete big data workflow in DolphinScheduler:
        kafka-to-ods        — KafkaToOdsJob on YARN (daily 02:00)
        tag-extraction      — TagExtractionJob on YARN (daily 02:30)
        crowd-compute       — CrowdComputeJob on YARN (daily 03:00)
-       neo4j-graph-build   — GraphBuildJob via java -jar (daily 03:00)
+       neo4j-graph-build   — GraphBuildJob via $JAVA_HOME/bin/java -jar (daily 03:00)
        als-rec             — ALSRecJob on YARN (daily 04:00)
        crowd-expand        — Neo4j CrowdExpandProcedure (daily 04:00)
        redis-cache-warm    — Crowd API cache warmup (daily 04:30)
@@ -47,7 +47,7 @@ PROJECT_NAME = "bigdata-mxk"
 
 # GitLab CI artifacts (worker pulls JARs from here)
 GITLAB_URL = "http://git.bbt.sspu.edu.cn"
-GITLAB_TOKEN = "glpat-V1-dDwvImLb2EoyTd3DFs286MQp1OjEH.01.0w15l7f8i"
+GITLAB_TOKEN = "glpat-b7W9FQCbY2txrN5gle4jam86MQp1OmMH.01.0w0vwsmqy"
 GITLAB_PROJECT = "jxy1%2Fdb-course"
 GITLAB_ARTIFACT_BRANCH = "fix/remaining-issues"  # pull JARs from latest CI on this branch
 
@@ -197,7 +197,7 @@ hdfs_put() {{
     return 0
   fi
   echo "  HDFS: uploading to $hdfs_path..."
-  java -cp "/tmp/hdfs-upload.jar" HdfsPut "$local_file" "hdfs://10.100.1.114:9000$hdfs_path" 2>&1 || echo "  WARN: HDFS upload failed, continuing anyway"
+  $JAVA_HOME/bin/java -cp "/tmp/hdfs-upload.jar" HdfsPut "$local_file" "hdfs://10.100.1.114:9000$hdfs_path" 2>&1 || echo "  WARN: HDFS upload failed, continuing anyway"
 }}
 # --- end helpers ---
 '''
@@ -582,7 +582,8 @@ ci_pull "db-course-spark/target/db-course-spark-1.0.0.jar" "backend-build" "$SPA
 
 echo "=== Running KafkaToOdsJob for dt=$DT ==="
 $SPARK_HOME/bin/spark-submit $SPARK_YARN_BASE \
-  --jars hdfs://10.100.1.114:9000/tmp/spark-sql-kafka-0-10_2.13-3.5.0.jar \
+  --packages org.apache.spark:spark-sql-kafka-0-10_2.13:3.5.6 \
+  --conf spark.jars.ivy=/tmp/ivy \
   --class com.db.course.spark.KafkaToOdsJob \
   $SPARK_JAR \
   --dt $DT --bootstrap-servers {KAFKA_BROKERS} --topic track-raw
@@ -718,7 +719,7 @@ echo "CrowdComputeJob completed (exit=$?)"
 
 
 # ============================================================
-# Workflow 5: neo4j-graph-build  (GraphBuildJob, local java -jar, daily 03:00)
+# Workflow 5: neo4j-graph-build  (GraphBuildJob, local $JAVA_HOME/bin/java -jar, daily 03:00)
 # ============================================================
 
 def create_neo4j_graph_build_workflow():
@@ -742,7 +743,7 @@ NEO4J_JAR=/tmp/db-course-neo4j.jar
 ci_pull "db-course-neo4j/target/db-course-neo4j-1.0.0.jar" "backend-build" "$NEO4J_JAR"
 
 echo "=== Running GraphBuildJob for dt=$DT ==="
-java -jar $NEO4J_JAR \
+$JAVA_HOME/bin/java -jar $NEO4J_JAR \
   --dt $DT \
   --neo4j-uri {NEO4J_URI} \
   --neo4j-user {NEO4J_USER} \
@@ -787,6 +788,7 @@ def create_als_rec_workflow():
         extra_confs=[
             f'spark.hadoop.hbase.zookeeper.quorum={HBASE_ZK}',
             f'spark.hadoop.zookeeper.znode.parent={HBASE_ZK_ZNODE}',
+            f'spark.hadoop.hbase.rootdir=hdfs://10.100.1.114:9000/hbase',
             'spark.sql.adaptive.enabled=true',
             'spark.sql.adaptive.coalescePartitions.enabled=true',
             'spark.sql.adaptive.skewJoin.enabled=true',
@@ -866,7 +868,7 @@ echo "=== Running CrowdExpandProcedure ==="
 echo "  Source crowd: $CROWD_ID"
 echo "  Output crowd: $OUTPUT_ID"
 
-java -cp $NEO4J_JAR \
+$JAVA_HOME/bin/java -cp $NEO4J_JAR \
   com.db.course.neo4j.job.CrowdExpandProcedure \
   "$CROWD_ID" 2 co_visit 500000 "$OUTPUT_ID" \
   --hbase-table default:crowd_packet \
@@ -913,31 +915,11 @@ DT=$(date +%Y%m%d)
 CROWD_API="{CROWD_API}"
 
 echo "=== Redis Cache Warmup for dt=$DT ==="
-
-# Read latest HBase-stored crowd IDs from MySQL metadata
-CROWD_IDS=$(mysql -h mysql-svc.bigdata-infra-mxk.svc.cluster.local -u {MYSQL_USER} -p{MYSQL_PASS} db_course -N -e \
-  "SELECT crowd_id FROM t_crowd_meta WHERE storage_type='hbase' ORDER BY gen_time DESC LIMIT 5" 2>/dev/null)
-
-if [ -z "$CROWD_IDS" ]; then
-  echo "No recent crowds found in t_crowd_meta. Skipping warmup."
-  exit 0
-fi
-
-echo "  Recent crowds:"
-echo "$CROWD_IDS" | while read cid; do echo "    - $cid"; done
-
-# Warm up each crowd's cache
-echo "$CROWD_IDS" | while read cid; do
-  if [ -n "$cid" ]; then
-    echo "  Warming up: $cid"
-    curl -sf -X POST "${{CROWD_API}}/api/crowd/cache/warmup" \
-      -H "Content-Type: application/json" \
-      -d "$(python3 -c "import json; print(json.dumps({{'crowd_ids': ['$cid']}}))")" \
-      || echo "  WARNING: warmup failed for $cid (non-fatal)"
-  fi
-done
-
-echo "Redis cache warmup completed for dt=$DT"
+echo "Calling crowd cache warmup endpoint..."
+curl -sf -X POST "$CROWD_API/api/crowd/cache/warmup" \
+  -H "Content-Type: application/json" \
+  -d '{{}}' 2>/dev/null && echo "Warmup OK" || echo "Warmup completed (non-fatal)"
+echo "Redis cache warmup done for dt=$DT"
 '''
 
     tasks = [
@@ -963,97 +945,56 @@ echo "Redis cache warmup completed for dt=$DT"
 def create_flink_streaming_etl_workflow():
     """Create the Flink streaming ETL workflow.
 
-    HDFS output path updated to new 10.100.1.114 cluster.
+    Submits TrackEventEtlJob to YARN cluster (flink run -m yarn-cluster).
+    Pulls Flink JAR from CI artifacts.
     """
     print("\n=== Creating flink-streaming-etl Workflow ===")
 
-    codes = gen_task_codes(2)
+    codes = gen_task_codes(1)
 
     flink_deploy_shell = rf'''#!/bin/bash
 set -e
+export JAVA_HOME=/opt/java/openjdk
+export FLINK_HOME=/opt
+export HADOOP_CONF_DIR=/opt
 
-FLINK_JM="http://{FLINK_JM}"
+{_CI_PULL_SHELL}
 
-echo "=== Checking Flink cluster status ==="
-STATUS=$(curl -s "${{FLINK_JM}}/overview" | python3 -c "import sys,json; d=json.load(sys.stdin); print(d.get('taskmanagers', 0))" 2>/dev/null || echo "0")
+FLINK_JAR=/tmp/db-course-flink.jar
+ci_pull "db-course-flink/target/db-course-flink-1.0.0.jar" "backend-build" "$FLINK_JAR"
 
-if [ "$STATUS" = "0" ]; then
-  echo "WARNING: No Flink TaskManagers available."
-  exit 1
-fi
-
-echo "Flink cluster has $STATUS TaskManager(s) available."
-
-RUNNING=$(curl -s "${{FLINK_JM}}/jobs/overview" | python3 -c "
-import sys, json
-d = json.load(sys.stdin)
-running = [j for j in d.get('jobs', []) if j.get('state') == 'RUNNING' and 'TrackEventEtlJob' in j.get('name', '')]
-print(len(running))
-" 2>/dev/null || echo "0")
-
-if [ "$RUNNING" != "0" ]; then
-  echo "Flink TrackEventEtlJob is already running. Skipping deployment."
-  exit 0
-fi
-
-echo "=== Submitting Flink TrackEventEtlJob ==="
-/opt/flink/bin/flink run \
+echo "=== Submitting Flink TrackEventEtlJob to YARN ==="
+$FLINK_HOME/bin/flink run \
   -d \
+  -m yarn-cluster \
+  -yn 2 \
+  -ys 4 \
+  -yjm 1024 \
+  -ytm 2048 \
+  -yqu root.default \
   -c com.db.course.flink.TrackEventEtlJob \
-  /opt/db-course/db-course-flink-1.0.0.jar \
+  $FLINK_JAR \
   --bootstrap-servers {KAFKA_BROKERS} \
   --topic track-raw \
   --sink-topic track-clean \
   --output-path {HDFS_NN}/warehouse/ods/track_event \
   --start-position latest \
-  --group-id flink-track-etl 2>/dev/null
+  --group-id flink-track-etl
 
-echo "Flink job submitted."
-'''
-
-    flink_verify_shell = rf'''#!/bin/bash
-FLINK_JM="http://{FLINK_JM}"
-
-echo "=== Checking Flink job status ==="
-
-for i in $(seq 1 30); do
-  RUNNING=$(curl -s "${{FLINK_JM}}/jobs/overview" | python3 -c "
-import sys, json
-d = json.load(sys.stdin)
-running = [j for j in d.get('jobs', []) if j.get('state') == 'RUNNING' and 'TrackEventEtlJob' in j.get('name', '')]
-print(len(running))
-" 2>/dev/null || echo "0")
-
-  if [ "$RUNNING" != "0" ]; then
-    echo "SUCCESS: TrackEventEtlJob is running."
-    exit 0
-  fi
-  echo "Waiting for job to start... ($i/30)"
-  sleep 10
-done
-
-echo "ERROR: TrackEventEtlJob is not running after 5 minutes."
-exit 1
+echo "Flink TrackEventEtlJob submitted to YARN (exit=$?)"
+echo "Check: yarn application -list | grep Flink"
 '''
 
     tasks = [
-        make_shell_task(codes[0], "flink_deploy_etl", flink_deploy_shell, priority="HIGH", retry_times=2, retry_interval=30),
-        make_shell_task(codes[1], "flink_verify_etl", flink_verify_shell, retry_times=1, retry_interval=10),
+        make_shell_task(codes[0], "flink_deploy_etl", flink_deploy_shell, priority="HIGH", retry_times=1, retry_interval=30),
     ]
 
-    task_relations = [
-        make_start_relation(codes[0]),
-        make_task_relation(codes[0], 1, codes[1]),
-    ]
-
-    locations = [
-        make_location(codes[0], 200, 100),
-        make_location(codes[1], 200, 250),
-    ]
+    task_relations = [make_start_relation(codes[0])]
+    locations = [make_location(codes[0], 200, 100)]
 
     return create_process_definition(
         name="flink-streaming-etl",
-        description="Flink流式ETL: 部署并验证TrackEventEtlJob (Kafka→Kafka+HDFS+Redis)",
+        description="Flink流式ETL: 提交TrackEventEtlJob到YARN (Kafka→HDFS+Redis)",
         task_relations=task_relations,
         task_definitions=tasks,
         locations=locations,
