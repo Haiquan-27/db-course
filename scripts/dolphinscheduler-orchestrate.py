@@ -60,9 +60,9 @@ SPARK_JAR_PATH = "hdfs://10.100.1.114:9000/tmp/db-course-spark.jar"
 _NS = "bigdata-infra-mxk.svc.cluster.local"
 HIVE_MS = f"thrift://hive-metastore-svc.{_NS}:9083"
 KAFKA_BROKERS = f"kafka-svc.{_NS}:9092"
-MYSQL_URL = f"jdbc:mysql://mysql-svc.{_NS}:3306/db_course?useSSL=false&serverTimezone=Asia/Shanghai"
-MYSQL_USER = "root"
-MYSQL_PASS = "root"
+MYSQL_URL = f"jdbc:mysql://mysql-svc.{_NS}:3306/db_course_dining?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Shanghai"
+MYSQL_USER = "dbcourse"
+MYSQL_PASS = "dbcourse123"
 NEO4J_URI = f"bolt://graphdb-svc.{_NS}:7687"
 NEO4J_USER = "neo4j"
 NEO4J_PASS = "password"
@@ -869,7 +869,7 @@ DT=$(date +%Y%m%d)
 NEO4J_JAR=/tmp/db-course-neo4j.jar
 ci_pull "db-course-neo4j/target/db-course-neo4j-1.0.0.jar" "backend-build" "$NEO4J_JAR"
 
-CROWD_ID=$(mysql -h mysql-svc.bigdata-infra-mxk.svc.cluster.local -u root -proot db_course -N -e \
+CROWD_ID=$(mysql -h mysql-svc.bigdata-infra-mxk.svc.cluster.local -u {MYSQL_USER} -p{MYSQL_PASS} db_course_dining -N -e \
   "SELECT crowd_id FROM t_crowd_meta WHERE storage_type='hbase' ORDER BY gen_time DESC LIMIT 1" 2>/dev/null)
 
 if [ -z "$CROWD_ID" ]; then
@@ -1056,7 +1056,7 @@ set -e
 
 echo "=== Verifying generated data ==="
 
-mysql -h mysql-svc.bigdata-infra-mxk.svc.cluster.local -u root -proot db_course -e "
+mysql -h mysql-svc.bigdata-infra-mxk.svc.cluster.local -u {MYSQL_USER} -p{MYSQL_PASS} db_course_dining -e "
 SELECT 'restaurants' AS tbl, COUNT(*) AS cnt FROM t_restaurant
 UNION ALL
 SELECT 'menu_items', COUNT(*) FROM t_menu_item
