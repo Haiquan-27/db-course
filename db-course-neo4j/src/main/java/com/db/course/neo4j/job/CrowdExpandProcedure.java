@@ -318,7 +318,7 @@ public class CrowdExpandProcedure {
         params.put("limit", remainingLimit);
 
         try (Session session = neo4jDriver.session(SessionConfig.forDatabase("neo4j"))) {
-            return session.executeRead(tx -> {
+            return session.readTransaction(tx -> {
                 org.neo4j.driver.Result result = tx.run(cypher, params);
                 List<String> similarIds = new ArrayList<>();
                 while (result.hasNext()) {

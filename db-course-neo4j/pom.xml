@@ -37,10 +37,12 @@
             </exclusions>
         </dependency>
 
-        <!-- Neo4j Java Driver -->
+        <!-- Neo4j Java Driver 4.4.x (last JDK 8 build; bolt protocol still
+             connects to Neo4j 5.x server) -->
         <dependency>
             <groupId>org.neo4j.driver</groupId>
             <artifactId>neo4j-java-driver</artifactId>
+            <version>4.4.11</version>
         </dependency>
 
         <!-- MySQL Connector -->

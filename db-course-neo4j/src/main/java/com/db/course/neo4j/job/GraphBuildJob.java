@@ -578,7 +578,7 @@ public class GraphBuildJob {
         Map<String, Map<String, Double>> userTasteVectors = new HashMap<>();
 
         try (Session session = neo4jDriver.session(SessionConfig.forDatabase("neo4j"))) {
-            List<Record> tasteRecords = session.executeRead(tx -> {
+            List<Record> tasteRecords = session.readTransaction(tx -> {
                 Result result = tx.run(
                         "MATCH (u:User)-[:ORDERED]->(:Restaurant)-[:HAS_TASTE]->(t:Taste) " +
                         "RETURN u.user_id AS userId, t.name AS tasteName, count(*) AS score");
