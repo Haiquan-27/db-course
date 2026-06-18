@@ -36,6 +36,10 @@ data:
         <value>0.0.0.0</value>
       </property>
       <property>
+        <name>hbase.regionserver.hostname.disable.master.reversedns</name>
+        <value>true</value>
+      </property>
+      <property>
         <name>hbase.master.info.port</name>
         <value>16010</value>
       </property>
