@@ -38,36 +38,4 @@ public interface TrackEventMapper {
             + "ORDER BY event_time DESC LIMIT #{limit}")
     List<String> selectRecentSearchKeywordsByUserId(@Param("userId") String userId, @Param("limit") int limit);
 
-    // ========== Heatmap & Stats Queries ==========
-
-    /**
-     * Query click events with coordinate data from extra_data for heatmap.
-     */
-    List<Map<String, Object>> selectClickEventsForHeatmap(
-            @Param("pageUrl") String pageUrl,
-            @Param("startDate") String startDate,
-            @Param("endDate") String endDate);
-
-    /**
-     * Get distinct page URLs that have click events (for page selector).
-     */
-    @Select("SELECT DISTINCT page_url FROM t_track_event "
-            + "WHERE event_type = 'click' AND page_url IS NOT NULL "
-            + "AND event_time >= #{startDate} AND event_time < #{endDate} "
-            + "ORDER BY page_url LIMIT 200")
-    List<String> selectDistinctPageUrls(@Param("startDate") String startDate, @Param("endDate") String endDate);
-
-    /**
-     * Aggregate stats by page URL.
-     */
-    List<Map<String, Object>> selectPageStats(
-            @Param("startDate") String startDate,
-            @Param("endDate") String endDate);
-
-    /**
-     * Overview stats for a date range.
-     */
-    List<Map<String, Object>> selectOverviewStats(
-            @Param("startDate") String startDate,
-            @Param("endDate") String endDate);
 }
