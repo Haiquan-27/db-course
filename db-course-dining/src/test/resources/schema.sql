@@ -95,6 +95,7 @@ CREATE TABLE IF NOT EXISTS t_track_event (
     event_id VARCHAR(64) PRIMARY KEY,
     device_id VARCHAR(64),
     user_id VARCHAR(64),
+    session_id VARCHAR(128),
     event_type VARCHAR(64),
     page_url VARCHAR(1024),
     element_id VARCHAR(128),
@@ -107,7 +108,39 @@ CREATE TABLE IF NOT EXISTS t_track_event (
     extra_data TEXT,
     event_time DATETIME,
     ip VARCHAR(64),
-    user_agent VARCHAR(1024)
+    user_agent VARCHAR(1024),
+    referrer VARCHAR(1024),
+    utm_source VARCHAR(128),
+    utm_medium VARCHAR(128),
+    utm_campaign VARCHAR(128)
+);
+
+CREATE TABLE IF NOT EXISTS t_heatmap_grid (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    dt DATE NOT NULL,
+    page_url VARCHAR(1024) NOT NULL,
+    grid_x SMALLINT NOT NULL,
+    grid_y SMALLINT NOT NULL,
+    click_count INT NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS t_heatmap_element (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    dt DATE NOT NULL,
+    page_url VARCHAR(1024) NOT NULL,
+    element_id VARCHAR(128),
+    element_xpath VARCHAR(512),
+    click_count INT NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS t_track_stats_daily (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    dt DATE NOT NULL,
+    page_url VARCHAR(1024) NOT NULL,
+    event_type VARCHAR(64) NOT NULL,
+    event_count BIGINT NOT NULL DEFAULT 0,
+    unique_devices INT NOT NULL DEFAULT 0,
+    avg_duration_ms INT
 );
 
 CREATE TABLE IF NOT EXISTS t_id_mapping (
@@ -127,7 +160,8 @@ CREATE TABLE IF NOT EXISTS t_crowd_meta (
     user_count BIGINT DEFAULT 0,
     gen_time DATETIME,
     expire_time DATETIME,
-    storage_type VARCHAR(32)
+    storage_type VARCHAR(32),
+    freshness_score DOUBLE
 );
 
 CREATE TABLE IF NOT EXISTS t_crowd_user (
@@ -181,4 +215,14 @@ CREATE TABLE IF NOT EXISTS t_advertiser (
     restaurant_ids TEXT,
     balance DECIMAL(12,2) DEFAULT 0,
     status INT DEFAULT 1
+);
+
+CREATE TABLE IF NOT EXISTS t_user_graph_score (
+    user_id VARCHAR(64) PRIMARY KEY,
+    neighbor_count INT DEFAULT 0,
+    max_similarity DOUBLE DEFAULT 0,
+    edge_count INT DEFAULT 0,
+    influence_score DOUBLE DEFAULT 0,
+    graph_segment VARCHAR(32),
+    updated_at DATETIME
 );

@@ -95,4 +95,7 @@
       </exclusions>
     </dependency>
   </dependencies>
+  <properties>
+    <maven.compiler.release>8</maven.compiler.release>
+  </properties>
 </project>

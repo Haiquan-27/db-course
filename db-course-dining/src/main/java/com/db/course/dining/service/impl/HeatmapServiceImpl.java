@@ -1,6 +1,6 @@
 package com.db.course.dining.service.impl;
 
-import com.db.course.dining.mapper.TrackEventMapper;
+import com.db.course.dining.mapper.HeatmapMapper;
 import com.db.course.dining.service.HeatmapService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -11,26 +11,26 @@ import java.util.*;
 import java.util.concurrent.TimeUnit;
 
 /**
- * Heatmap service implementation with Redis caching.
+ * Heatmap service implementation reading from pre-aggregated MySQL tables.
  *
- * Aggregates click coordinate data from t_track_event.extra_data JSON,
- * normalizes to viewport percentage grid, and caches results in Redis.
+ * Data flow: Flink → Kafka → HeatmapAggregator → t_heatmap_grid / t_heatmap_element
+ *                                                 TrackStatsAggregator → t_track_stats_daily
+ *
+ * This service queries the pre-aggregated tables with Redis caching (5 min TTL).
+ * No JSON_EXTRACT on raw t_track_event — all heavy lifting done by Flink.
  */
 @Slf4j
 @Service
 @RequiredArgsConstructor
 public class HeatmapServiceImpl implements HeatmapService {
 
-    private final TrackEventMapper trackEventMapper;
+    private final HeatmapMapper heatmapMapper;
     private final StringRedisTemplate redisTemplate;
 
     private static final String HEATMAP_CACHE_PREFIX = "heatmap:";
     private static final String OVERVIEW_CACHE_PREFIX = "track:overview:";
     private static final String PAGE_STATS_CACHE_PREFIX = "track:pages:";
     private static final long CACHE_TTL_MINUTES = 5;
-
-    // Grid resolution: divide viewport into GRID_SIZE x GRID_SIZE cells
-    private static final int GRID_SIZE = 20;
 
     @Override
     public Map<String, Object> getHeatmapData(String pageUrl, String startDate, String endDate) {
@@ -44,100 +44,44 @@ public class HeatmapServiceImpl implements HeatmapService {
             }
         }
 
-        List<Map<String, Object>> clickEvents = trackEventMapper.selectClickEventsForHeatmap(pageUrl, startDate, endDate);
+        // Query pre-aggregated grid data
+        List<Map<String, Object>> gridRows = heatmapMapper.selectHeatmapGrid(pageUrl, startDate, endDate);
+        List<Map<String, Object>> elementRows = heatmapMapper.selectElementRanking(pageUrl, startDate, endDate);
 
-        // Build heatmap grid: grid[y][x] = click count
-        int[][] grid = new int[GRID_SIZE][GRID_SIZE];
-        List<Map<String, Object>> points = new ArrayList<>();
-
-        for (Map<String, Object> event : clickEvents) {
-            try {
-                Object clickXObj = event.get("click_x");
-                Object clickYObj = event.get("click_y");
-                Object vpWidthObj = event.get("viewport_width");
-                Object vpHeightObj = event.get("viewport_height");
-
-                if (clickXObj == null || clickYObj == null || vpWidthObj == null || vpHeightObj == null) {
-                    continue;
-                }
-
-                double clickX = Double.parseDouble(clickXObj.toString());
-                double clickY = Double.parseDouble(clickYObj.toString());
-                double vpWidth = Double.parseDouble(vpWidthObj.toString());
-                double vpHeight = Double.parseDouble(vpHeightObj.toString());
-
-                if (vpWidth <= 0 || vpHeight <= 0) continue;
-
-                // Normalize to percentage
-                double pctX = (clickX / vpWidth) * 100.0;
-                double pctY = (clickY / vpHeight) * 100.0;
-
-                // Clamp to 0-99.9
-                pctX = Math.min(Math.max(pctX, 0), 99.9);
-                pctY = Math.min(Math.max(pctY, 0), 99.9);
-
-                // Map to grid cell
-                int gridX = (int) (pctX / (100.0 / GRID_SIZE));
-                int gridY = (int) (pctY / (100.0 / GRID_SIZE));
-                gridX = Math.min(gridX, GRID_SIZE - 1);
-                gridY = Math.min(gridY, GRID_SIZE - 1);
-
-                grid[gridY][gridX]++;
-
-                // Also add individual point for detailed view
-                Map<String, Object> point = new LinkedHashMap<>();
-                point.put("x", Math.round(pctX * 10.0) / 10.0);
-                point.put("y", Math.round(pctY * 10.0) / 10.0);
-                point.put("element_id", event.get("element_id"));
-                point.put("element_xpath", event.get("element_xpath"));
-                point.put("scroll_y", event.get("scroll_y"));
-                points.add(point);
-            } catch (NumberFormatException e) {
-                // Skip events with invalid coordinate data
-            }
-        }
-
-        // Convert grid to list format for ECharts heatmap
+        // Build grid data for ECharts
         List<Map<String, Object>> gridData = new ArrayList<>();
         int maxCount = 0;
-        for (int y = 0; y < GRID_SIZE; y++) {
-            for (int x = 0; x < GRID_SIZE; x++) {
-                if (grid[y][x] > 0) {
-                    Map<String, Object> cell = new LinkedHashMap<>();
-                    cell.put("x", x);
-                    cell.put("y", y);
-                    cell.put("value", grid[y][x]);
-                    gridData.add(cell);
-                    maxCount = Math.max(maxCount, grid[y][x]);
-                }
-            }
+        int totalClicks = 0;
+        for (Map<String, Object> row : gridRows) {
+            Map<String, Object> cell = new LinkedHashMap<>();
+            int gridX = ((Number) row.get("grid_x")).intValue();
+            int gridY = ((Number) row.get("grid_y")).intValue();
+            int clickCount = ((Number) row.get("click_count")).intValue();
+            cell.put("x", gridX);
+            cell.put("y", gridY);
+            cell.put("value", clickCount);
+            gridData.add(cell);
+            maxCount = Math.max(maxCount, clickCount);
+            totalClicks += clickCount;
         }
 
-        // Element ranking by click count
-        Map<String, Integer> elementCounts = new HashMap<>();
-        for (Map<String, Object> event : clickEvents) {
-            String elemId = event.get("element_id") != null ? event.get("element_id").toString() : "";
-            String elemXpath = event.get("element_xpath") != null ? event.get("element_xpath").toString() : "";
+        // Build element ranking
+        List<Map<String, Object>> elementRanking = new ArrayList<>();
+        for (Map<String, Object> row : elementRows) {
+            Map<String, Object> item = new LinkedHashMap<>();
+            String elemId = row.get("element_id") != null ? row.get("element_id").toString() : "";
+            String elemXpath = row.get("element_xpath") != null ? row.get("element_xpath").toString() : "";
             String key = !elemId.isEmpty() ? elemId : (!elemXpath.isEmpty() ? elemXpath : "unknown");
-            elementCounts.merge(key, 1, Integer::sum);
+            item.put("element", key);
+            item.put("clicks", ((Number) row.get("click_count")).intValue());
+            elementRanking.add(item);
         }
-        List<Map<String, Object>> elementRanking = elementCounts.entrySet().stream()
-                .sorted(Map.Entry.<String, Integer>comparingByValue().reversed())
-                .limit(20)
-                .map(e -> {
-                    Map<String, Object> item = new LinkedHashMap<>();
-                    item.put("element", e.getKey());
-                    item.put("clicks", e.getValue());
-                    return item;
-                })
-                .toList();
 
         Map<String, Object> result = new LinkedHashMap<>();
-        result.put("total_clicks", clickEvents.size());
-        result.put("grid_size", GRID_SIZE);
+        result.put("total_clicks", totalClicks);
+        result.put("grid_size", 20);
         result.put("grid", gridData);
         result.put("max_count", maxCount);
-        result.put("points", points);
         result.put("element_ranking", elementRanking);
         result.put("page_url", pageUrl);
         result.put("start_date", startDate);
@@ -168,17 +112,15 @@ public class HeatmapServiceImpl implements HeatmapService {
             }
         }
 
-        List<Map<String, Object>> rows = trackEventMapper.selectOverviewStats(startDate, endDate);
+        List<Map<String, Object>> rows = heatmapMapper.selectOverviewStatsDaily(startDate, endDate);
 
         long totalEvents = 0;
         long totalPv = 0;
         long totalClicks = 0;
         long totalSearches = 0;
-        long uniqueDevices = 0;
         long avgDurationMs = 0;
         long durationCount = 0;
 
-        // Aggregate from per-event-type rows
         Map<String, Object> byType = new LinkedHashMap<>();
         for (Map<String, Object> row : rows) {
             String eventType = row.get("event_type") != null ? row.get("event_type").toString() : "unknown";
@@ -206,7 +148,6 @@ public class HeatmapServiceImpl implements HeatmapService {
             }
         }
 
-        // Get overall unique devices
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("total_events", totalEvents);
         result.put("page_views", totalPv);
@@ -241,7 +182,7 @@ public class HeatmapServiceImpl implements HeatmapService {
             }
         }
 
-        List<Map<String, Object>> result = trackEventMapper.selectPageStats(startDate, endDate);
+        List<Map<String, Object>> result = heatmapMapper.selectPageStatsDaily(startDate, endDate);
 
         try {
             String json = com.db.course.common.utils.JsonUtils.toJson(result);
@@ -257,6 +198,6 @@ public class HeatmapServiceImpl implements HeatmapService {
 
     @Override
     public List<String> getPageUrls(String startDate, String endDate) {
-        return trackEventMapper.selectDistinctPageUrls(startDate, endDate);
+        return heatmapMapper.selectDistinctPageUrls(startDate, endDate);
     }
 }

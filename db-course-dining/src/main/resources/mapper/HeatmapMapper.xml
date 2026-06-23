@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.db.course.dining.mapper.HeatmapMapper">
+
+    <!-- Query heatmap grid data, aggregating click counts by grid position across dates -->
+    <select id="selectHeatmapGrid" resultType="java.util.Map">
+        SELECT grid_x, grid_y, SUM(click_count) AS click_count
+        FROM t_heatmap_grid
+        WHERE dt >= #{startDate} AND dt &lt; #{endDate}
+        <if test="pageUrl != null and pageUrl != ''">
+            AND page_url = #{pageUrl}
+        </if>
+        GROUP BY grid_x, grid_y
+        ORDER BY click_count DESC
+    </select>
+
+    <!-- Query element click ranking, aggregating across dates -->
+    <select id="selectElementRanking" resultType="java.util.Map">
+        SELECT element_id, element_xpath, SUM(click_count) AS click_count
+        FROM t_heatmap_element
+        WHERE dt >= #{startDate} AND dt &lt; #{endDate}
+        <if test="pageUrl != null and pageUrl != ''">
+            AND page_url = #{pageUrl}
+        </if>
+        GROUP BY element_id, element_xpath
+        ORDER BY click_count DESC
+        LIMIT 20
+    </select>
+
+    <!-- Page-level stats: aggregate from t_track_stats_daily across dates -->
+    <select id="selectPageStatsDaily" resultType="java.util.Map">
+        SELECT
+            page_url,
+            SUM(event_count) AS total_events,
+            COUNT(DISTINCT CASE WHEN event_type = 'page_view' THEN dt END) AS pv_days,
+            SUM(CASE WHEN event_type = 'page_view' THEN event_count ELSE 0 END) AS page_views,
+            SUM(CASE WHEN event_type = 'click' THEN event_count ELSE 0 END) AS clicks,
+            SUM(CASE WHEN event_type = 'search' THEN event_count ELSE 0 END) AS searches,
+            SUM(CASE WHEN event_type = 'page_view' THEN unique_devices ELSE 0 END) AS unique_devices,
+            AVG(CASE WHEN event_type = 'page_view' AND avg_duration_ms > 0 THEN avg_duration_ms ELSE NULL END) AS avg_duration_ms
+        FROM t_track_stats_daily
+        WHERE dt >= #{startDate} AND dt &lt; #{endDate}
+        GROUP BY page_url
+        ORDER BY total_events DESC
+        LIMIT 100
+    </select>
+
+    <!-- Overview stats: aggregate by event_type across all pages and dates -->
+    <select id="selectOverviewStatsDaily" resultType="java.util.Map">
+        SELECT
+            event_type,
+            SUM(event_count) AS event_count,
+            SUM(unique_devices) AS unique_devices,
+            AVG(CASE WHEN avg_duration_ms > 0 THEN avg_duration_ms ELSE NULL END) AS avg_duration_ms
+        FROM t_track_stats_daily
+        WHERE dt >= #{startDate} AND dt &lt; #{endDate}
+        GROUP BY event_type
+    </select>
+
+</mapper>

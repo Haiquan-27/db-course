@@ -642,14 +642,18 @@ set -e
 export JAVA_HOME=/opt/java/openjdk
 export SPARK_HOME=/opt
 
-# Add meal_time_tag column to ods.t_menu_item if missing
-echo "=== Migrating Hive schema: adding meal_time_tag to ods.t_menu_item ==="
+# Recreate ods.t_menu_item with meal_time_tag column.
+# ALTER TABLE ADD COLUMNS doesn't support AFTER in Hive, and positional
+# INSERT INTO would misalign if we just append the column at the end.
+# Dropping and recreating is safe because mysql-to-ods-dim will immediately
+# repopulate the table via INSERT OVERWRITE.
+echo "=== Migrating Hive schema: recreating ods.t_menu_item with meal_time_tag ==="
 $SPARK_HOME/bin/spark-sql --master local[2] \
   --conf spark.hadoop.fs.defaultFS={HDFS_NN} \
   --conf spark.hadoop.hive.metastore.uris={HIVE_MS} \
   --conf spark.sql.warehouse.dir={HDFS_NN}/user/hive/warehouse \
   --conf spark.sql.catalogImplementation=hive \
-  -e "ALTER TABLE ods.t_menu_item ADD COLUMNS (meal_time_tag STRING AFTER cuisine_tag);"
+  -e "DROP TABLE IF EXISTS ods.t_menu_item; CREATE TABLE ods.t_menu_item (dish_id STRING, restaurant_id STRING, name STRING, taste_tags STRING, cuisine_tag STRING, meal_time_tag STRING, scene_tag STRING, tags STRING, price DOUBLE) STORED AS ORC LOCATION '{HDFS_NN}/user/hive/warehouse/ods.db/t_menu_item';"
 echo "Schema migration completed (exit=$?)"
 '''
 

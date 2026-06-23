@@ -14,6 +14,7 @@ import org.apache.flink.streaming.api.environment.StreamExecutionEnvironment;
 import org.apache.flink.streaming.api.functions.sink.filesystem.StreamingFileSink;
 import org.apache.flink.streaming.api.functions.sink.filesystem.bucketassigners.DateTimeBucketAssigner;
 import org.apache.flink.streaming.api.functions.sink.filesystem.rollingpolicies.DefaultRollingPolicy;
+import org.apache.flink.streaming.api.windowing.time.Time;
 import org.apache.flink.streaming.connectors.kafka.FlinkKafkaConsumer;
 import org.apache.flink.streaming.connectors.kafka.FlinkKafkaProducer;
 import org.apache.flink.streaming.connectors.kafka.KafkaDeserializationSchema;
@@ -29,6 +30,8 @@ import java.util.concurrent.TimeUnit;
  * 1. Kafka track-clean (for downstream consumption)
  * 2. HDFS as JSON files (partitioned by dt/hour for Hive external table)
  * 3. Redis real-time counters
+ * 4. MySQL heatmap grid + element ranking (t_heatmap_grid, t_heatmap_element)
+ * 5. MySQL daily stats (t_track_stats_daily)
  */
 public class TrackEventEtlJob {
 
@@ -39,7 +42,6 @@ public class TrackEventEtlJob {
                 StreamExecutionEnvironment.getExecutionEnvironment();
 
         // === Checkpoint config (AT_LEAST_ONCE for simplicity with local state) ===
-        // Using file:// checkpoint dir to avoid HDFS classpath issues on TaskManager
         env.enableCheckpointing(120000);
         env.getCheckpointConfig().setCheckpointingMode(CheckpointingMode.EXACTLY_ONCE);
         env.getCheckpointConfig().setMinPauseBetweenCheckpoints(60000);
@@ -129,6 +131,43 @@ public class TrackEventEtlJob {
                 .addSink(new RedisCounterSink())
                 .name("Redis Counter Sink")
                 .uid("redis-sink");
+
+        // === Sink 4: MySQL heatmap grid + element ranking ===
+        DataStream<HeatmapGridPoint> heatmapStream = cleaned
+                .flatMap(new HeatmapAggregator())
+                .name("Heatmap Aggregator")
+                .uid("heatmap-aggregator");
+
+        String mysqlUrl = params.get("mysql-url",
+                "jdbc:mysql://mysql-svc.bigdata-infra-mxk.svc.cluster.local:3306/db_course_dining?useSSL=false&allowPublicKeyRetrieval=true");
+        String mysqlUser = params.get("mysql-user", "dbcourse");
+        String mysqlPassword = params.get("mysql-password", "dbcourse123");
+
+        // Key by dt|pageUrl|gridX|gridY, window 5min, reduce to sum click_count
+        heatmapStream
+                .keyBy(h -> h.getDt() + "|" + h.getPageUrl() + "|" + h.getGridX() + "|" + h.getGridY())
+                .timeWindow(Time.minutes(5))
+                .reduce((a, b) -> {
+                    a.setClickCount(a.getClickCount() + b.getClickCount());
+                    return a;
+                })
+                .addSink(new MysqlHeatmapSink(mysqlUrl, mysqlUser, mysqlPassword))
+                .name("MySQL Heatmap Sink")
+                .uid("mysql-heatmap-sink");
+
+        // === Sink 5: MySQL daily stats ===
+        DataStream<TrackStatsRecord> statsStream = cleaned
+                .flatMap(new TrackStatsAggregator())
+                .name("Stats Aggregator")
+                .uid("stats-aggregator");
+
+        statsStream
+                .keyBy(s -> s.getDt() + "|" + s.getPageUrl() + "|" + s.getEventType())
+                .timeWindow(Time.minutes(5))
+                .process(new StatsWindowFunction())
+                .addSink(new MysqlStatsSink(mysqlUrl, mysqlUser, mysqlPassword))
+                .name("MySQL Stats Sink")
+                .uid("mysql-stats-sink");
 
         env.execute("Track Event ETL Job (Flink 1.12)");
     }
