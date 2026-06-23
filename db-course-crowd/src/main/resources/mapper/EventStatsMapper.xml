@@ -16,7 +16,7 @@
             SUM(CASE WHEN event_type = 'page_view' THEN 1 ELSE 0 END) AS page_view,
             SUM(CASE WHEN event_type = 'click' THEN 1 ELSE 0 END) AS click,
             SUM(CASE WHEN event_type = 'search' THEN 1 ELSE 0 END) AS search,
-            SUM(CASE WHEN event_type = 'order' THEN 1 ELSE 0 END) AS order
+            SUM(CASE WHEN event_type = 'order' THEN 1 ELSE 0 END) AS `order`
         FROM db_course_dining.t_track_event
         WHERE event_time >= DATE_SUB(NOW(), INTERVAL 24 HOUR)
         GROUP BY DATE_FORMAT(event_time, '%H:00')
