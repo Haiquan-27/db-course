@@ -35,27 +35,27 @@ INSERT INTO ods.t_restaurant VALUES
 DROP TABLE IF EXISTS ods.t_menu_item;
 CREATE TABLE ods.t_menu_item (
     dish_id STRING, restaurant_id STRING, name STRING,
-    taste_tags STRING, cuisine_tag STRING, scene_tag STRING,
-    tags STRING, price DOUBLE
+    taste_tags STRING, cuisine_tag STRING, meal_time_tag STRING,
+    scene_tag STRING, tags STRING, price DOUBLE
 ) STORED AS ORC;
 
 INSERT INTO ods.t_menu_item VALUES
-('d001','r001','麻辣锅底','辣,麻','火锅','family','spicy',88.0),
-('d002','r001','毛肚','辣','火锅','family','spicy',48.0),
-('d003','r002','三文鱼刺身','清淡,鲜','日料','date','fresh',128.0),
-('d004','r002','天妇罗','清淡,香','日料','date','fried',68.0),
-('d005','r003','羊肉串','辣,香','烧烤','solo','spicy',5.0),
-('d006','r004','肠粉','清淡','粤菜','business','rice',15.0),
-('d007','r005','菲力牛排','香','西餐','date','beef',258.0),
-('d008','r006','麻婆豆腐','辣,麻','川菜','solo','spicy',28.0),
-('d009','r007','剁椒鱼头','辣,鲜','湘菜','family','spicy',68.0),
-('d010','r007','小炒肉','辣,香','湘菜','solo','spicy',32.0),
-('d011','r008','烤五花肉','香','韩料','date','bbq',98.0),
-('d012','r008','石锅拌饭','清淡','韩料','solo','rice',35.0),
-('d013','r009','猪肉白菜饺子','清淡','东北菜','family','dumpling',22.0),
-('d014','r009','锅包肉','香,甜','东北菜','family','meat',42.0),
-('d015','r010','清蒸石斑鱼','鲜,清淡','海鲜','business','steamed',188.0),
-('d016','r010','避风塘炒蟹','香,鲜','海鲜','date','fried',168.0);
+('d001','r001','麻辣锅底','辣,麻','火锅','晚餐','family','spicy',88.0),
+('d002','r001','毛肚','辣','火锅','晚餐','family','spicy',48.0),
+('d003','r002','三文鱼刺身','清淡,鲜','日料','午餐','date','fresh',128.0),
+('d004','r002','天妇罗','清淡,香','日料','午餐','date','fried',68.0),
+('d005','r003','羊肉串','辣,香','烧烤','夜宵','solo','spicy',5.0),
+('d006','r004','肠粉','清淡','粤菜','早餐','business','rice',15.0),
+('d007','r005','菲力牛排','香','西餐','晚餐','date','beef',258.0),
+('d008','r006','麻婆豆腐','辣,麻','川菜','午餐','solo','spicy',28.0),
+('d009','r007','剁椒鱼头','辣,鲜','湘菜','晚餐','family','spicy',68.0),
+('d010','r007','小炒肉','辣,香','湘菜','午餐','solo','spicy',32.0),
+('d011','r008','烤五花肉','香','韩料','晚餐','date','bbq',98.0),
+('d012','r008','石锅拌饭','清淡','韩料','午餐','solo','rice',35.0),
+('d013','r009','猪肉白菜饺子','清淡','东北菜','午餐','family','dumpling',22.0),
+('d014','r009','锅包肉','香,甜','东北菜','晚餐','family','meat',42.0),
+('d015','r010','清蒸石斑鱼','鲜,清淡','海鲜','晚餐','business','steamed',188.0),
+('d016','r010','避风塘炒蟹','香,鲜','海鲜','晚餐','date','fried',168.0);
 
 DROP TABLE IF EXISTS ods.t_order;
 CREATE TABLE ods.t_order (

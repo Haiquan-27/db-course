@@ -48,10 +48,10 @@ object MySQLToOdsJob {
         Seq("restaurant_id", "name", "cuisine_type", "price_level",
             "city", "district", "tags", "avg_rating"), numPartitions)
 
-      // t_menu_item: ODS cols = dish_id, restaurant_id, name, taste_tags, cuisine_tag, scene_tag, tags, price
+      // t_menu_item: ODS cols = dish_id, restaurant_id, name, taste_tags, cuisine_tag, meal_time_tag, scene_tag, tags, price
       syncTable(spark, mysqlUrl, mysqlUser, mysqlPass, hiveDb, "t_menu_item", "t_menu_item",
         Seq("dish_id", "restaurant_id", "name", "taste_tags",
-            "cuisine_tag", "scene_tag", "tags", "price"), numPartitions)
+            "cuisine_tag", "meal_time_tag", "scene_tag", "tags", "price"), numPartitions)
 
       // t_order: ODS cols = order_id, user_id, device_id, restaurant_id, total_amount, actual_amount, status, create_time
       syncTable(spark, mysqlUrl, mysqlUser, mysqlPass, hiveDb, "t_order", "t_order",

@@ -117,6 +117,7 @@
 import { ref, reactive, onMounted, watch, computed, inject } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { getRestaurants } from '@/api/restaurant'
+import { getCuisines, getDistricts } from '@/api/homepage'
 import RestaurantCard from '@/components/RestaurantCard.vue'
 
 const route = useRoute()
@@ -136,7 +137,7 @@ const filters = reactive({
   district: ''
 })
 
-const cuisineOptions = ['全部', '火锅', '川菜', '粤菜', '日料', '西餐', '烧烤', '快餐', '湘菜', '西北菜', '本帮菜', '韩餐']
+const cuisineOptions = ref(['全部'])
 const priceOptions = [
   { label: '经济实惠', value: 1 },
   { label: '平价美味', value: 2 },
@@ -144,17 +145,35 @@ const priceOptions = [
   { label: '品质餐饮', value: 4 },
   { label: '高端精致', value: 5 }
 ]
-const districtOptions = ['全部', '浦东新区', '朝阳区', '天河区', '武侯区', '福田区', '静安区']
+const districtOptions = ref(['全部'])
 
-onMounted(() => {
+onMounted(async () => {
   if (route.query.kw) {
     filters.cuisine = ''
   }
   if (route.query.cuisine) {
     filters.cuisine = route.query.cuisine
   }
+  loadFilterOptions()
   loadResults()
 })
+
+async function loadFilterOptions() {
+  try {
+    const [cuisineRes, districtRes] = await Promise.all([
+      getCuisines().catch(() => ({ data: { code: -1 } })),
+      getDistricts().catch(() => ({ data: { code: -1 } }))
+    ])
+    if (cuisineRes.data.code === 0 && cuisineRes.data.data?.length) {
+      cuisineOptions.value = ['全部', ...cuisineRes.data.data.map(c => c.key || c)]
+    }
+    if (districtRes.data.code === 0 && districtRes.data.data?.length) {
+      districtOptions.value = ['全部', ...districtRes.data.data]
+    }
+  } catch (e) {
+    console.error('Failed to load filter options', e)
+  }
+}
 
 watch(() => route.query, () => {
   currentPage.value = 1
