@@ -158,7 +158,7 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, inject } from 'vue'
+import { ref, computed, onMounted, inject, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ShoppingCart } from '@element-plus/icons-vue'
 import { getRestaurantDetail, getRestaurantMenu } from '@/api/restaurant'
@@ -190,6 +190,13 @@ onMounted(async () => {
     page_url: window.location.href
   })
   await loadData(id)
+})
+
+watch(activeTab, (newTab) => {
+  tracker?.track('menu_tab_switch', {
+    restaurant_id: route.params.id,
+    extra_data: { tab_name: newTab }
+  })
 })
 
 async function loadData(id) {

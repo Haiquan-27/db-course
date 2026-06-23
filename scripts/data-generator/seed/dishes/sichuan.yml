@@ -2,1400 +2,1400 @@
 cuisine: 川菜
 dishes:
   - name: "夫妻肺片"
-    image_url: "/img/dish/sichuan-01.svg"
+    image_url: "/img/dish/sichuan-01.png"
     category: "凉菜"
     price: [28, 48]
     popularity: 0.92
     tags: [招牌, 辣, 经典]
     description: "正宗夫妻肺片，麻辣鲜香红油透亮"
   - name: "口水鸡"
-    image_url: "/img/dish/sichuan-02.svg"
+    image_url: "/img/dish/sichuan-02.png"
     category: "凉菜"
     price: [26, 42]
     popularity: 0.88
     tags: [辣, 招牌, 鲜]
     description: "麻辣口水鸡，红油浇汁鲜嫩入味"
   - name: "蒜泥白肉"
-    image_url: "/img/dish/sichuan-03.svg"
+    image_url: "/img/dish/sichuan-03.png"
     category: "凉菜"
     price: [32, 52]
     popularity: 0.82
     tags: [蒜香, 鲜, 嫩]
     description: "薄切白肉配蒜泥酱，肥而不腻"
   - name: "红油抄手"
-    image_url: "/img/dish/sichuan-04.svg"
+    image_url: "/img/dish/sichuan-04.png"
     category: "凉菜"
     price: [18, 28]
     popularity: 0.75
     tags: [辣, 鲜, 红油]
     description: "红油抄手皮薄馅嫩，麻辣鲜香"
   - name: "钵钵鸡"
-    image_url: "/img/dish/sichuan-05.svg"
+    image_url: "/img/dish/sichuan-05.png"
     category: "凉菜"
     price: [32, 55]
     popularity: 0.85
     tags: [辣, 冷吃, 招牌]
     description: "乐山钵钵鸡，冷吃串串麻辣鲜香"
   - name: "凉拌黄瓜"
-    image_url: "/img/dish/sichuan-06.svg"
+    image_url: "/img/dish/sichuan-06.png"
     category: "凉菜"
     price: [12, 18]
     popularity: 0.7
     tags: [清爽, 素菜, 解腻]
     description: "拍黄瓜拌蒜泥，清爽解腻开胃"
   - name: "凉拌皮蛋"
-    image_url: "/img/dish/sichuan-07.svg"
+    image_url: "/img/dish/sichuan-07.png"
     category: "凉菜"
     price: [16, 24]
     popularity: 0.72
     tags: [经典, 开胃]
     description: "松花皮蛋姜汁凉拌，经典开胃菜"
   - name: "辣子鸡"
-    image_url: "/img/dish/sichuan-08.svg"
+    image_url: "/img/dish/sichuan-08.png"
     category: "凉菜"
     price: [38, 58]
     popularity: 0.88
     tags: [辣, 干香, 招牌]
     description: "干辣椒爆炒鸡块，外酥里嫩麻辣干香"
   - name: "灯影牛肉"
-    image_url: "/img/dish/sichuan-09.svg"
+    image_url: "/img/dish/sichuan-09.png"
     category: "凉菜"
     price: [36, 58]
     popularity: 0.75
     tags: [薄, 脆, 辣]
     description: "薄如灯影的牛肉片，麻辣酥脆"
   - name: "棒棒鸡"
-    image_url: "/img/dish/sichuan-10.svg"
+    image_url: "/img/dish/sichuan-10.png"
     category: "凉菜"
     price: [28, 45]
     popularity: 0.72
     tags: [辣, 鲜, 嫩]
     description: "鸡肉撕成丝，麻辣酱汁拌食"
   - name: "川北凉粉"
-    image_url: "/img/dish/sichuan-11.svg"
+    image_url: "/img/dish/sichuan-11.png"
     category: "凉菜"
     price: [12, 18]
     popularity: 0.78
     tags: [辣, 滑, 凉]
     description: "川北凉粉爽滑，麻辣酱汁开胃"
   - name: "口水鸡丝"
-    image_url: "/img/dish/sichuan-12.svg"
+    image_url: "/img/dish/sichuan-12.png"
     category: "凉菜"
     price: [24, 38]
     popularity: 0.68
     tags: [辣, 鲜, 嫩]
     description: "鸡丝拌红油，麻辣鲜香细嫩爽口"
   - name: "红油耳丝"
-    image_url: "/img/dish/sichuan-13.svg"
+    image_url: "/img/dish/sichuan-13.png"
     category: "凉菜"
     price: [22, 36]
     popularity: 0.7
     tags: [辣, 脆]
     description: "猪耳切丝拌红油，脆爽麻辣"
   - name: "麻辣豆干"
-    image_url: "/img/dish/sichuan-14.svg"
+    image_url: "/img/dish/sichuan-14.png"
     category: "凉菜"
     price: [14, 20]
     popularity: 0.65
     tags: [辣, 豆制品]
     description: "豆干麻辣卤制，越嚼越香回味无穷"
   - name: "凉拌木耳"
-    image_url: "/img/dish/sichuan-15.svg"
+    image_url: "/img/dish/sichuan-15.png"
     category: "凉菜"
     price: [14, 20]
     popularity: 0.72
     tags: [清爽, 酸辣, 素菜]
     description: "黑木耳凉拌，酸辣爽口开胃"
   - name: "姜汁菠菜"
-    image_url: "/img/dish/sichuan-16.svg"
+    image_url: "/img/dish/sichuan-16.png"
     category: "凉菜"
     price: [14, 20]
     popularity: 0.6
     tags: [清淡, 素菜]
     description: "菠菜姜汁凉拌，清爽健康养生"
   - name: "椒麻鸡"
-    image_url: "/img/dish/sichuan-17.svg"
+    image_url: "/img/dish/sichuan-17.png"
     category: "凉菜"
     price: [30, 48]
     popularity: 0.74
     tags: [麻, 鲜, 招牌]
     description: "鲜嫩鸡肉椒麻调味，麻香四溢"
   - name: "怪味胡豆"
-    image_url: "/img/dish/sichuan-18.svg"
+    image_url: "/img/dish/sichuan-18.png"
     category: "凉菜"
     price: [10, 16]
     popularity: 0.58
     tags: [怪味, 酥]
     description: "怪味胡豆，甜咸麻辣酥脆可口"
   - name: "折耳根"
-    image_url: "/img/dish/sichuan-19.svg"
+    image_url: "/img/dish/sichuan-19.png"
     category: "凉菜"
     price: [12, 18]
     popularity: 0.55
     tags: [特色, 云贵]
     description: "凉拌折耳根，独特风味爱者极爱"
   - name: "酸辣蕨根粉"
-    image_url: "/img/dish/sichuan-20.svg"
+    image_url: "/img/dish/sichuan-20.png"
     category: "凉菜"
     price: [14, 22]
     popularity: 0.72
     tags: [酸辣, 滑, 开胃]
     description: "蕨根粉凉拌酸辣，爽滑开胃"
   - name: "卤牛肉"
-    image_url: "/img/dish/sichuan-21.svg"
+    image_url: "/img/dish/sichuan-21.png"
     category: "凉菜"
     price: [38, 62]
     popularity: 0.75
     tags: [卤香, 招牌]
     description: "秘制卤牛肉，醇香入味切片即食"
   - name: "凉拌三丝"
-    image_url: "/img/dish/sichuan-22.svg"
+    image_url: "/img/dish/sichuan-22.png"
     category: "凉菜"
     price: [12, 18]
     popularity: 0.62
     tags: [清爽, 素菜]
     description: "海带粉丝胡萝卜三丝，清爽解腻"
   - name: "芥末墩"
-    image_url: "/img/dish/sichuan-23.svg"
+    image_url: "/img/dish/sichuan-23.png"
     category: "凉菜"
     price: [14, 20]
     popularity: 0.5
     tags: [冲, 特色]
     description: "白菜墩芥末调味，冲鼻爽快"
   - name: "老醋花生"
-    image_url: "/img/dish/sichuan-24.svg"
+    image_url: "/img/dish/sichuan-24.png"
     category: "凉菜"
     price: [10, 16]
     popularity: 0.65
     tags: [酸, 酥, 下酒]
     description: "陈醋泡花生，酸甜酥脆下酒好菜"
   - name: "麻婆豆腐"
-    image_url: "/img/dish/sichuan-25.svg"
+    image_url: "/img/dish/sichuan-25.png"
     category: "热菜"
     price: [18, 32]
     popularity: 0.92
     tags: [招牌, 辣, 麻, 经典]
     description: "正宗麻婆豆腐，麻辣鲜香酥嫩烫"
   - name: "宫保鸡丁"
-    image_url: "/img/dish/sichuan-26.svg"
+    image_url: "/img/dish/sichuan-26.png"
     category: "热菜"
     price: [32, 52]
     popularity: 0.9
     tags: [招牌, 辣, 甜, 经典]
     description: "宫保鸡丁香辣回甜，花生酥脆"
   - name: "回锅肉"
-    image_url: "/img/dish/sichuan-27.svg"
+    image_url: "/img/dish/sichuan-27.png"
     category: "热菜"
     price: [28, 48]
     popularity: 0.88
     tags: [招牌, 香, 经典]
     description: "经典回锅肉，肥而不腻焦香四溢"
   - name: "水煮鱼"
-    image_url: "/img/dish/sichuan-28.svg"
+    image_url: "/img/dish/sichuan-28.png"
     category: "热菜"
     price: [58, 98]
     popularity: 0.92
     tags: [招牌, 辣, 鲜]
     description: "麻辣水煮鱼，鱼肉嫩滑麻辣鲜香"
   - name: "水煮牛肉"
-    image_url: "/img/dish/sichuan-29.svg"
+    image_url: "/img/dish/sichuan-29.png"
     category: "热菜"
     price: [48, 82]
     popularity: 0.88
     tags: [辣, 鲜, 招牌]
     description: "水煮牛肉麻辣鲜嫩，配菜入味"
   - name: "鱼香肉丝"
-    image_url: "/img/dish/sichuan-30.svg"
+    image_url: "/img/dish/sichuan-30.png"
     category: "热菜"
     price: [26, 42]
     popularity: 0.85
     tags: [鱼香, 经典, 下饭]
     description: "鱼香肉丝酸甜微辣，下饭神器"
   - name: "东坡肘子"
-    image_url: "/img/dish/sichuan-31.svg"
+    image_url: "/img/dish/sichuan-31.png"
     category: "热菜"
     price: [68, 128]
     popularity: 0.82
     tags: [招牌, 香, 糯]
     description: "东坡肘子软糯入味，肥而不腻"
   - name: "干煸四季豆"
-    image_url: "/img/dish/sichuan-32.svg"
+    image_url: "/img/dish/sichuan-32.png"
     category: "热菜"
     price: [18, 28]
     popularity: 0.78
     tags: [干香, 素菜, 经典]
     description: "干煸四季豆，外焦里嫩椒香四溢"
   - name: "蚂蚁上树"
-    image_url: "/img/dish/sichuan-33.svg"
+    image_url: "/img/dish/sichuan-33.png"
     category: "热菜"
     price: [18, 28]
     popularity: 0.72
     tags: [鲜, 经典]
     description: "粉丝肉末，鲜香入味老少皆宜"
   - name: "辣子肥肠"
-    image_url: "/img/dish/sichuan-34.svg"
+    image_url: "/img/dish/sichuan-34.png"
     category: "热菜"
     price: [38, 62]
     popularity: 0.75
     tags: [辣, 香, 干香]
     description: "干辣椒爆炒肥肠，外脆里嫩麻辣"
   - name: "干锅花菜"
-    image_url: "/img/dish/sichuan-35.svg"
+    image_url: "/img/dish/sichuan-35.png"
     category: "热菜"
     price: [22, 36]
     popularity: 0.78
     tags: [干锅, 香, 辣]
     description: "干锅花菜焦香，五花肉提味"
   - name: "干锅牛蛙"
-    image_url: "/img/dish/sichuan-36.svg"
+    image_url: "/img/dish/sichuan-36.png"
     category: "热菜"
     price: [48, 78]
     popularity: 0.8
     tags: [干锅, 辣, 鲜]
     description: "牛蛙干锅做法，麻辣鲜香肉质嫩"
   - name: "干锅千叶豆腐"
-    image_url: "/img/dish/sichuan-37.svg"
+    image_url: "/img/dish/sichuan-37.png"
     category: "热菜"
     price: [22, 36]
     popularity: 0.72
     tags: [干锅, 辣, 素菜]
     description: "干锅千叶豆腐，焦香入味微辣"
   - name: "酸菜鱼"
-    image_url: "/img/dish/sichuan-38.svg"
+    image_url: "/img/dish/sichuan-38.png"
     category: "热菜"
     price: [48, 88]
     popularity: 0.9
     tags: [招牌, 酸, 鲜]
     description: "老坛酸菜鱼，酸爽鲜美鱼片嫩滑"
   - name: "毛血旺"
-    image_url: "/img/dish/sichuan-39.svg"
+    image_url: "/img/dish/sichuan-39.png"
     category: "热菜"
     price: [42, 72]
     popularity: 0.85
     tags: [招牌, 辣, 鲜]
     description: "重庆毛血旺，麻辣鲜香内容丰富"
   - name: "水煮肉片"
-    image_url: "/img/dish/sichuan-40.svg"
+    image_url: "/img/dish/sichuan-40.png"
     category: "热菜"
     price: [38, 62]
     popularity: 0.82
     tags: [辣, 鲜, 招牌]
     description: "水煮肉片鲜嫩，麻辣汤底浓郁"
   - name: "歌乐山辣子鸡"
-    image_url: "/img/dish/sichuan-41.svg"
+    image_url: "/img/dish/sichuan-41.png"
     category: "热菜"
     price: [42, 68]
     popularity: 0.8
     tags: [辣, 干香, 招牌]
     description: "歌乐山辣子鸡，辣椒里找鸡"
   - name: "腰果虾仁"
-    image_url: "/img/dish/sichuan-42.svg"
+    image_url: "/img/dish/sichuan-42.png"
     category: "热菜"
     price: [42, 68]
     popularity: 0.7
     tags: [清淡, 鲜]
     description: "腰果炒虾仁，鲜甜脆爽老少皆宜"
   - name: "糖醋里脊"
-    image_url: "/img/dish/sichuan-43.svg"
+    image_url: "/img/dish/sichuan-43.png"
     category: "热菜"
     price: [32, 52]
     popularity: 0.78
     tags: [甜酸, 经典]
     description: "糖醋里脊外酥里嫩，酸甜可口"
   - name: "爆炒猪肝"
-    image_url: "/img/dish/sichuan-44.svg"
+    image_url: "/img/dish/sichuan-44.png"
     category: "热菜"
     price: [26, 42]
     popularity: 0.68
     tags: [嫩, 鲜]
     description: "火爆猪肝鲜嫩，火候到位不腥"
   - name: "火爆腰花"
-    image_url: "/img/dish/sichuan-45.svg"
+    image_url: "/img/dish/sichuan-45.png"
     category: "热菜"
     price: [32, 52]
     popularity: 0.7
     tags: [脆, 鲜, 辣]
     description: "火爆腰花脆嫩，麻辣鲜香下酒好菜"
   - name: "泡椒牛蛙"
-    image_url: "/img/dish/sichuan-46.svg"
+    image_url: "/img/dish/sichuan-46.png"
     category: "热菜"
     price: [48, 78]
     popularity: 0.76
     tags: [泡椒, 辣, 鲜]
     description: "泡椒牛蛙鲜辣，肉质细嫩入味"
   - name: "泡椒凤爪"
-    image_url: "/img/dish/sichuan-47.svg"
+    image_url: "/img/dish/sichuan-47.png"
     category: "热菜"
     price: [22, 36]
     popularity: 0.72
     tags: [泡椒, 辣, 开胃]
     description: "泡椒凤爪酸辣，开胃爽口越吃越想吃"
   - name: "啤酒鸭"
-    image_url: "/img/dish/sichuan-48.svg"
+    image_url: "/img/dish/sichuan-48.png"
     category: "热菜"
     price: [38, 62]
     popularity: 0.74
     tags: [香, 经典]
     description: "啤酒焖鸭，去腥增香肉嫩入味"
   - name: "芋儿烧鸡"
-    image_url: "/img/dish/sichuan-49.svg"
+    image_url: "/img/dish/sichuan-49.png"
     category: "热菜"
     price: [36, 58]
     popularity: 0.72
     tags: [鲜, 香, 糯]
     description: "芋头烧鸡软糯，鸡肉鲜嫩入味"
   - name: "大盘鸡"
-    image_url: "/img/dish/sichuan-50.svg"
+    image_url: "/img/dish/sichuan-50.png"
     category: "热菜"
     price: [48, 82]
     popularity: 0.78
     tags: [招牌, 香, 西北风味]
     description: "新疆大盘鸡，鸡肉土豆宽面一锅端"
   - name: "酸辣土豆丝"
-    image_url: "/img/dish/sichuan-51.svg"
+    image_url: "/img/dish/sichuan-51.png"
     category: "热菜"
     price: [12, 18]
     popularity: 0.82
     tags: [酸辣, 经典, 素菜]
     description: "酸辣土豆丝脆爽，家常经典必点"
   - name: "虎皮青椒"
-    image_url: "/img/dish/sichuan-52.svg"
+    image_url: "/img/dish/sichuan-52.png"
     category: "热菜"
     price: [14, 22]
     popularity: 0.72
     tags: [辣, 素菜, 香]
     description: "虎皮青椒焦香，配豆豉调味下饭"
   - name: "地三鲜"
-    image_url: "/img/dish/sichuan-53.svg"
+    image_url: "/img/dish/sichuan-53.png"
     category: "热菜"
     price: [18, 28]
     popularity: 0.75
     tags: [素菜, 经典, 香]
     description: "土豆茄子和青椒，经典素菜下饭"
   - name: "干煸豆角"
-    image_url: "/img/dish/sichuan-54.svg"
+    image_url: "/img/dish/sichuan-54.png"
     category: "热菜"
     price: [18, 28]
     popularity: 0.72
     tags: [干香, 素菜, 辣]
     description: "干煸豆角焦香，配肉末麻辣"
   - name: "麻婆茄子"
-    image_url: "/img/dish/sichuan-55.svg"
+    image_url: "/img/dish/sichuan-55.png"
     category: "热菜"
     price: [18, 28]
     popularity: 0.7
     tags: [辣, 素菜, 麻]
     description: "麻婆做法茄子，软糯麻辣下饭"
   - name: "鱼香茄子"
-    image_url: "/img/dish/sichuan-56.svg"
+    image_url: "/img/dish/sichuan-56.png"
     category: "热菜"
     price: [18, 28]
     popularity: 0.76
     tags: [鱼香, 素菜, 经典]
     description: "鱼香茄子软糯，酸甜微辣下饭"
   - name: "番茄炒蛋"
-    image_url: "/img/dish/sichuan-57.svg"
+    image_url: "/img/dish/sichuan-57.png"
     category: "热菜"
     price: [14, 22]
     popularity: 0.78
     tags: [家常, 经典, 素菜]
     description: "番茄炒蛋酸甜，国民家常菜"
   - name: "韭菜炒蛋"
-    image_url: "/img/dish/sichuan-58.svg"
+    image_url: "/img/dish/sichuan-58.png"
     category: "热菜"
     price: [14, 22]
     popularity: 0.65
     tags: [家常, 素菜, 鲜]
     description: "韭菜炒蛋鲜香，简单美味家常"
   - name: "蒜蓉空心菜"
-    image_url: "/img/dish/sichuan-59.svg"
+    image_url: "/img/dish/sichuan-59.png"
     category: "热菜"
     price: [14, 22]
     popularity: 0.68
     tags: [素菜, 蒜香, 清爽]
     description: "蒜蓉空心菜清爽，口感脆嫩"
   - name: "清炒时蔬"
-    image_url: "/img/dish/sichuan-60.svg"
+    image_url: "/img/dish/sichuan-60.png"
     category: "热菜"
     price: [14, 22]
     popularity: 0.72
     tags: [素菜, 清淡, 养生]
     description: "时令蔬菜清炒，保留原味健康"
   - name: "手撕包菜"
-    image_url: "/img/dish/sichuan-61.svg"
+    image_url: "/img/dish/sichuan-61.png"
     category: "热菜"
     price: [16, 24]
     popularity: 0.78
     tags: [素菜, 酸辣, 经典]
     description: "手撕包菜酸辣，脆爽可口下饭"
   - name: "炝炒圆白菜"
-    image_url: "/img/dish/sichuan-62.svg"
+    image_url: "/img/dish/sichuan-62.png"
     category: "热菜"
     price: [14, 22]
     popularity: 0.65
     tags: [素菜, 辣, 脆]
     description: "炝炒圆白菜脆嫩，麻辣鲜香"
   - name: "醋溜白菜"
-    image_url: "/img/dish/sichuan-63.svg"
+    image_url: "/img/dish/sichuan-63.png"
     category: "热菜"
     price: [12, 18]
     popularity: 0.65
     tags: [素菜, 酸, 清淡]
     description: "醋溜白菜酸甜，清爽解腻"
   - name: "酸辣汤"
-    image_url: "/img/dish/sichuan-64.svg"
+    image_url: "/img/dish/sichuan-64.png"
     category: "汤品"
     price: [16, 26]
     popularity: 0.78
     tags: [酸辣, 开胃, 经典]
     description: "酸辣汤开胃暖身，肉丝豆腐蛋花"
   - name: "番茄蛋汤"
-    image_url: "/img/dish/sichuan-65.svg"
+    image_url: "/img/dish/sichuan-65.png"
     category: "汤品"
     price: [12, 18]
     popularity: 0.72
     tags: [家常, 清淡, 鲜]
     description: "番茄蛋汤酸甜，家常暖胃之选"
   - name: "紫菜蛋花汤"
-    image_url: "/img/dish/sichuan-66.svg"
+    image_url: "/img/dish/sichuan-66.png"
     category: "汤品"
     price: [10, 16]
     popularity: 0.7
     tags: [清淡, 经典, 鲜]
     description: "紫菜蛋花汤清淡，简单鲜美"
   - name: "绿豆南瓜汤"
-    image_url: "/img/dish/sichuan-67.svg"
+    image_url: "/img/dish/sichuan-67.png"
     category: "汤品"
     price: [12, 20]
     popularity: 0.62
     tags: [清淡, 甜, 养生]
     description: "绿豆南瓜汤清甜，夏日解暑佳品"
   - name: "三鲜汤"
-    image_url: "/img/dish/sichuan-68.svg"
+    image_url: "/img/dish/sichuan-68.png"
     category: "汤品"
     price: [18, 28]
     popularity: 0.68
     tags: [鲜, 清淡, 经典]
     description: "三鲜汤鲜美，肉片蔬菜搭配均衡"
   - name: "老母鸡汤"
-    image_url: "/img/dish/sichuan-69.svg"
+    image_url: "/img/dish/sichuan-69.png"
     category: "汤品"
     price: [38, 68]
     popularity: 0.75
     tags: [滋补, 招牌, 鲜]
     description: "慢炖老母鸡汤，浓郁鲜美滋补"
   - name: "排骨汤"
-    image_url: "/img/dish/sichuan-70.svg"
+    image_url: "/img/dish/sichuan-70.png"
     category: "汤品"
     price: [32, 58]
     popularity: 0.72
     tags: [滋补, 鲜, 香]
     description: "排骨慢炖汤，鲜香浓郁暖胃"
   - name: "蹄花汤"
-    image_url: "/img/dish/sichuan-71.svg"
+    image_url: "/img/dish/sichuan-71.png"
     category: "汤品"
     price: [38, 62]
     popularity: 0.68
     tags: [滋补, 糯, 胶原]
     description: "猪蹄炖至软糯，汤浓味美胶原丰富"
   - name: "萝卜汤"
-    image_url: "/img/dish/sichuan-72.svg"
+    image_url: "/img/dish/sichuan-72.png"
     category: "汤品"
     price: [12, 20]
     popularity: 0.6
     tags: [清淡, 鲜, 甜]
     description: "白萝卜排骨汤，清甜暖胃"
   - name: "冬瓜丸子汤"
-    image_url: "/img/dish/sichuan-73.svg"
+    image_url: "/img/dish/sichuan-73.png"
     category: "汤品"
     price: [18, 28]
     popularity: 0.65
     tags: [清淡, 鲜, 家常]
     description: "冬瓜肉丸汤清淡，肉质鲜美"
   - name: "担担面"
-    image_url: "/img/dish/sichuan-74.svg"
+    image_url: "/img/dish/sichuan-74.png"
     category: "小吃"
     price: [12, 22]
     popularity: 0.88
     tags: [招牌, 辣, 经典]
     description: "正宗担担面，芝麻酱肉末麻辣鲜香"
   - name: "钟水饺"
-    image_url: "/img/dish/sichuan-75.svg"
+    image_url: "/img/dish/sichuan-75.png"
     category: "小吃"
     price: [14, 24]
     popularity: 0.82
     tags: [招牌, 鲜, 红油]
     description: "钟水饺皮薄馅嫩，红油蒜泥绝配"
   - name: "龙抄手"
-    image_url: "/img/dish/sichuan-76.svg"
+    image_url: "/img/dish/sichuan-76.png"
     category: "小吃"
     price: [14, 24]
     popularity: 0.8
     tags: [招牌, 鲜, 经典]
     description: "龙抄手皮薄馅大，清汤红油皆宜"
   - name: "赖汤圆"
-    image_url: "/img/dish/sichuan-77.svg"
+    image_url: "/img/dish/sichuan-77.png"
     category: "小吃"
     price: [12, 20]
     popularity: 0.72
     tags: [甜, 糯, 经典]
     description: "赖汤圆软糯，黑芝麻馅经典口味"
   - name: "三大炮"
-    image_url: "/img/dish/sichuan-78.svg"
+    image_url: "/img/dish/sichuan-78.png"
     category: "小吃"
     price: [10, 18]
     popularity: 0.62
     tags: [甜, 糯, 特色]
     description: "三大炮糯米团裹黄豆粉红糖"
   - name: "蛋烘糕"
-    image_url: "/img/dish/sichuan-79.svg"
+    image_url: "/img/dish/sichuan-79.png"
     category: "小吃"
     price: [8, 16]
     popularity: 0.7
     tags: [甜, 特色, 小吃]
     description: "蛋烘糕外脆里软，甜咸皆宜"
   - name: "叶儿粑"
-    image_url: "/img/dish/sichuan-80.svg"
+    image_url: "/img/dish/sichuan-80.png"
     category: "小吃"
     price: [10, 16]
     popularity: 0.62
     tags: [糯, 香, 特色]
     description: "叶儿粑糯米包裹肉馅，清香软糯"
   - name: "肥肠粉"
-    image_url: "/img/dish/sichuan-81.svg"
+    image_url: "/img/dish/sichuan-81.png"
     category: "小吃"
     price: [16, 28]
     popularity: 0.78
     tags: [辣, 鲜, 招牌]
     description: "肥肠粉红薯粉爽滑，肥肠软糯"
   - name: "酸辣粉"
-    image_url: "/img/dish/sichuan-82.svg"
+    image_url: "/img/dish/sichuan-82.png"
     category: "小吃"
     price: [12, 22]
     popularity: 0.85
     tags: [辣, 酸, 招牌]
     description: "酸辣粉麻辣酸爽，红薯粉劲道"
   - name: "凉粉"
-    image_url: "/img/dish/sichuan-83.svg"
+    image_url: "/img/dish/sichuan-83.png"
     category: "小吃"
     price: [10, 16]
     popularity: 0.72
     tags: [辣, 滑, 凉]
     description: "川北凉粉爽滑，麻辣酱汁开胃"
   - name: "豆腐脑"
-    image_url: "/img/dish/sichuan-84.svg"
+    image_url: "/img/dish/sichuan-84.png"
     category: "小吃"
     price: [8, 14]
     popularity: 0.68
     tags: [辣, 嫩, 早餐]
     description: "麻辣豆腐脑，嫩滑入口即化"
   - name: "锅盔"
-    image_url: "/img/dish/sichuan-85.svg"
+    image_url: "/img/dish/sichuan-85.png"
     category: "小吃"
     price: [8, 14]
     popularity: 0.65
     tags: [酥, 香, 主食]
     description: "军屯锅盔，层层酥脆肉馅香"
   - name: "红糖锅盔"
-    image_url: "/img/dish/sichuan-86.svg"
+    image_url: "/img/dish/sichuan-86.png"
     category: "小吃"
     price: [8, 14]
     popularity: 0.62
     tags: [甜, 酥, 小吃]
     description: "红糖锅盔流心，甜而不腻"
   - name: "糍粑冰粉"
-    image_url: "/img/dish/sichuan-87.svg"
+    image_url: "/img/dish/sichuan-87.png"
     category: "小吃"
     price: [10, 18]
     popularity: 0.72
     tags: [甜, 冰, 解辣]
     description: "糍粑配冰粉，清凉甜蜜解辣神器"
   - name: "凉糕"
-    image_url: "/img/dish/sichuan-88.svg"
+    image_url: "/img/dish/sichuan-88.png"
     category: "小吃"
     price: [10, 16]
     popularity: 0.65
     tags: [甜, 糯, 凉]
     description: "米凉糕红糖浆，传统消暑甜品"
   - name: "蛋炒饭"
-    image_url: "/img/dish/sichuan-89.svg"
+    image_url: "/img/dish/sichuan-89.png"
     category: "主食"
     price: [12, 20]
     popularity: 0.82
     tags: [经典, 主食]
     description: "粒粒分明的蛋炒饭，简单美味"
   - name: "扬州炒饭"
-    image_url: "/img/dish/sichuan-90.svg"
+    image_url: "/img/dish/sichuan-90.png"
     category: "主食"
     price: [18, 28]
     popularity: 0.75
     tags: [经典, 主食, 鲜]
     description: "扬州炒饭配料丰富，色香味俱全"
   - name: "番茄鸡蛋面"
-    image_url: "/img/dish/sichuan-91.svg"
+    image_url: "/img/dish/sichuan-91.png"
     category: "主食"
     price: [12, 20]
     popularity: 0.78
     tags: [家常, 主食]
     description: "番茄鸡蛋面酸甜，暖心暖胃"
   - name: "红烧牛肉面"
-    image_url: "/img/dish/sichuan-92.svg"
+    image_url: "/img/dish/sichuan-92.png"
     category: "主食"
     price: [22, 36]
     popularity: 0.82
     tags: [招牌, 主食]
     description: "红烧牛肉面汤浓肉烂，面条劲道"
   - name: "宜宾燃面"
-    image_url: "/img/dish/sichuan-93.svg"
+    image_url: "/img/dish/sichuan-93.png"
     category: "主食"
     price: [14, 24]
     popularity: 0.72
     tags: [辣, 干拌, 特色]
     description: "宜宾燃面干拌，芽菜花生碎麻辣"
   - name: "渣渣面"
-    image_url: "/img/dish/sichuan-94.svg"
+    image_url: "/img/dish/sichuan-94.png"
     category: "主食"
     price: [12, 20]
     popularity: 0.65
     tags: [辣, 干拌, 特色]
     description: "渣渣面肉末干拌，鲜香麻辣"
   - name: "肥肠面"
-    image_url: "/img/dish/sichuan-95.svg"
+    image_url: "/img/dish/sichuan-95.png"
     category: "主食"
     price: [18, 30]
     popularity: 0.72
     tags: [辣, 鲜, 主食]
     description: "肥肠面肥肠软糯，汤浓味美"
   - name: "杂酱面"
-    image_url: "/img/dish/sichuan-96.svg"
+    image_url: "/img/dish/sichuan-96.png"
     category: "主食"
     price: [14, 24]
     popularity: 0.75
     tags: [经典, 主食, 干拌]
     description: "杂酱面酱香浓郁，配黄瓜丝爽口"
   - name: "豌杂面"
-    image_url: "/img/dish/sichuan-97.svg"
+    image_url: "/img/dish/sichuan-97.png"
     category: "主食"
     price: [16, 26]
     popularity: 0.76
     tags: [招牌, 干拌, 辣]
     description: "豌杂面豌豆软糯杂酱香，重庆经典"
   - name: "牛肉米粉"
-    image_url: "/img/dish/sichuan-98.svg"
+    image_url: "/img/dish/sichuan-98.png"
     category: "主食"
     price: [18, 30]
     popularity: 0.74
     tags: [鲜, 主食, 米线]
     description: "牛肉米粉汤鲜味美，粉条爽滑"
   - name: "老麻抄手"
-    image_url: "/img/dish/sichuan-99.svg"
+    image_url: "/img/dish/sichuan-99.png"
     category: "主食"
     price: [16, 26]
     popularity: 0.72
     tags: [麻, 辣, 主食]
     description: "老麻抄手花椒麻香，鲜辣可口"
   - name: "清汤抄手"
-    image_url: "/img/dish/sichuan-100.svg"
+    image_url: "/img/dish/sichuan-100.png"
     category: "主食"
     price: [14, 22]
     popularity: 0.65
     tags: [清淡, 鲜, 主食]
     description: "清汤抄手鲜美，皮薄馅嫩汤清"
   - name: "锅巴土豆"
-    image_url: "/img/dish/sichuan-101.svg"
+    image_url: "/img/dish/sichuan-101.png"
     category: "主食"
     price: [12, 18]
     popularity: 0.68
     tags: [香, 脆, 主食]
     description: "锅巴土豆外焦里嫩，麻辣味"
   - name: "烤红薯"
-    image_url: "/img/dish/sichuan-102.svg"
+    image_url: "/img/dish/sichuan-102.png"
     category: "主食"
     price: [8, 14]
     popularity: 0.6
     tags: [甜, 暖, 主食]
     description: "炭烤红薯流蜜，香甜暖手"
   - name: "玉米"
-    image_url: "/img/dish/sichuan-103.svg"
+    image_url: "/img/dish/sichuan-103.png"
     category: "主食"
     price: [6, 12]
     popularity: 0.62
     tags: [甜, 粗粮, 主食]
     description: "甜玉米蒸煮，健康粗粮"
   - name: "唯怡豆奶"
-    image_url: "/img/dish/sichuan-104.svg"
+    image_url: "/img/dish/sichuan-104.png"
     category: "饮品"
     price: [6, 12]
     popularity: 0.85
     tags: [经典, 解辣, 植物蛋白]
     description: "唯怡豆奶四川火锅标配，解辣神器"
   - name: "冰粉"
-    image_url: "/img/dish/sichuan-105.svg"
+    image_url: "/img/dish/sichuan-105.png"
     category: "饮品"
     price: [8, 16]
     popularity: 0.82
     tags: [甜, 解辣, 冰爽]
     description: "手搓冰粉配红糖，清凉解辣"
   - name: "老鹰茶"
-    image_url: "/img/dish/sichuan-106.svg"
+    image_url: "/img/dish/sichuan-106.png"
     category: "饮品"
     price: [6, 12]
     popularity: 0.75
     tags: [解腻, 凉茶, 特色]
     description: "老鹰茶清热解腻，川渝特色"
   - name: "盖碗茶"
-    image_url: "/img/dish/sichuan-107.svg"
+    image_url: "/img/dish/sichuan-107.png"
     category: "饮品"
     price: [8, 16]
     popularity: 0.72
     tags: [经典, 茶, 休闲]
     description: "盖碗茉莉花茶，茶香四溢慢生活"
   - name: "红糖冰粉"
-    image_url: "/img/dish/sichuan-108.svg"
+    image_url: "/img/dish/sichuan-108.png"
     category: "饮品"
     price: [10, 18]
     popularity: 0.78
     tags: [甜, 冰, 解辣]
     description: "红糖冰粉醪糟小汤圆，经典川式甜品"
   - name: "米酒"
-    image_url: "/img/dish/sichuan-109.svg"
+    image_url: "/img/dish/sichuan-109.png"
     category: "饮品"
     price: [10, 18]
     popularity: 0.6
     tags: [甜, 酒酿, 特色]
     description: "自制甜米酒，微醺甜蜜"
   - name: "百香果汁"
-    image_url: "/img/dish/sichuan-110.svg"
+    image_url: "/img/dish/sichuan-110.png"
     category: "饮品"
     price: [12, 20]
     popularity: 0.65
     tags: [鲜榨, 酸甜]
     description: "鲜榨百香果汁，维C满满酸甜可口"
   - name: "桂花酿"
-    image_url: "/img/dish/sichuan-111.svg"
+    image_url: "/img/dish/sichuan-111.png"
     category: "饮品"
     price: [12, 20]
     popularity: 0.62
     tags: [甜, 桂花, 特色]
     description: "桂花酒酿甜汤，桂花飘香暖胃"
   - name: "银耳汤"
-    image_url: "/img/dish/sichuan-112.svg"
+    image_url: "/img/dish/sichuan-112.png"
     category: "饮品"
     price: [8, 16]
     popularity: 0.68
     tags: [甜, 养生, 胶原]
     description: "冰糖银耳汤，胶原满满滋润养颜"
   - name: "绿豆汤"
-    image_url: "/img/dish/sichuan-113.svg"
+    image_url: "/img/dish/sichuan-113.png"
     category: "饮品"
     price: [8, 14]
     popularity: 0.72
     tags: [解暑, 甜, 经典]
     description: "冰糖绿豆汤，消暑解热夏日必备"
   - name: "红烧肥肠"
-    image_url: "/img/dish/sichuan-114.svg"
+    image_url: "/img/dish/sichuan-114.png"
     category: "热菜"
     price: [32, 52]
     popularity: 0.72
     tags: [香, 糯, 经典]
     description: "红烧肥肠软糯入味，酱香浓郁"
   - name: "火爆毛肚"
-    image_url: "/img/dish/sichuan-115.svg"
+    image_url: "/img/dish/sichuan-115.png"
     category: "热菜"
     price: [36, 58]
     popularity: 0.7
     tags: [脆, 辣, 鲜]
     description: "火爆毛肚脆嫩，麻辣鲜香火候到位"
   - name: "葱爆牛肉"
-    image_url: "/img/dish/sichuan-116.svg"
+    image_url: "/img/dish/sichuan-116.png"
     category: "热菜"
     price: [32, 52]
     popularity: 0.74
     tags: [葱香, 嫩, 鲜]
     description: "葱爆牛肉嫩滑，葱香四溢下饭"
   - name: "麻辣香锅"
-    image_url: "/img/dish/sichuan-117.svg"
+    image_url: "/img/dish/sichuan-117.png"
     category: "热菜"
     price: [48, 82]
     popularity: 0.82
     tags: [麻辣, 招牌, 干锅]
     description: "麻辣香锅自选食材，麻辣鲜香超过瘾"
   - name: "干锅排骨"
-    image_url: "/img/dish/sichuan-118.svg"
+    image_url: "/img/dish/sichuan-118.png"
     category: "热菜"
     price: [42, 68]
     popularity: 0.76
     tags: [干锅, 香, 辣]
     description: "干锅排骨焦香，麻辣入味肉香十足"
   - name: "腊肉炒蒜薹"
-    image_url: "/img/dish/sichuan-119.svg"
+    image_url: "/img/dish/sichuan-119.png"
     category: "热菜"
     price: [28, 45]
     popularity: 0.68
     tags: [腊味, 鲜, 时令]
     description: "腊肉炒蒜薹，咸香鲜美时令佳肴"
   - name: "烟笋炒腊肉"
-    image_url: "/img/dish/sichuan-120.svg"
+    image_url: "/img/dish/sichuan-120.png"
     category: "热菜"
     price: [32, 52]
     popularity: 0.7
     tags: [腊味, 烟笋, 鲜]
     description: "烟笋炒腊肉，烟熏风味独特"
   - name: "豌豆尖炒腊肉"
-    image_url: "/img/dish/sichuan-121.svg"
+    image_url: "/img/dish/sichuan-121.png"
     category: "热菜"
     price: [28, 44]
     popularity: 0.62
     tags: [腊味, 时令, 鲜]
     description: "豌豆尖炒腊肉，清香鲜美"
   - name: "腊肉炒豆干"
-    image_url: "/img/dish/sichuan-122.svg"
+    image_url: "/img/dish/sichuan-122.png"
     category: "热菜"
     price: [26, 42]
     popularity: 0.64
     tags: [腊味, 豆干, 香]
     description: "腊肉炒豆干，咸香入味下饭"
   - name: "藠头炒腊肉"
-    image_url: "/img/dish/sichuan-123.svg"
+    image_url: "/img/dish/sichuan-123.png"
     category: "热菜"
     price: [28, 44]
     popularity: 0.58
     tags: [腊味, 酸, 特色]
     description: "藠头炒腊肉，酸爽解腻风味独特"
   - name: "烧白"
-    image_url: "/img/dish/sichuan-124.svg"
+    image_url: "/img/dish/sichuan-124.png"
     category: "热菜"
     price: [32, 52]
     popularity: 0.72
     tags: [招牌, 糯, 经典]
     description: "宜宾烧白，五花肉软糯芽菜咸香"
   - name: "粉蒸肉"
-    image_url: "/img/dish/sichuan-125.svg"
+    image_url: "/img/dish/sichuan-125.png"
     category: "热菜"
     price: [32, 52]
     popularity: 0.74
     tags: [糯, 香, 经典]
     description: "粉蒸肉软糯，米粉肉香入口即化"
   - name: "蒸排骨"
-    image_url: "/img/dish/sichuan-126.svg"
+    image_url: "/img/dish/sichuan-126.png"
     category: "热菜"
     price: [36, 58]
     popularity: 0.68
     tags: [蒸, 鲜, 嫩]
     description: "粉蒸排骨软糯，肉香四溢"
   - name: "梅菜扣肉"
-    image_url: "/img/dish/sichuan-127.svg"
+    image_url: "/img/dish/sichuan-127.png"
     category: "热菜"
     price: [38, 62]
     popularity: 0.76
     tags: [招牌, 香, 经典]
     description: "梅菜扣肉肥而不腻，咸香软糯"
   - name: "咸烧白"
-    image_url: "/img/dish/sichuan-128.svg"
+    image_url: "/img/dish/sichuan-128.png"
     category: "热菜"
     price: [32, 52]
     popularity: 0.7
     tags: [经典, 糯, 香]
     description: "咸烧白芽菜打底，肉片薄切入味"
   - name: "夹沙肉"
-    image_url: "/img/dish/sichuan-129.svg"
+    image_url: "/img/dish/sichuan-129.png"
     category: "热菜"
     price: [34, 54]
     popularity: 0.58
     tags: [甜, 糯, 特色]
     description: "甜烧白豆沙夹心，软糯香甜"
   - name: "豆花牛肉"
-    image_url: "/img/dish/sichuan-130.svg"
+    image_url: "/img/dish/sichuan-130.png"
     category: "热菜"
     price: [38, 62]
     popularity: 0.72
     tags: [鲜, 嫩, 辣]
     description: "豆花牛肉嫩滑，麻辣鲜香口感独特"
   - name: "泉水豆花"
-    image_url: "/img/dish/sichuan-131.svg"
+    image_url: "/img/dish/sichuan-131.png"
     category: "热菜"
     price: [16, 26]
     popularity: 0.6
     tags: [清淡, 嫩, 特色]
     description: "泉水豆花鲜嫩，蘸料入味"
   - name: "水煮鱼片"
-    image_url: "/img/dish/sichuan-132.svg"
+    image_url: "/img/dish/sichuan-132.png"
     category: "热菜"
     price: [52, 88]
     popularity: 0.86
     tags: [招牌, 辣, 鲜]
     description: "水煮鱼片嫩滑，麻辣鲜香停不下"
   - name: "沸腾鱼"
-    image_url: "/img/dish/sichuan-133.svg"
+    image_url: "/img/dish/sichuan-133.png"
     category: "热菜"
     price: [58, 98]
     popularity: 0.8
     tags: [辣, 鲜, 沸腾]
     description: "沸腾鱼滚油浇淋，鱼片嫩滑麻辣"
   - name: "酸菜鱼片"
-    image_url: "/img/dish/sichuan-134.svg"
+    image_url: "/img/dish/sichuan-134.png"
     category: "热菜"
     price: [46, 78]
     popularity: 0.84
     tags: [酸, 鲜, 招牌]
     description: "酸菜鱼片酸爽，鱼片嫩滑汤鲜"
   - name: "红烧牛肉"
-    image_url: "/img/dish/sichuan-135.svg"
+    image_url: "/img/dish/sichuan-135.png"
     category: "热菜"
     price: [42, 68]
     popularity: 0.74
     tags: [红烧, 香, 经典]
     description: "红烧牛肉软烂，汤汁浓郁拌饭佳品"
   - name: "跷脚牛肉"
-    image_url: "/img/dish/sichuan-136.svg"
+    image_url: "/img/dish/sichuan-136.png"
     category: "热菜"
     price: [42, 72]
     popularity: 0.8
     tags: [招牌, 鲜, 清汤]
     description: "乐山跷脚牛肉，汤鲜肉嫩蘸干碟"
   - name: "牛杂锅"
-    image_url: "/img/dish/sichuan-137.svg"
+    image_url: "/img/dish/sichuan-137.png"
     category: "热菜"
     price: [48, 82]
     popularity: 0.74
     tags: [香, 辣, 杂]
     description: "牛杂锅内容丰富，汤浓味美"
   - name: "羊肉汤锅"
-    image_url: "/img/dish/sichuan-138.svg"
+    image_url: "/img/dish/sichuan-138.png"
     category: "热菜"
     price: [52, 92]
     popularity: 0.72
     tags: [鲜, 暖, 滋补]
     description: "羊肉汤锅鲜暖，冬日滋补首选"
   - name: "简阳羊肉汤"
-    image_url: "/img/dish/sichuan-139.svg"
+    image_url: "/img/dish/sichuan-139.png"
     category: "热菜"
     price: [48, 82]
     popularity: 0.68
     tags: [鲜, 滋补, 招牌]
     description: "简阳羊肉汤白如奶，鲜而不膻"
   - name: "烤鱼"
-    image_url: "/img/dish/sichuan-140.svg"
+    image_url: "/img/dish/sichuan-140.png"
     category: "热菜"
     price: [58, 98]
     popularity: 0.85
     tags: [招牌, 辣, 烤]
     description: "重庆烤鱼外焦里嫩，麻辣鲜香"
   - name: "纸上烤鱼"
-    image_url: "/img/dish/sichuan-141.svg"
+    image_url: "/img/dish/sichuan-141.png"
     category: "热菜"
     price: [52, 88]
     popularity: 0.76
     tags: [辣, 鲜, 创新]
     description: "纸上烤鱼鲜嫩，酱汁浓郁入味"
   - name: "万州烤鱼"
-    image_url: "/img/dish/sichuan-142.svg"
+    image_url: "/img/dish/sichuan-142.png"
     category: "热菜"
     price: [55, 95]
     popularity: 0.8
     tags: [招牌, 辣, 香]
     description: "万州烤鱼经典做法，麻辣鲜香"
   - name: "豆花烤鱼"
-    image_url: "/img/dish/sichuan-143.svg"
+    image_url: "/img/dish/sichuan-143.png"
     category: "热菜"
     price: [52, 88]
     popularity: 0.74
     tags: [辣, 鲜, 创新]
     description: "豆花烤鱼豆花嫩滑，鱼肉鲜美"
   - name: "蒜香烤鱼"
-    image_url: "/img/dish/sichuan-144.svg"
+    image_url: "/img/dish/sichuan-144.png"
     category: "热菜"
     price: [52, 88]
     popularity: 0.72
     tags: [蒜香, 鲜, 烤]
     description: "蒜香烤鱼蒜蓉铺满，香气扑鼻"
   - name: "香辣烤鱼"
-    image_url: "/img/dish/sichuan-145.svg"
+    image_url: "/img/dish/sichuan-145.png"
     category: "热菜"
     price: [55, 92]
     popularity: 0.78
     tags: [辣, 鲜, 招牌]
     description: "香辣烤鱼麻辣入味，配菜丰富"
   - name: "麻辣小龙虾"
-    image_url: "/img/dish/sichuan-146.svg"
+    image_url: "/img/dish/sichuan-146.png"
     category: "热菜"
     price: [58, 98]
     popularity: 0.82
     tags: [辣, 招牌, 夏]
     description: "麻辣小龙虾，夏日啤酒绝配"
   - name: "蒜蓉小龙虾"
-    image_url: "/img/dish/sichuan-147.svg"
+    image_url: "/img/dish/sichuan-147.png"
     category: "热菜"
     price: [58, 98]
     popularity: 0.78
     tags: [蒜香, 鲜, 夏]
     description: "蒜蓉小龙虾蒜香浓郁，鲜甜可口"
   - name: "十三香小龙虾"
-    image_url: "/img/dish/sichuan-148.svg"
+    image_url: "/img/dish/sichuan-148.png"
     category: "热菜"
     price: [62, 108]
     popularity: 0.8
     tags: [香, 辣, 招牌]
     description: "十三香小龙虾，香料丰富回味无穷"
   - name: "狼牙土豆"
-    image_url: "/img/dish/sichuan-149.svg"
+    image_url: "/img/dish/sichuan-149.png"
     category: "小吃"
     price: [8, 14]
     popularity: 0.72
     tags: [辣, 脆, 小吃]
     description: "狼牙土豆波浪形，麻辣脆爽街头美味"
   - name: "冒菜"
-    image_url: "/img/dish/sichuan-150.svg"
+    image_url: "/img/dish/sichuan-150.png"
     category: "小吃"
     price: [22, 38]
     popularity: 0.8
     tags: [辣, 鲜, 招牌]
     description: "冒菜一人食火锅，麻辣鲜香随意选"
   - name: "串串香"
-    image_url: "/img/dish/sichuan-151.svg"
+    image_url: "/img/dish/sichuan-151.png"
     category: "小吃"
     price: [32, 58]
     popularity: 0.82
     tags: [辣, 串, 招牌]
     description: "串串香自选串串，麻辣鲜香数签结账"
   - name: "麻辣烫"
-    image_url: "/img/dish/sichuan-152.svg"
+    image_url: "/img/dish/sichuan-152.png"
     category: "小吃"
     price: [18, 32]
     popularity: 0.78
     tags: [辣, 鲜, 快捷]
     description: "麻辣烫自选食材，麻辣鲜香快捷美味"
   - name: "烤脑花"
-    image_url: "/img/dish/sichuan-153.svg"
+    image_url: "/img/dish/sichuan-153.png"
     category: "小吃"
     price: [16, 28]
     popularity: 0.62
     tags: [辣, 嫩, 特色]
     description: "烤脑花锡纸包裹，麻辣鲜嫩入口即化"
   - name: "烤生蚝"
-    image_url: "/img/dish/sichuan-154.svg"
+    image_url: "/img/dish/sichuan-154.png"
     category: "小吃"
     price: [28, 48]
     popularity: 0.72
     tags: [鲜, 蒜香, 烤]
     description: "蒜蓉烤生蚝，鲜嫩多汁蒜香四溢"
   - name: "烤茄子"
-    image_url: "/img/dish/sichuan-155.svg"
+    image_url: "/img/dish/sichuan-155.png"
     category: "小吃"
     price: [14, 22]
     popularity: 0.7
     tags: [蒜香, 素菜, 烤]
     description: "蒜蓉烤茄子，软糯入味香气扑鼻"
   - name: "铁板鱿鱼"
-    image_url: "/img/dish/sichuan-156.svg"
+    image_url: "/img/dish/sichuan-156.png"
     category: "小吃"
     price: [18, 32]
     popularity: 0.72
     tags: [辣, 鲜, 铁板]
     description: "铁板鱿鱼须，麻辣鲜香Q弹有嚼劲"
   - name: "铁板豆腐"
-    image_url: "/img/dish/sichuan-157.svg"
+    image_url: "/img/dish/sichuan-157.png"
     category: "小吃"
     price: [10, 16]
     popularity: 0.68
     tags: [辣, 嫩, 铁板]
     description: "铁板豆腐嫩滑，酱香浓郁街头美味"
   - name: "关东煮"
-    image_url: "/img/dish/sichuan-158.svg"
+    image_url: "/img/dish/sichuan-158.png"
     category: "小吃"
     price: [12, 22]
     popularity: 0.6
     tags: [鲜, 暖, 小吃]
     description: "关东煮暖心暖胃，汤鲜味美"
   - name: "烤红薯"
-    image_url: "/img/dish/sichuan-159.svg"
+    image_url: "/img/dish/sichuan-159.png"
     category: "小吃"
     price: [8, 14]
     popularity: 0.65
     tags: [甜, 暖, 冬]
     description: "炭烤红薯流蜜，冬日暖手甜品"
   - name: "糖炒栗子"
-    image_url: "/img/dish/sichuan-160.svg"
+    image_url: "/img/dish/sichuan-160.png"
     category: "小吃"
     price: [12, 20]
     popularity: 0.62
     tags: [甜, 糯, 冬]
     description: "糖炒栗子香甜软糯，秋冬限定美味"
   - name: "钵仔糕"
-    image_url: "/img/dish/sichuan-161.svg"
+    image_url: "/img/dish/sichuan-161.png"
     category: "小吃"
     price: [8, 14]
     popularity: 0.55
     tags: [甜, Q弹, 小吃]
     description: "钵仔糕晶莹Q弹，多种口味选择"
   - name: "龟苓膏"
-    image_url: "/img/dish/sichuan-162.svg"
+    image_url: "/img/dish/sichuan-162.png"
     category: "小吃"
     price: [8, 14]
     popularity: 0.52
     tags: [苦, 凉, 养生]
     description: "龟苓膏清热降火，搭配蜂蜜更佳"
   - name: "双皮奶"
-    image_url: "/img/dish/sichuan-163.svg"
+    image_url: "/img/dish/sichuan-163.png"
     category: "小吃"
     price: [10, 18]
     popularity: 0.6
     tags: [甜, 奶香, 甜品]
     description: "双皮奶奶香浓郁，入口丝滑"
   - name: "姜撞奶"
-    image_url: "/img/dish/sichuan-164.svg"
+    image_url: "/img/dish/sichuan-164.png"
     category: "小吃"
     price: [10, 18]
     popularity: 0.55
     tags: [姜, 奶香, 甜品]
     description: "姜撞奶姜味温暖，奶香浓郁"
   - name: "奶茶"
-    image_url: "/img/dish/sichuan-165.svg"
+    image_url: "/img/dish/sichuan-165.png"
     category: "小吃"
     price: [10, 18]
     popularity: 0.78
     tags: [甜, 流行, 饮品]
     description: "现煮奶茶茶香浓郁，珍珠Q弹"
   - name: "烧仙草"
-    image_url: "/img/dish/sichuan-166.svg"
+    image_url: "/img/dish/sichuan-166.png"
     category: "小吃"
     price: [12, 20]
     popularity: 0.65
     tags: [甜, 凉, 饮品]
     description: "烧仙草清凉解暑，配料丰富"
   - name: "杨枝甘露"
-    image_url: "/img/dish/sichuan-167.svg"
+    image_url: "/img/dish/sichuan-167.png"
     category: "小吃"
     price: [14, 24]
     popularity: 0.72
     tags: [甜, 芒果, 经典]
     description: "杨枝甘露芒果柚子西米，酸甜清爽"
   - name: "芒果班戟"
-    image_url: "/img/dish/sichuan-168.svg"
+    image_url: "/img/dish/sichuan-168.png"
     category: "小吃"
     price: [12, 22]
     popularity: 0.6
     tags: [甜, 芒果, 甜品]
     description: "芒果班戟皮薄馅大，奶油芒果绝配"
   - name: "口水鸭肠"
-    image_url: "/img/dish/sichuan-169.svg"
+    image_url: "/img/dish/sichuan-169.png"
     category: "凉菜"
     price: [24, 40]
     popularity: 0.65
     tags: [辣, 脆, 鲜]
     description: "鸭肠凉拌麻辣脆爽，开胃下酒"
   - name: "凉拌鸡胗"
-    image_url: "/img/dish/sichuan-170.svg"
+    image_url: "/img/dish/sichuan-170.png"
     category: "凉菜"
     price: [24, 38]
     popularity: 0.62
     tags: [辣, 脆, 凉菜]
     description: "鸡胗凉拌脆嫩，麻辣鲜香"
   - name: "蒜泥耳片"
-    image_url: "/img/dish/sichuan-171.svg"
+    image_url: "/img/dish/sichuan-171.png"
     category: "凉菜"
     price: [26, 42]
     popularity: 0.66
     tags: [蒜香, 脆, 经典]
     description: "猪耳片薄切蒜泥，脆爽鲜香"
   - name: "红油牛肚"
-    image_url: "/img/dish/sichuan-172.svg"
+    image_url: "/img/dish/sichuan-172.png"
     category: "凉菜"
     price: [32, 52]
     popularity: 0.68
     tags: [辣, 鲜, 红油]
     description: "牛肚红油凉拌，脆嫩麻辣入味"
   - name: "椒麻肚丝"
-    image_url: "/img/dish/sichuan-173.svg"
+    image_url: "/img/dish/sichuan-173.png"
     category: "凉菜"
     price: [28, 46]
     popularity: 0.64
     tags: [麻, 鲜, 凉菜]
     description: "猪肚切丝椒麻，麻香四溢"
   - name: "川味香肠"
-    image_url: "/img/dish/sichuan-174.svg"
+    image_url: "/img/dish/sichuan-174.png"
     category: "凉菜"
     price: [28, 48]
     popularity: 0.7
     tags: [辣, 腊味, 经典]
     description: "川味麻辣香肠切片，腊香浓郁"
   - name: "腊排骨"
-    image_url: "/img/dish/sichuan-175.svg"
+    image_url: "/img/dish/sichuan-175.png"
     category: "凉菜"
     price: [36, 58]
     popularity: 0.62
     tags: [腊味, 香, 特色]
     description: "腊排骨蒸熟手撕，腊香浓郁回味"
   - name: "酱牛肉"
-    image_url: "/img/dish/sichuan-176.svg"
+    image_url: "/img/dish/sichuan-176.png"
     category: "凉菜"
     price: [38, 62]
     popularity: 0.72
     tags: [酱香, 经典, 凉菜]
     description: "酱牛肉酱香浓郁，切片即食下酒"
   - name: "口水牛蛙"
-    image_url: "/img/dish/sichuan-177.svg"
+    image_url: "/img/dish/sichuan-177.png"
     category: "凉菜"
     price: [32, 52]
     popularity: 0.6
     tags: [辣, 鲜, 凉菜]
     description: "牛蛙凉拌麻辣鲜嫩，开胃首选"
   - name: "葱酥鲫鱼"
-    image_url: "/img/dish/sichuan-178.svg"
+    image_url: "/img/dish/sichuan-178.png"
     category: "凉菜"
     price: [28, 46]
     popularity: 0.56
     tags: [酥, 香, 凉菜]
     description: "葱酥鲫鱼骨酥肉香，冷吃热吃皆宜"
   - name: "陈皮牛肉"
-    image_url: "/img/dish/sichuan-179.svg"
+    image_url: "/img/dish/sichuan-179.png"
     category: "凉菜"
     price: [34, 56]
     popularity: 0.6
     tags: [陈皮, 香, 凉菜]
     description: "陈皮牛肉陈皮清香，回甘悠长"
   - name: "麻辣鸭头"
-    image_url: "/img/dish/sichuan-180.svg"
+    image_url: "/img/dish/sichuan-180.png"
     category: "凉菜"
     price: [18, 30]
     popularity: 0.68
     tags: [辣, 香, 卤味]
     description: "麻辣鸭头卤制入味，越啃越香"
   - name: "麻辣鸭脖"
-    image_url: "/img/dish/sichuan-181.svg"
+    image_url: "/img/dish/sichuan-181.png"
     category: "凉菜"
     price: [16, 28]
     popularity: 0.72
     tags: [辣, 香, 卤味]
     description: "麻辣鸭脖经典卤味，追剧必备"
   - name: "卤鸭翅"
-    image_url: "/img/dish/sichuan-182.svg"
+    image_url: "/img/dish/sichuan-182.png"
     category: "凉菜"
     price: [16, 28]
     popularity: 0.66
     tags: [卤香, 辣, 小吃]
     description: "卤鸭翅麻辣入味，啃着过瘾"
   - name: "卤藕片"
-    image_url: "/img/dish/sichuan-183.svg"
+    image_url: "/img/dish/sichuan-183.png"
     category: "凉菜"
     price: [10, 16]
     popularity: 0.58
     tags: [卤香, 素菜, 小吃]
     description: "卤藕片脆嫩卤香，素食美味"
   - name: "菌汤"
-    image_url: "/img/dish/sichuan-184.svg"
+    image_url: "/img/dish/sichuan-184.png"
     category: "汤品"
     price: [22, 38]
     popularity: 0.72
     tags: [鲜, 菌菇, 养生]
     description: "野生菌菇汤，鲜美浓郁养生暖胃"
   - name: "野菌土鸡汤"
-    image_url: "/img/dish/sichuan-185.svg"
+    image_url: "/img/dish/sichuan-185.png"
     category: "汤品"
     price: [36, 62]
     popularity: 0.74
     tags: [鲜, 滋补, 招牌]
     description: "野生菌炖土鸡，汤鲜味美滋补养身"
   - name: "酸萝卜老鸭汤"
-    image_url: "/img/dish/sichuan-186.svg"
+    image_url: "/img/dish/sichuan-186.png"
     category: "汤品"
     price: [32, 58]
     popularity: 0.72
     tags: [酸, 鲜, 开胃]
     description: "酸萝卜炖老鸭，汤酸鲜美开胃暖身"
   - name: "番茄牛腩汤"
-    image_url: "/img/dish/sichuan-187.svg"
+    image_url: "/img/dish/sichuan-187.png"
     category: "汤品"
     price: [36, 62]
     popularity: 0.76
     tags: [鲜, 番茄, 经典]
     description: "番茄炖牛腩，酸甜鲜美汤汁浓郁"
   - name: "山药排骨汤"
-    image_url: "/img/dish/sichuan-188.svg"
+    image_url: "/img/dish/sichuan-188.png"
     category: "汤品"
     price: [32, 56]
     popularity: 0.7
     tags: [滋补, 鲜, 养生]
     description: "山药炖排骨，健脾养胃汤鲜肉嫩"
   - name: "玉米排骨汤"
-    image_url: "/img/dish/sichuan-189.svg"
+    image_url: "/img/dish/sichuan-189.png"
     category: "汤品"
     price: [28, 48]
     popularity: 0.72
     tags: [鲜, 甜, 家常]
     description: "玉米炖排骨，清甜鲜美老少皆宜"
   - name: "苦藜排骨汤"
-    image_url: "/img/dish/sichuan-190.svg"
+    image_url: "/img/dish/sichuan-190.png"
     category: "汤品"
     price: [30, 52]
     popularity: 0.56
     tags: [苦, 养生, 特色]
     description: "苦藜炖排骨，清热降火独特风味"
   - name: "海带老鸭汤"
-    image_url: "/img/dish/sichuan-191.svg"
+    image_url: "/img/dish/sichuan-191.png"
     category: "汤品"
     price: [30, 52]
     popularity: 0.6
     tags: [鲜, 海味, 滋补]
     description: "海带炖老鸭，鲜美滋补去燥"
   - name: "冬瓜薏米排骨汤"
-    image_url: "/img/dish/sichuan-192.svg"
+    image_url: "/img/dish/sichuan-192.png"
     category: "汤品"
     price: [28, 48]
     popularity: 0.62
     tags: [清淡, 祛湿, 养生]
     description: "冬瓜薏米炖排骨，祛湿消肿养生汤"
   - name: "烧椒皮蛋"
-    image_url: "/img/dish/sichuan-193.svg"
+    image_url: "/img/dish/sichuan-193.png"
     category: "特色"
     price: [14, 22]
     popularity: 0.62
     tags: [辣, 凉菜]
     description: "烧椒拌皮蛋，虎皮青椒独特风味"
   - name: "擂椒皮蛋"
-    image_url: "/img/dish/sichuan-194.svg"
+    image_url: "/img/dish/sichuan-194.png"
     category: "擂"
     price: [14, 22]
     popularity: 0.6
     tags: [辣, 凉菜]
     description: "擂椒皮蛋捣碎入味，香辣开胃"
   - name: "油焖春笋"
-    image_url: "/img/dish/sichuan-195.svg"
+    image_url: "/img/dish/sichuan-195.png"
     category: "素菜"
     price: [22, 36]
     popularity: 0.58
     tags: [鲜, 时令]
     description: "油焖春笋鲜嫩，时令美味"
   - name: "炝炒藕丁"
-    image_url: "/img/dish/sichuan-196.svg"
+    image_url: "/img/dish/sichuan-196.png"
     category: "素菜"
     price: [16, 24]
     popularity: 0.56
     tags: [脆, 辣]
     description: "炝炒藕丁脆嫩，麻辣鲜香"
   - name: "糖醋排骨"
-    image_url: "/img/dish/sichuan-197.svg"
+    image_url: "/img/dish/sichuan-197.png"
     category: "热菜"
     price: [38, 62]
     popularity: 0.76
     tags: [甜酸, 经典]
     description: "糖醋排骨外酥里嫩，酸甜可口"
   - name: "仔姜鸭"
-    image_url: "/img/dish/sichuan-198.svg"
+    image_url: "/img/dish/sichuan-198.png"
     category: "热菜"
     price: [32, 52]
     popularity: 0.64
     tags: [姜, 鲜]
     description: "仔姜炒鸭片，姜香浓郁鲜嫩"
   - name: "陈皮兔丁"
-    image_url: "/img/dish/sichuan-199.svg"
+    image_url: "/img/dish/sichuan-199.png"
     category: "热菜"
     price: [34, 56]
     popularity: 0.6
     tags: [陈皮, 香]
     description: "陈皮兔丁陈皮清香，回甘悠久"
   - name: "干锅土豆片"
-    image_url: "/img/dish/sichuan-200.svg"
+    image_url: "/img/dish/sichuan-200.png"
     category: "素菜"
     price: [18, 28]
     popularity: 0.72

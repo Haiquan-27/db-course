@@ -2,700 +2,700 @@
 cuisine: 西餐
 dishes:
   - name: "凯撒沙拉"
-    image_url: "/img/dish/western-01.svg"
+    image_url: "/img/dish/western-01.png"
     category: "前菜"
     price: [22, 42]
     popularity: 0.82
     tags: [经典, 沙拉, 健康]
     description: "凯撒沙拉罗马生菜帕玛森芝士，经典"
   - name: "田园沙拉"
-    image_url: "/img/dish/western-02.svg"
+    image_url: "/img/dish/western-02.png"
     category: "前菜"
     price: [18, 32]
     popularity: 0.72
     tags: [清爽, 沙拉, 健康]
     description: "田园时蔬沙拉油醋汁，清爽开胃"
   - name: "牛油果虾仁沙拉"
-    image_url: "/img/dish/western-03.svg"
+    image_url: "/img/dish/western-03.png"
     category: "前菜"
     price: [28, 52]
     popularity: 0.78
     tags: [健康, 鲜, 招牌]
     description: "牛油果虾仁沙拉，清新鲜美"
   - name: "烟熏三文鱼"
-    image_url: "/img/dish/western-04.svg"
+    image_url: "/img/dish/western-04.png"
     category: "前菜"
     price: [32, 58]
     popularity: 0.8
     tags: [前菜, 鲜, 招牌]
     description: "烟熏三文鱼配酸奶油，经典前菜"
   - name: "法式焗蜗牛"
-    image_url: "/img/dish/western-05.svg"
+    image_url: "/img/dish/western-05.png"
     category: "前菜"
     price: [38, 68]
     popularity: 0.72
     tags: [法式, 经典, 招牌]
     description: "法式焗蜗牛蒜香黄油，经典法餐"
   - name: "鹅肝批"
-    image_url: "/img/dish/western-06.svg"
+    image_url: "/img/dish/western-06.png"
     category: "前菜"
     price: [58, 128]
     popularity: 0.68
     tags: [高档, 法式, 招牌]
     description: "鹅肝批配无花果酱，奢华前菜"
   - name: "意式火腿蜜瓜"
-    image_url: "/img/dish/western-07.svg"
+    image_url: "/img/dish/western-07.png"
     category: "前菜"
     price: [28, 48]
     popularity: 0.66
     tags: [意式, 经典, 清爽]
     description: "帕尔马火腿卷蜜瓜，咸甜经典"
   - name: "番茄水牛芝士"
-    image_url: "/img/dish/western-08.svg"
+    image_url: "/img/dish/western-08.png"
     category: "前菜"
     price: [24, 42]
     popularity: 0.7
     tags: [意式, 经典, 清爽]
     description: "番茄水牛芝士罗勒，意式经典"
   - name: "蒜香烤面包"
-    image_url: "/img/dish/western-09.svg"
+    image_url: "/img/dish/western-09.png"
     category: "前菜"
     price: [12, 22]
     popularity: 0.74
     tags: [经典, 蒜香, 百搭]
     description: "蒜香烤面包配番茄莎莎，开胃"
   - name: "炸鱿鱼圈"
-    image_url: "/img/dish/western-10.svg"
+    image_url: "/img/dish/western-10.png"
     category: "前菜"
     price: [18, 32]
     popularity: 0.72
     tags: [经典, 酥, 前菜]
     description: "炸鱿鱼圈酥脆，配塔塔酱"
   - name: "芝士焗大虾"
-    image_url: "/img/dish/western-11.svg"
+    image_url: "/img/dish/western-11.png"
     category: "前菜"
     price: [38, 68]
     popularity: 0.76
     tags: [前菜, 芝士, 招牌]
     description: "芝士焗大虾奶香浓郁，虾肉弹牙"
   - name: "蟹肉饼"
-    image_url: "/img/dish/western-12.svg"
+    image_url: "/img/dish/western-12.png"
     category: "前菜"
     price: [32, 58]
     popularity: 0.68
     tags: [鲜, 酥, 前菜]
     description: "蟹肉饼外酥里嫩，蘸辣酱"
   - name: "松露薯条"
-    image_url: "/img/dish/western-13.svg"
+    image_url: "/img/dish/western-13.png"
     category: "前菜"
     price: [18, 32]
     popularity: 0.74
     tags: [松露, 酥, 流行]
     description: "黑松露薯条香气扑鼻，配蛋黄酱"
   - name: "白葡萄酒煮青口"
-    image_url: "/img/dish/western-14.svg"
+    image_url: "/img/dish/western-14.png"
     category: "前菜"
     price: [28, 52]
     popularity: 0.72
     tags: [鲜, 酒香, 前菜]
     description: "白葡萄酒煮青口鲜美，酒香四溢"
   - name: "牛肉鞑靼"
-    image_url: "/img/dish/western-15.svg"
+    image_url: "/img/dish/western-15.png"
     category: "前菜"
     price: [42, 78]
     popularity: 0.62
     tags: [法式, 生食, 高档]
     description: "牛肉鞑靼生鸡蛋，经典法式前菜"
   - name: "奶油蘑菇汤"
-    image_url: "/img/dish/western-16.svg"
+    image_url: "/img/dish/western-16.png"
     category: "汤"
     price: [18, 32]
     popularity: 0.82
     tags: [经典, 浓汤, 招牌]
     description: "奶油蘑菇汤浓郁顺滑，菌香四溢"
   - name: "法式洋葱汤"
-    image_url: "/img/dish/western-17.svg"
+    image_url: "/img/dish/western-17.png"
     category: "汤"
     price: [22, 38]
     popularity: 0.78
     tags: [法式, 经典, 暖]
     description: "法式洋葱汤焦糖洋葱，芝士焗面包"
   - name: "南瓜浓汤"
-    image_url: "/img/dish/western-18.svg"
+    image_url: "/img/dish/western-18.png"
     category: "汤"
     price: [18, 32]
     popularity: 0.76
     tags: [甜, 浓汤, 健康]
     description: "南瓜浓汤绵密香甜，奶油点缀"
   - name: "罗宋汤"
-    image_url: "/img/dish/western-19.svg"
+    image_url: "/img/dish/western-19.png"
     category: "汤"
     price: [20, 36]
     popularity: 0.78
     tags: [经典, 酸, 暖]
     description: "罗宋汤牛尾蔬菜，酸甜浓郁暖身"
   - name: "番茄浓汤"
-    image_url: "/img/dish/western-20.svg"
+    image_url: "/img/dish/western-20.png"
     category: "汤"
     price: [16, 28]
     popularity: 0.72
     tags: [经典, 酸, 开胃]
     description: "番茄浓汤酸甜，配罗勒碎"
   - name: "海鲜巧达汤"
-    image_url: "/img/dish/western-21.svg"
+    image_url: "/img/dish/western-21.png"
     category: "汤"
     price: [24, 42]
     popularity: 0.74
     tags: [鲜, 浓汤, 招牌]
     description: "海鲜巧达汤奶油浓汤，虾蟹鲜美"
   - name: "芦笋奶油汤"
-    image_url: "/img/dish/western-22.svg"
+    image_url: "/img/dish/western-22.png"
     category: "汤"
     price: [18, 32]
     popularity: 0.66
     tags: [清淡, 健康, 春季]
     description: "芦笋奶油汤清新，春季限定"
   - name: "胡萝卜姜汤"
-    image_url: "/img/dish/western-23.svg"
+    image_url: "/img/dish/western-23.png"
     category: "汤"
     price: [16, 28]
     popularity: 0.6
     tags: [健康, 甜, 姜]
     description: "胡萝卜姜汤清甜微辣，养生"
   - name: "意式蔬菜汤"
-    image_url: "/img/dish/western-24.svg"
+    image_url: "/img/dish/western-24.png"
     category: "汤"
     price: [16, 28]
     popularity: 0.68
     tags: [意式, 清爽, 健康]
     description: "意式蔬菜汤番茄底，时令蔬菜"
   - name: "牛尾清汤"
-    image_url: "/img/dish/western-25.svg"
+    image_url: "/img/dish/western-25.png"
     category: "汤"
     price: [28, 48]
     popularity: 0.72
     tags: [法式, 清汤, 高档]
     description: "牛尾清汤清澈鲜美，胶质丰富"
   - name: "澳洲牛排"
-    image_url: "/img/dish/western-26.svg"
+    image_url: "/img/dish/western-26.png"
     category: "主菜"
     price: [88, 188]
     popularity: 0.9
     tags: [招牌, 经典, 高档]
     description: "澳洲安格斯牛排，炭火炙烤锁住肉汁"
   - name: "新西兰羊排"
-    image_url: "/img/dish/western-27.svg"
+    image_url: "/img/dish/western-27.png"
     category: "主菜"
     price: [78, 158]
     popularity: 0.82
     tags: [招牌, 嫩, 经典]
     description: "新西兰羊排薄荷酱，鲜嫩不膻"
   - name: "法式煎鸭胸"
-    image_url: "/img/dish/western-28.svg"
+    image_url: "/img/dish/western-28.png"
     category: "主菜"
     price: [68, 128]
     popularity: 0.76
     tags: [法式, 招牌, 经典]
     description: "法式煎鸭胸橙酱，皮脆肉嫩"
   - name: "烤春鸡"
-    image_url: "/img/dish/western-29.svg"
+    image_url: "/img/dish/western-29.png"
     category: "主菜"
     price: [48, 88]
     popularity: 0.74
     tags: [经典, 烤, 香]
     description: "烤春鸡百里香迷迭香，皮脆肉嫩"
   - name: "威灵顿牛排"
-    image_url: "/img/dish/western-30.svg"
+    image_url: "/img/dish/western-30.png"
     category: "主菜"
     price: [128, 288]
     popularity: 0.78
     tags: [高档, 经典, 法式]
     description: "威灵顿牛排酥皮包裹鹅肝蘑菇"
   - name: "红酒炖牛肉"
-    image_url: "/img/dish/western-31.svg"
+    image_url: "/img/dish/western-31.png"
     category: "主菜"
     price: [58, 108]
     popularity: 0.76
     tags: [法式, 经典, 浓香]
     description: "红酒炖牛肉勃艮第风味，肉质软烂"
   - name: "香煎三文鱼"
-    image_url: "/img/dish/western-32.svg"
+    image_url: "/img/dish/western-32.png"
     category: "主菜"
     price: [48, 88]
     popularity: 0.8
     tags: [鲜, 健康, 招牌]
     description: "香煎三文鱼外焦里嫩，配柠檬黄油"
   - name: "煎银鳕鱼"
-    image_url: "/img/dish/western-33.svg"
+    image_url: "/img/dish/western-33.png"
     category: "主菜"
     price: [68, 128]
     popularity: 0.78
     tags: [鲜, 嫩, 高档]
     description: "香煎银鳕鱼白味噌腌制，嫩滑鲜美"
   - name: "香煎龙利鱼"
-    image_url: "/img/dish/western-34.svg"
+    image_url: "/img/dish/western-34.png"
     category: "主菜"
     price: [42, 78]
     popularity: 0.72
     tags: [鲜, 嫩, 健康]
     description: "香煎龙利鱼清淡，配蔬菜沙拉"
   - name: "烤大虾"
-    image_url: "/img/dish/western-35.svg"
+    image_url: "/img/dish/western-35.png"
     category: "主菜"
     price: [58, 108]
     popularity: 0.76
     tags: [鲜, 烤, 招牌]
     description: "蒜香烤大虾，虾肉弹牙蒜香四溢"
   - name: "龙虾意面"
-    image_url: "/img/dish/western-36.svg"
+    image_url: "/img/dish/western-36.png"
     category: "主菜"
     price: [88, 188]
     popularity: 0.8
     tags: [高档, 鲜, 招牌]
     description: "龙虾意面番茄奶油酱，奢华鲜甜"
   - name: "芝士焗波士顿龙虾"
-    image_url: "/img/dish/western-37.svg"
+    image_url: "/img/dish/western-37.png"
     category: "主菜"
     price: [168, 388]
     popularity: 0.72
     tags: [高档, 芝士, 招牌]
     description: "芝士焗波士顿龙虾，肉甜膏满"
   - name: "德国猪肘"
-    image_url: "/img/dish/western-38.svg"
+    image_url: "/img/dish/western-38.png"
     category: "主菜"
     price: [58, 108]
     popularity: 0.72
     tags: [德式, 经典, 脆皮]
     description: "德国烤猪肘皮脆肉嫩，配酸菜"
   - name: "烤猪肋排"
-    image_url: "/img/dish/western-39.svg"
+    image_url: "/img/dish/western-39.png"
     category: "主菜"
     price: [48, 88]
     popularity: 0.78
     tags: [美式, 经典, 招牌]
     description: "烤猪肋排甜辣酱，骨香肉嫩"
   - name: "美式汉堡"
-    image_url: "/img/dish/western-40.svg"
+    image_url: "/img/dish/western-40.png"
     category: "主菜"
     price: [32, 62]
     popularity: 0.8
     tags: [经典, 美式, 招牌]
     description: "美式牛肉芝士汉堡，肉饼厚实多汁"
   - name: "和牛汉堡"
-    image_url: "/img/dish/western-41.svg"
+    image_url: "/img/dish/western-41.png"
     category: "主菜"
     price: [58, 118]
     popularity: 0.74
     tags: [高档, 和牛, 招牌]
     description: "和牛汉堡入口即化，配松露薯条"
   - name: "烤鸡胸沙拉"
-    image_url: "/img/dish/western-42.svg"
+    image_url: "/img/dish/western-42.png"
     category: "主菜"
     price: [32, 56]
     popularity: 0.68
     tags: [健康, 清淡, 沙拉]
     description: "烤鸡胸沙拉低脂高蛋白，健身餐"
   - name: "库克先生三明治"
-    image_url: "/img/dish/western-43.svg"
+    image_url: "/img/dish/western-43.png"
     category: "主菜"
     price: [28, 48]
     popularity: 0.66
     tags: [法式, 经典, 三明治]
     description: "库克先生三明治法式火腿芝士"
   - name: "班尼迪克蛋"
-    image_url: "/img/dish/western-44.svg"
+    image_url: "/img/dish/western-44.png"
     category: "主菜"
     price: [32, 58]
     popularity: 0.74
     tags: [早餐, 经典, 水波蛋]
     description: "班尼迪克蛋水波蛋荷兰酱，经典早午餐"
   - name: "煎鹅肝"
-    image_url: "/img/dish/western-45.svg"
+    image_url: "/img/dish/western-45.png"
     category: "主菜"
     price: [88, 188]
     popularity: 0.66
     tags: [高档, 法式, 招牌]
     description: "香煎鹅肝配水果酱，入口即化"
   - name: "烤牛舌"
-    image_url: "/img/dish/western-46.svg"
+    image_url: "/img/dish/western-46.png"
     category: "主菜"
     price: [42, 78]
     popularity: 0.68
     tags: [厚切, 嫩, 招牌]
     description: "厚切烤牛舌外焦里嫩，配芥末籽酱"
   - name: "红酒焖牛尾"
-    image_url: "/img/dish/western-47.svg"
+    image_url: "/img/dish/western-47.png"
     category: "主菜"
     price: [52, 98]
     popularity: 0.68
     tags: [法式, 浓香, 经典]
     description: "红酒焖牛尾软烂脱骨，胶质丰富"
   - name: "白酒煮海鲈鱼"
-    image_url: "/img/dish/western-48.svg"
+    image_url: "/img/dish/western-48.png"
     category: "主菜"
     price: [52, 98]
     popularity: 0.72
     tags: [鲜, 酒香, 健康]
     description: "白酒煮海鲈鱼清淡鲜美，蔬菜配料"
   - name: "烤羊腿"
-    image_url: "/img/dish/western-49.svg"
+    image_url: "/img/dish/western-49.png"
     category: "主菜"
     price: [88, 188]
     popularity: 0.72
     tags: [经典, 烤, 高档]
     description: "烤羊腿迷迭香蒜，外焦里嫩多人分享"
   - name: "菲力牛排"
-    image_url: "/img/dish/western-50.svg"
+    image_url: "/img/dish/western-50.png"
     category: "主菜"
     price: [128, 288]
     popularity: 0.82
     tags: [高档, 招牌, 经典]
     description: "菲力牛排最嫩部位，肉香纯粹"
   - name: "肉酱意面"
-    image_url: "/img/dish/western-51.svg"
+    image_url: "/img/dish/western-51.png"
     category: "意面"
     price: [28, 52]
     popularity: 0.88
     tags: [经典, 意式, 招牌]
     description: "博洛尼亚肉酱意面，浓郁肉香经典"
   - name: "奶油培根意面"
-    image_url: "/img/dish/western-52.svg"
+    image_url: "/img/dish/western-52.png"
     category: "意面"
     price: [28, 52]
     popularity: 0.82
     tags: [经典, 奶油, 招牌]
     description: "奶油培根意面色黄酱浓，卡邦拿"
   - name: "青酱意面"
-    image_url: "/img/dish/western-53.svg"
+    image_url: "/img/dish/western-53.png"
     category: "意面"
     price: [28, 48]
     popularity: 0.76
     tags: [经典, 罗勒, 清爽]
     description: "热那亚青酱意面罗勒松子，清新"
   - name: "海鲜意面"
-    image_url: "/img/dish/western-54.svg"
+    image_url: "/img/dish/western-54.png"
     category: "意面"
     price: [38, 68]
     popularity: 0.8
     tags: [鲜, 意式, 招牌]
     description: "海鲜意面白葡萄酒酱汁，虾蛤蜊鱿鱼"
   - name: "黑松露意面"
-    image_url: "/img/dish/western-55.svg"
+    image_url: "/img/dish/western-55.png"
     category: "意面"
     price: [48, 88]
     popularity: 0.74
     tags: [高档, 松露, 招牌]
     description: "黑松露意面香气浓郁，菌王至尊"
   - name: "墨鱼汁意面"
-    image_url: "/img/dish/western-56.svg"
+    image_url: "/img/dish/western-56.png"
     category: "意面"
     price: [36, 62]
     popularity: 0.7
     tags: [特色, 墨鱼, 招牌]
     description: "墨鱼汁意面乌黑鲜香，配海鲜"
   - name: "番茄橄榄意面"
-    image_url: "/img/dish/western-57.svg"
+    image_url: "/img/dish/western-57.png"
     category: "意面"
     price: [24, 42]
     popularity: 0.72
     tags: [经典, 素食, 清爽]
     description: "番茄橄榄意面配罗勒，意式传统"
   - name: "辣味番茄意面"
-    image_url: "/img/dish/western-58.svg"
+    image_url: "/img/dish/western-58.png"
     category: "意面"
     price: [26, 44]
     popularity: 0.7
     tags: [辣, 意式, 经典]
     description: "辣味番茄意面阿瑞恰塔，微辣"
   - name: "千层面"
-    image_url: "/img/dish/western-59.svg"
+    image_url: "/img/dish/western-59.png"
     category: "意面"
     price: [32, 58]
     popularity: 0.76
     tags: [经典, 焗, 招牌]
     description: "千层面肉酱白酱芝士层层叠加"
   - name: "意式肉丸面"
-    image_url: "/img/dish/western-60.svg"
+    image_url: "/img/dish/western-60.png"
     category: "意面"
     price: [28, 52]
     popularity: 0.72
     tags: [意式, 经典, 肉丸]
     description: "意式肉丸面番茄酱汁，家常美味"
   - name: "虾仁芦笋意面"
-    image_url: "/img/dish/western-61.svg"
+    image_url: "/img/dish/western-61.png"
     category: "意面"
     price: [32, 58]
     popularity: 0.7
     tags: [鲜, 健康, 流行]
     description: "虾仁芦笋意面清淡鲜美，春季"
   - name: "西兰花鸡胸意面"
-    image_url: "/img/dish/western-62.svg"
+    image_url: "/img/dish/western-62.png"
     category: "意面"
     price: [28, 48]
     popularity: 0.66
     tags: [健康, 清淡, 主食]
     description: "西兰花鸡胸意面低脂高蛋白"
   - name: "松露蘑菇意面"
-    image_url: "/img/dish/western-63.svg"
+    image_url: "/img/dish/western-63.png"
     category: "意面"
     price: [38, 68]
     popularity: 0.74
     tags: [松露, 素食, 高档]
     description: "黑松露蘑菇意面菌香四溢"
   - name: "忌廉三文鱼意面"
-    image_url: "/img/dish/western-64.svg"
+    image_url: "/img/dish/western-64.png"
     category: "意面"
     price: [34, 62]
     popularity: 0.72
     tags: [奶油, 鲜, 招牌]
     description: "忌廉三文鱼意面浓郁顺滑"
   - name: "辣味海鲜意面"
-    image_url: "/img/dish/western-65.svg"
+    image_url: "/img/dish/western-65.png"
     category: "意面"
     price: [36, 62]
     popularity: 0.7
     tags: [辣, 鲜, 意式]
     description: "辣味海鲜意面微辣鲜美"
   - name: "玛格丽特披萨"
-    image_url: "/img/dish/western-66.svg"
+    image_url: "/img/dish/western-66.png"
     category: "披萨"
     price: [32, 58]
     popularity: 0.9
     tags: [经典, 芝士, 意式]
     description: "玛格丽特披萨番茄芝士罗勒，经典"
   - name: "帕尔马火腿披萨"
-    image_url: "/img/dish/western-67.svg"
+    image_url: "/img/dish/western-67.png"
     category: "披萨"
     price: [42, 78]
     popularity: 0.82
     tags: [意式, 高档, 招牌]
     description: "帕尔马火腿披萨芝麻菜，帕玛森"
   - name: "四季披萨"
-    image_url: "/img/dish/western-68.svg"
+    image_url: "/img/dish/western-68.png"
     category: "披萨"
     price: [38, 68]
     popularity: 0.78
     tags: [经典, 意式, 招牌]
     description: "四季披萨四种馅料分四区"
   - name: "辣味萨拉米披萨"
-    image_url: "/img/dish/western-69.svg"
+    image_url: "/img/dish/western-69.png"
     category: "披萨"
     price: [36, 62]
     popularity: 0.8
     tags: [辣, 经典, 招牌]
     description: "辣味萨拉米披萨Pepperoni，经典美式"
   - name: "海鲜披萨"
-    image_url: "/img/dish/western-70.svg"
+    image_url: "/img/dish/western-70.png"
     category: "披萨"
     price: [42, 78]
     popularity: 0.76
     tags: [鲜, 意式, 招牌]
     description: "海鲜披萨虾仁鱿鱼蛤蜊，鲜味十足"
   - name: "夏威夷披萨"
-    image_url: "/img/dish/western-71.svg"
+    image_url: "/img/dish/western-71.png"
     category: "披萨"
     price: [32, 58]
     popularity: 0.72
     tags: [经典, 菠萝, 争议]
     description: "夏威夷披萨火腿菠萝，甜咸经典"
   - name: "黑松露披萨"
-    image_url: "/img/dish/western-72.svg"
+    image_url: "/img/dish/western-72.png"
     category: "披萨"
     price: [48, 88]
     popularity: 0.7
     tags: [高档, 松露, 招牌]
     description: "黑松露披萨菌香四溢，配溏心蛋"
   - name: "烤蔬菜披萨"
-    image_url: "/img/dish/western-73.svg"
+    image_url: "/img/dish/western-73.png"
     category: "披萨"
     price: [28, 52]
     popularity: 0.66
     tags: [素食, 健康, 经典]
     description: "烤蔬菜披萨彩椒茄子节瓜"
   - name: "芝士披萨"
-    image_url: "/img/dish/western-74.svg"
+    image_url: "/img/dish/western-74.png"
     category: "披萨"
     price: [28, 48]
     popularity: 0.74
     tags: [芝士, 经典, 简单]
     description: "四芝士披萨莫扎瑞拉戈尔贡佐拉"
   - name: "牛肉披萨"
-    image_url: "/img/dish/western-75.svg"
+    image_url: "/img/dish/western-75.png"
     category: "披萨"
     price: [38, 68]
     popularity: 0.74
     tags: [肉, 经典, 美式]
     description: "牛肉披萨烤牛肉芝士，饱腹满足"
   - name: "烟熏三文鱼披萨"
-    image_url: "/img/dish/western-76.svg"
+    image_url: "/img/dish/western-76.png"
     category: "披萨"
     price: [42, 78]
     popularity: 0.72
     tags: [高档, 鲜, 创新]
     description: "烟熏三文鱼披萨奶油芝士底"
   - name: "蘑菇披萨"
-    image_url: "/img/dish/western-77.svg"
+    image_url: "/img/dish/western-77.png"
     category: "披萨"
     price: [30, 54]
     popularity: 0.68
     tags: [素食, 菌菇, 经典]
     description: "蘑菇披萨多种菌菇，菇香四溢"
   - name: "玛格丽特水牛芝士"
-    image_url: "/img/dish/western-78.svg"
+    image_url: "/img/dish/western-78.png"
     category: "披萨"
     price: [36, 62]
     popularity: 0.76
     tags: [高档, 经典, 意式]
     description: "玛格丽特水牛芝士DOP，正宗"
   - name: "烤鸡披萨"
-    image_url: "/img/dish/western-79.svg"
+    image_url: "/img/dish/western-79.png"
     category: "披萨"
     price: [34, 60]
     popularity: 0.7
     tags: [美式, 流行]
     description: "烤鸡披萨烤鸡牛油果，加州风味"
   - name: "松露蘑菇披萨"
-    image_url: "/img/dish/western-80.svg"
+    image_url: "/img/dish/western-80.png"
     category: "披萨"
     price: [42, 78]
     popularity: 0.72
     tags: [高档, 松露, 招牌]
     description: "松露蘑菇披萨，素菜中的王者"
   - name: "提拉米苏"
-    image_url: "/img/dish/western-81.svg"
+    image_url: "/img/dish/western-81.png"
     category: "甜品"
     price: [22, 38]
     popularity: 0.9
     tags: [招牌, 经典, 意式]
     description: "提拉米苏马斯卡彭手指饼干，经典意式"
   - name: "焦糖布蕾"
-    image_url: "/img/dish/western-82.svg"
+    image_url: "/img/dish/western-82.png"
     category: "甜品"
     price: [18, 32]
     popularity: 0.84
     tags: [经典, 法式, 招牌]
     description: "焦糖布蕾焦脆表面，嫩滑布丁"
   - name: "巧克力熔岩蛋糕"
-    image_url: "/img/dish/western-83.svg"
+    image_url: "/img/dish/western-83.png"
     category: "甜品"
     price: [22, 42]
     popularity: 0.82
     tags: [招牌, 巧克力, 经典]
     description: "巧克力熔岩蛋糕流心，配冰淇淋"
   - name: "芝士蛋糕"
-    image_url: "/img/dish/western-84.svg"
+    image_url: "/img/dish/western-84.png"
     category: "甜品"
     price: [22, 38]
     popularity: 0.8
     tags: [经典, 芝士, 招牌]
     description: "纽约芝士蛋糕浓郁绵密，莓果酱"
   - name: "苹果派"
-    image_url: "/img/dish/western-85.svg"
+    image_url: "/img/dish/western-85.png"
     category: "甜品"
     price: [18, 32]
     popularity: 0.74
     tags: [经典, 美式, 甜]
     description: "苹果派肉桂苹果，外酥里软"
   - name: "法式可丽饼"
-    image_url: "/img/dish/western-86.svg"
+    image_url: "/img/dish/western-86.png"
     category: "甜品"
     price: [16, 28]
     popularity: 0.72
     tags: [法式, 经典, 甜]
     description: "法式可丽饼草莓香蕉巧克力酱"
   - name: "香草冰淇淋"
-    image_url: "/img/dish/western-87.svg"
+    image_url: "/img/dish/western-87.png"
     category: "甜品"
     price: [12, 22]
     popularity: 0.76
     tags: [经典, 冰淇淋, 百搭]
     description: "香草冰淇淋马达加斯加香草"
   - name: "巧克力慕斯"
-    image_url: "/img/dish/western-88.svg"
+    image_url: "/img/dish/western-88.png"
     category: "甜品"
     price: [18, 32]
     popularity: 0.74
     tags: [巧克力, 法式, 经典]
     description: "巧克力慕斯丝滑浓郁，入口即化"
   - name: "柠檬塔"
-    image_url: "/img/dish/western-89.svg"
+    image_url: "/img/dish/western-89.png"
     category: "甜品"
     price: [16, 28]
     popularity: 0.68
     tags: [法式, 酸, 清新]
     description: "柠檬塔酸甜清爽，蛋白霜顶"
   - name: "泡芙"
-    image_url: "/img/dish/western-90.svg"
+    image_url: "/img/dish/western-90.png"
     category: "甜品"
     price: [12, 22]
     popularity: 0.76
     tags: [经典, 法式, 甜]
     description: "奶油泡芙酥脆外皮，轻盈内馅"
   - name: "芒果布丁"
-    image_url: "/img/dish/western-91.svg"
+    image_url: "/img/dish/western-91.png"
     category: "甜品"
     price: [14, 24]
     popularity: 0.72
     tags: [甜, 芒果, 经典]
     description: "芒果布丁热带风情，芒果酱"
   - name: "百香果芝士蛋糕"
-    image_url: "/img/dish/western-92.svg"
+    image_url: "/img/dish/western-92.png"
     category: "甜品"
     price: [20, 36]
     popularity: 0.66
     tags: [创新, 百香果, 芝士]
     description: "百香果芝士蛋糕酸甜结合"
   - name: "美式咖啡"
-    image_url: "/img/dish/western-93.svg"
+    image_url: "/img/dish/western-93.png"
     category: "饮品"
     price: [18, 28]
     popularity: 0.82
     tags: [经典, 咖啡, 提神]
     description: "美式咖啡黑咖啡，提神必备"
   - name: "拿铁咖啡"
-    image_url: "/img/dish/western-94.svg"
+    image_url: "/img/dish/western-94.png"
     category: "饮品"
     price: [22, 36]
     popularity: 0.8
     tags: [经典, 咖啡, 奶香]
     description: "拿铁咖啡浓缩加牛奶，顺滑"
   - name: "卡布奇诺"
-    image_url: "/img/dish/western-95.svg"
+    image_url: "/img/dish/western-95.png"
     category: "饮品"
     price: [22, 36]
     popularity: 0.78
     tags: [经典, 咖啡, 泡沫]
     description: "卡布奇诺咖啡奶泡1:1:1"
   - name: "摩卡咖啡"
-    image_url: "/img/dish/western-96.svg"
+    image_url: "/img/dish/western-96.png"
     category: "饮品"
     price: [24, 38]
     popularity: 0.74
     tags: [巧克力, 咖啡, 甜]
     description: "摩卡咖啡巧克力酱拿铁，甜蜜"
   - name: "伯爵红茶"
-    image_url: "/img/dish/western-97.svg"
+    image_url: "/img/dish/western-97.png"
     category: "饮品"
     price: [16, 28]
     popularity: 0.76
     tags: [经典, 茶, 英式]
     description: "伯爵红茶佛手柑香，英式经典"
   - name: "鲜榨橙汁"
-    image_url: "/img/dish/western-98.svg"
+    image_url: "/img/dish/western-98.png"
     category: "饮品"
     price: [18, 32]
     popularity: 0.72
     tags: [健康, 鲜榨, 早餐]
     description: "鲜榨橙汁维C满满，早餐必备"
   - name: "气泡水"
-    image_url: "/img/dish/western-99.svg"
+    image_url: "/img/dish/western-99.png"
     category: "饮品"
     price: [12, 22]
     popularity: 0.7
     tags: [清爽, 健康, 百搭]
     description: "柠檬气泡水零卡清爽"
   - name: "热巧克力"
-    image_url: "/img/dish/western-100.svg"
+    image_url: "/img/dish/western-100.png"
     category: "饮品"
     price: [18, 32]
     popularity: 0.72

@@ -62,8 +62,109 @@ const CUISINE_MAP = {
   '西北菜': 'northwest',
   '本帮菜': 'shanghai',
   '浙菜': 'zhejiang',
+  '韩餐': 'korean',
   '东南亚': 'southeast_asian'
 };
+
+/** Taste keywords extracted from dish tags → taste_tags values. */
+const TASTE_KEYWORDS = {
+  '辣': '辣', '麻辣': '辣', '香辣': '辣', '微辣': '辣', '劲辣': '辣', '鲜辣': '辣',
+  '酸辣': '酸,辣', '甜辣': '甜,辣', '酸甜辣': '酸,甜,辣',
+  '甜': '甜', '清甜': '甜', '甜咸': '甜,咸', '甜糯': '甜', '香甜': '甜',
+  '酸': '酸', '酸爽': '酸', '酸甜': '酸,甜',
+  '鲜': '鲜', '咸鲜': '鲜,咸', '鲜甜': '鲜,甜', '鲜美': '鲜', '鲜香': '鲜', '鲜嫩': '鲜',
+  '咸': '咸', '咸甜': '咸,甜', '咸香': '咸',
+  '清淡': '清淡', '清爽': '清淡', '清香': '清淡',
+  '苦': '苦', '苦甘': '苦',
+};
+
+/** Default taste mapping by cuisine for dishes without explicit taste tags. */
+const CUISINE_DEFAULT_TASTE = {
+  '火锅': '辣,鲜', '川菜': '辣,鲜', '湘菜': '辣,鲜',
+  '粤菜': '鲜,清淡', '本帮菜': '鲜,甜', '浙菜': '鲜,甜',
+  '日料': '鲜,清淡', '韩餐': '辣,鲜',
+  '西餐': '鲜,咸', '烧烤': '辣,咸',
+  '快餐': '咸,清淡', '西北菜': '咸,鲜',
+};
+
+/** Scene tag by cuisine (matching CrowdComputeJob crowd rules). */
+const CUISINE_SCENE_TAGS = {
+  '火锅': 'family,friend',
+  '川菜': 'family,friend,solo',
+  '粤菜': 'family,business',
+  '日料': 'date,business,solo',
+  '西餐': 'date,business',
+  '快餐': 'solo',
+  '烧烤': 'friend,latenight',
+  '湘菜': 'family,friend',
+  '西北菜': 'family,friend',
+  '本帮菜': 'family,business,date',
+  '韩餐': 'friend,date',
+};
+
+/** Meal time tag by cuisine (matching CrowdComputeJob rules). */
+const CUISINE_MEAL_TAGS = {
+  '火锅': 'lunch,dinner,latenight',
+  '川菜': 'lunch,dinner',
+  '粤菜': 'breakfast,lunch,dinner',
+  '日料': 'lunch,dinner',
+  '西餐': 'lunch,dinner',
+  '快餐': 'breakfast,lunch',
+  '烧烤': 'dinner,latenight',
+  '湘菜': 'lunch,dinner',
+  '西北菜': 'lunch,dinner',
+  '本帮菜': 'lunch,dinner',
+  '韩餐': 'lunch,dinner,latenight',
+};
+
+/** Meal time tags by dish category. */
+const CATEGORY_MEAL_TAGS = {
+  '招牌菜': null, // inherit from cuisine
+  '荤菜': null,
+  '素菜': null,
+  '主食': 'lunch,dinner',
+  '小吃': 'latenight,snack',
+  '饮品': 'breakfast,afternoon',
+  '套餐': 'lunch,dinner',
+};
+
+/**
+ * Extract taste_tags from dish tags array using TASTE_KEYWORDS mapping.
+ * Falls back to cuisine default if no taste keywords found.
+ */
+function extractTasteTags(dishTags, cuisine) {
+  if (!Array.isArray(dishTags)) dishTags = dishTags ? [dishTags] : [];
+  const tastes = new Set();
+  for (const tag of dishTags) {
+    const t = tag.trim();
+    if (TASTE_KEYWORDS[t]) {
+      for (const v of TASTE_KEYWORDS[t].split(',')) tastes.add(v.trim());
+    }
+  }
+  if (tastes.size > 0) return [...tastes].join(',');
+  return CUISINE_DEFAULT_TASTE[cuisine] || '鲜,咸';
+}
+
+/**
+ * Determine scene_tag for a menu item based on cuisine and dish category.
+ */
+function extractSceneTag(cuisine, assignedCategory) {
+  const base = CUISINE_SCENE_TAGS[cuisine] || 'solo';
+  // Vary by category: drinks are more solo, set meals more family
+  if (assignedCategory === '饮品') return 'solo,afternoon';
+  if (assignedCategory === '套餐') return 'family,business';
+  if (assignedCategory === '小吃') return 'solo,friend';
+  return base;
+}
+
+/**
+ * Determine meal_time_tag for a menu item based on cuisine and dish category.
+ */
+function extractMealTimeTag(cuisine, assignedCategory) {
+  const catTag = CATEGORY_MEAL_TAGS[assignedCategory];
+  if (catTag) return catTag;
+  return CUISINE_MEAL_TAGS[cuisine] || 'lunch,dinner';
+}
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Utility
@@ -88,7 +189,7 @@ function padId(num, width = 8) {
  */
 function sqlEscape(val) {
   if (val === null || val === undefined) return 'NULL';
-  const str = String(val).replace(/'/g, "\\'").replace(/\\/g, '\\\\');
+  const str = String(val).replace(/\\/g, '\\\\').replace(/'/g, "''");
   return `'${str}'`;
 }
 
@@ -228,6 +329,25 @@ function generateRestaurantSql() {
   const inserts = [];
   let seq = 0;
 
+  // Load district data for realistic district assignment
+  const districts = loadCsv(path.join(SEED_DIR, 'geo', 'districts.csv'));
+  const districtsByCity = new Map();
+  for (const d of districts) {
+    if (!districtsByCity.has(d.city)) districtsByCity.set(d.city, []);
+    districtsByCity.get(d.city).push(d.district);
+  }
+
+  /**
+   * Pick a random district for a city.
+   */
+  function pickDistrict(city) {
+    const cityDistricts = districtsByCity.get(city);
+    if (cityDistricts && cityDistricts.length > 0) {
+      return cityDistricts[Math.floor(Math.random() * cityDistricts.length)];
+    }
+    return '商圈';
+  }
+
   // --- Chains ---
   const chains = loadYaml(path.join(SEED_DIR, 'restaurants', 'chains.yml'));
   if (chains && Array.isArray(chains.chains)) {
@@ -247,11 +367,12 @@ function generateRestaurantSql() {
             const priceLevel = chain.price_level || 3;
             const rating = chain.avg_rating || 4.0;
             const tags = (chain.scene_tags || []).concat(chain.meal_tags || []).join(',');
+            const district = pickDistrict(city);
 
             inserts.push(
               `(${sqlEscape(rid)}, ${sqlEscape(name)}, ${sqlEscape(cuisine)}, ` +
-              `${sqlNum(priceLevel)}, ${sqlEscape(city)}, ${sqlEscape('商圈')}, ` +
-              `${sqlEscape(`${chain.brand}${city}店地址`)}, ${sqlEscape(tags)}, ${sqlNum(rating)})`
+              `${sqlNum(priceLevel)}, ${sqlEscape(city)}, ${sqlEscape(district)}, ` +
+              `${sqlEscape(`${chain.brand}${city}${district}店`)}, ${sqlEscape(tags)}, ${sqlNum(rating)})`
             );
           }
         }
@@ -259,24 +380,65 @@ function generateRestaurantSql() {
     }
   }
 
-  // --- Independent restaurants ---
+  // --- Independent restaurants from templates ---
   const indep = loadYaml(path.join(SEED_DIR, 'restaurants', 'independent.yml'));
-  if (indep && Array.isArray(indep.restaurants)) {
-    for (const r of indep.restaurants) {
-      seq++;
-      const rid = `${ID_PREFIX.restaurant}${padId(seq)}`;
-      const name = r.name || `独立餐厅${seq}`;
-      const cuisine = r.cuisine || '川菜';
-      const priceLevel = r.price_level || 2;
-      const rating = r.avg_rating || 3.5;
-      const city = r.city || '上海';
-      const tags = (r.tags || []).join(',');
+  const cityDist = loadCsv(path.join(SEED_DIR, 'restaurants', 'city_distribution.csv'));
 
-      inserts.push(
-        `(${sqlEscape(rid)}, ${sqlEscape(name)}, ${sqlEscape(cuisine)}, ` +
-        `${sqlNum(priceLevel)}, ${sqlEscape(city)}, ${sqlEscape(r.district || '商圈')}, ` +
-        `${sqlEscape(r.address || `${city}某地址`)}, ${sqlEscape(tags)}, ${sqlNum(rating)})`
-      );
+  if (indep && Array.isArray(indep.independent_templates)) {
+    // Build city list with district info for random selection
+    const topCities = cityDist.slice(0, 50).map(row => row.city);
+
+    for (const tmpl of indep.independent_templates) {
+      const cuisine = tmpl.cuisine || '川菜';
+      const basePriceRange = tmpl.base_price_range || [40, 100];
+      const sceneTags = (tmpl.scene_tags || []).join(',');
+      const mealTags = (tmpl.meal_tags || []).join(',');
+
+      // Generate ~10 independent restaurants per cuisine template across cities
+      const count = 10;
+      for (let i = 0; i < count; i++) {
+        seq++;
+        const rid = `${ID_PREFIX.restaurant}${padId(seq)}`;
+        const city = topCities[Math.floor(Math.random() * topCities.length)] || '上海';
+
+        // Pick a district for this city
+        const cityDistricts = districts.filter(d => d.city === city);
+        const district = cityDistricts.length > 0
+          ? cityDistricts[Math.floor(Math.random() * cityDistricts.length)].district || '商圈'
+          : '商圈';
+
+        // Pick a naming pattern
+        const patterns = tmpl.naming_patterns || ['{owner}餐厅'];
+        const pattern = patterns[i % patterns.length];
+        const surnames = tmpl.owner_surnames || ['张'];
+        const owner = surnames[Math.floor(Math.random() * surnames.length)];
+        const name = pattern
+          .replace('{owner}', owner)
+          .replace('{district}', district)
+          .replace('{adjective}', (tmpl.adjectives || ['经典'])[i % (tmpl.adjectives || []).length])
+          .replace('{street}', district + '路')
+          .replace('{area}', district);
+
+        // Derive price_level from base_price_range
+        const avgPrice = (basePriceRange[0] + basePriceRange[1]) / 2;
+        let priceLevel;
+        if (avgPrice >= 200) priceLevel = 5;
+        else if (avgPrice >= 100) priceLevel = 4;
+        else if (avgPrice >= 60) priceLevel = 3;
+        else if (avgPrice >= 30) priceLevel = 2;
+        else priceLevel = 1;
+        // Add some variance
+        priceLevel = Math.max(1, Math.min(5, priceLevel + (Math.random() < 0.15 ? 1 : 0) - (Math.random() < 0.15 ? 1 : 0)));
+
+        const rating = Math.round((3.2 + Math.random() * 1.7) * 10) / 10;
+        const tags = sceneTags + (mealTags ? ',' + mealTags : '');
+
+        inserts.push(
+          `(${sqlEscape(rid)}, ${sqlEscape(name)}, ${sqlEscape(cuisine)}, ` +
+          `${sqlNum(priceLevel)}, ${sqlEscape(city)}, ${sqlEscape(district)}, ` +
+          `${sqlEscape(`${name}${district}店地址`)}, ${sqlEscape(tags)}, ${sqlNum(rating)})`
+        );
+      }
     }
   }
 
@@ -454,8 +616,10 @@ function generateMenuItemSql() {
 
               // Tags
               const tags = Array.isArray(dish.tags) ? dish.tags.join(',') : (dish.tags || '');
-              const tasteTags = dish.taste_tags || '';
+              const tasteTags = extractTasteTags(dish.tags, chainCuisine);
               const cuisineTag = CUISINE_MAP[chainCuisine] || chainCuisine;
+              const sceneTag = extractSceneTag(chainCuisine, assignedCategory);
+              const mealTimeTag = extractMealTimeTag(chainCuisine, assignedCategory);
               const isSignature = signatureDishes.includes(dish.name) ? 1 : 0;
               const popularity = dish.popularity || 0.5;
 
@@ -464,7 +628,7 @@ function generateMenuItemSql() {
                 `${sqlEscape(dish.name)}, ${sqlEscape(dish.image_url || '')}, ${sqlNum(price)}, ${sqlNum(Math.round(price * 1.2))}, ` +
                 `${sqlEscape(dish.description || '')}, ${sqlEscape(tags)}, ` +
                 `${sqlEscape(tasteTags)}, ${sqlEscape(cuisineTag)}, ` +
-                `${sqlEscape('lunch,dinner')}, ${sqlEscape('solo')}, ` +
+                `${sqlEscape(mealTimeTag)}, ${sqlEscape(sceneTag)}, ` +
                 `${sqlNum(Math.round(popularity * 5000))}, ${sqlNum(isSignature)}, 1, ${sqlNum(idx + 1)})`
               );
             });

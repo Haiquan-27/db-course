@@ -5,6 +5,9 @@ import org.apache.spark.sql.functions._
 import org.apache.spark.sql.expressions.Window
 import org.apache.spark.storage.StorageLevel
 
+// Additional imports for new feature extraction steps
+import org.apache.spark.sql.functions.{dayofweek, datediff, max, min}
+
 /**
  * Spark job for user tag extraction.
  *
@@ -104,6 +107,26 @@ object TagExtractionJob {
       val deviceInfo = extractDeviceInfo(trackEvents)
 
       // =====================================================================
+      // Step 8.5: Extract RFM segmentation
+      // =====================================================================
+      val rfm = extractRFM(orders, dt)
+
+      // =====================================================================
+      // Step 8.6: Extract user lifecycle
+      // =====================================================================
+      val lifecycle = extractLifecycle(trackEvents, orders, dt)
+
+      // =====================================================================
+      // Step 8.7: Extract funnel conversion
+      // =====================================================================
+      val funnelConversion = extractFunnelConversion(trackEvents)
+
+      // =====================================================================
+      // Step 8.8: Extract temporal patterns
+      // =====================================================================
+      val temporalPatterns = extractTemporalPatterns(trackEvents)
+
+      // =====================================================================
       // Step 9: Compute aggregated statistics
       // =====================================================================
       val userStats = computeUserStats(trackEvents, orders)
@@ -121,7 +144,11 @@ object TagExtractionJob {
           orderFreq,
           mealScene,
           deviceInfo,
-          userStats
+          userStats,
+          rfm,
+          lifecycle,
+          funnelConversion,
+          temporalPatterns
         ),
         dt
       )
@@ -200,7 +227,9 @@ object TagExtractionJob {
          |  os_type,
          |  extra_data,
          |  event_time,
-         |  hour
+         |  hour,
+         |  city,
+         |  district
          |FROM ${odsDb}.ods_track_event
          |WHERE dt = '$dt'
          |""".stripMargin
@@ -310,8 +339,9 @@ object TagExtractionJob {
 
     // Get dish-level events (order, click on dish)
     val dishEvents = trackEvents
-      .filter($"event_type".isin("order", "click"))
-      .withColumn("dish_id", $"extra_data") // simplified: in real data, parse JSON from extra_data
+      .filter($"event_type".isin("order", "click", "add_to_cart"))
+      .withColumn("dish_id", get_json_object($"extra_data", "$.dish_id"))
+      .filter($"dish_id".isNotNull && $"dish_id" =!= "")
       .join(menuItems.select("dish_id", "taste_tags"), Seq("dish_id"), "left_outer")
       .filter($"taste_tags".isNotNull && $"taste_tags" =!= "")
 
@@ -438,6 +468,168 @@ object TagExtractionJob {
   }
 
   /**
+   * Extract RFM (Recency-Frequency-Monetary) segmentation per user.
+   */
+  private def extractRFM(orders: DataFrame, dt: String): DataFrame = {
+    import orders.sparkSession.implicits._
+
+    val dtDate = java.time.LocalDate.parse(dt, java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd"))
+
+    val userRFM = orders
+      .filter($"status" =!= "cancelled")
+      .groupBy($"user_key")
+      .agg(
+        datediff(lit(dtDate.toString), max($"create_time")).as("recency_days"),
+        count("*").as("frequency_30d"),
+        round(sum($"actual_amount"), 2).as("monetary_30d")
+      )
+      .na.fill(Map("recency_days" -> 999, "frequency_30d" -> 0, "monetary_30d" -> 0.0))
+
+    val rfmScored = userRFM
+      .withColumn("r_score",
+        when($"recency_days" <= 7, lit(5))
+          .when($"recency_days" <= 14, lit(4))
+          .when($"recency_days" <= 21, lit(3))
+          .when($"recency_days" <= 30, lit(2))
+          .otherwise(lit(1))
+      )
+      .withColumn("f_score",
+        when($"frequency_30d" >= 20, lit(5))
+          .when($"frequency_30d" >= 10, lit(4))
+          .when($"frequency_30d" >= 5, lit(3))
+          .when($"frequency_30d" >= 2, lit(2))
+          .otherwise(lit(1))
+      )
+      .withColumn("m_score",
+        when($"monetary_30d" >= 1000, lit(5))
+          .when($"monetary_30d" >= 500, lit(4))
+          .when($"monetary_30d" >= 200, lit(3))
+          .when($"monetary_30d" >= 50, lit(2))
+          .otherwise(lit(1))
+      )
+      .withColumn("rfm_segment",
+        when($"r_score" >= 4 && $"f_score" >= 4 && $"m_score" >= 4, lit("champions"))
+          .when($"r_score" >= 3 && $"f_score" >= 3 && $"m_score" >= 3, lit("loyal"))
+          .when($"r_score" >= 4 && $"f_score" <= 2, lit("new_promising"))
+          .when($"r_score" >= 3 && $"f_score" >= 3, lit("potential_loyal"))
+          .when($"r_score" <= 2 && $"f_score" >= 3, lit("at_risk"))
+          .when($"r_score" <= 2 && $"f_score" <= 2 && $"m_score" >= 3, lit("cant_lose"))
+          .when($"r_score" <= 2 && $"f_score" <= 2, lit("lost"))
+          .otherwise(lit("average"))
+      )
+      .select($"user_key", $"recency_days", $"frequency_30d", $"monetary_30d",
+              $"r_score", $"f_score", $"m_score", $"rfm_segment")
+
+    rfmScored
+  }
+
+  /**
+   * Extract user lifecycle stage based on activity recency.
+   */
+  private def extractLifecycle(trackEvents: DataFrame, orders: DataFrame, dt: String): DataFrame = {
+    import trackEvents.sparkSession.implicits._
+
+    val dtDate = java.time.LocalDate.parse(dt, java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd"))
+
+    val lastActivity = trackEvents
+      .groupBy($"user_key")
+      .agg(max($"event_time").as("last_event_time"))
+
+    val lastOrder = orders
+      .filter($"status" =!= "cancelled")
+      .groupBy($"user_key")
+      .agg(max($"create_time").as("last_order_time"))
+
+    val firstEvent = trackEvents
+      .groupBy($"user_key")
+      .agg(min($"event_time").as("first_event_time"))
+
+    val lifecycle = lastActivity
+      .join(lastOrder, Seq("user_key"), "left_outer")
+      .join(firstEvent, Seq("user_key"), "left_outer")
+      .withColumn("days_since_last_event",
+        datediff(lit(dtDate.toString), coalesce($"last_event_time", $"first_event_time")))
+      .withColumn("days_since_last_order",
+        datediff(lit(dtDate.toString), $"last_order_time"))
+      .withColumn("days_since_first_event",
+        datediff(lit(dtDate.toString), $"first_event_time"))
+      .withColumn("lifecycle_stage",
+        when($"days_since_first_event" <= 7, lit("new"))
+          .when($"days_since_last_event" <= 7, lit("active"))
+          .when($"days_since_last_event" <= 30, lit("dormant"))
+          .otherwise(lit("lost"))
+      )
+      .select($"user_key", $"lifecycle_stage", $"days_since_last_event",
+              $"days_since_last_order", $"days_since_first_event")
+
+    lifecycle
+  }
+
+  /**
+   * Extract funnel conversion metrics per user.
+   */
+  private def extractFunnelConversion(trackEvents: DataFrame): DataFrame = {
+    import trackEvents.sparkSession.implicits._
+
+    val searchEvents = trackEvents.filter($"event_type" === "search")
+      .groupBy($"user_key").agg(count("*").as("search_count"))
+    val detailEvents = trackEvents.filter($"event_type" === "page_view" && $"restaurant_id".isNotNull && $"restaurant_id" =!= "")
+      .groupBy($"user_key").agg(count("*").as("detail_count"))
+    val cartEvents = trackEvents.filter($"event_type".isin("add_to_cart", "cart_view"))
+      .groupBy($"user_key").agg(count("*").as("cart_count"))
+    val orderEvents = trackEvents.filter($"event_type".isin("order", "form_submit") && $"element_id".equalTo("order_submit"))
+      .groupBy($"user_key").agg(count("*").as("order_count"))
+    val payEvents = trackEvents.filter($"event_type" === "pay")
+      .groupBy($"user_key").agg(count("*").as("pay_count"))
+
+    val funnel = searchEvents
+      .join(detailEvents, Seq("user_key"), "full_outer")
+      .join(cartEvents, Seq("user_key"), "full_outer")
+      .join(orderEvents, Seq("user_key"), "full_outer")
+      .join(payEvents, Seq("user_key"), "full_outer")
+      .na.fill(0, Seq("search_count", "detail_count", "cart_count", "order_count", "pay_count"))
+      .withColumn("search_to_detail_rate",
+        when($"search_count" > 0, round($"detail_count" / $"search_count", 4)).otherwise(lit(0.0)))
+      .withColumn("detail_to_cart_rate",
+        when($"detail_count" > 0, round($"cart_count" / $"detail_count", 4)).otherwise(lit(0.0)))
+      .withColumn("cart_to_order_rate",
+        when($"cart_count" > 0, round($"order_count" / $"cart_count", 4)).otherwise(lit(0.0)))
+      .withColumn("order_to_pay_rate",
+        when($"order_count" > 0, round($"pay_count" / $"order_count", 4)).otherwise(lit(0.0)))
+      .withColumn("overall_conversion_rate",
+        when($"search_count" > 0, round($"pay_count" / $"search_count", 4)).otherwise(lit(0.0)))
+
+    funnel.select($"user_key",
+      $"search_count", $"detail_count", $"cart_count", $"order_count", $"pay_count",
+      $"search_to_detail_rate", $"detail_to_cart_rate", $"cart_to_order_rate",
+      $"order_to_pay_rate", $"overall_conversion_rate")
+  }
+
+  /**
+   * Extract temporal activity patterns (weekend vs weekday).
+   */
+  private def extractTemporalPatterns(trackEvents: DataFrame): DataFrame = {
+    import trackEvents.sparkSession.implicits._
+
+    val withDayOfWeek = trackEvents
+      .withColumn("is_weekend", when(dayofweek($"event_time").isin(1, 7), lit(1)).otherwise(lit(0)))
+
+    val temporalPatterns = withDayOfWeek
+      .groupBy($"user_key")
+      .agg(
+        (avg($"is_weekend") * 100).as("weekend_pct")
+      )
+      .withColumn("temporal_pattern",
+        when($"weekend_pct" > 60, lit("weekend_oriented"))
+          .when($"weekend_pct" < 30, lit("weekday_oriented"))
+          .otherwise(lit("balanced"))
+      )
+      .select($"user_key", $"weekend_pct", $"temporal_pattern")
+
+    temporalPatterns
+  }
+
+  /**
    * Extract meal scene preferences (family/business/date/solo).
    */
   private def extractMealScene(trackEvents: DataFrame, restaurants: DataFrame): DataFrame = {
@@ -519,14 +711,13 @@ object TagExtractionJob {
         round(avg($"actual_amount"), 2).as("avg_order_value")
       )
 
-    // City and district from most frequent event location
+    // City and district from track events (populated after Flink enrichment)
     val cityInfo = trackEvents
+      .filter($"city".isNotNull && $"city" =!= "" && $"city" =!= "unknown")
       .groupBy($"user_key")
       .agg(
-        // In real data, city/district come from extra_data or IP. We derive from
-        // the most common restaurant's city. Here we use a placeholder approach.
-        first(lit("unknown")).as("city"),
-        first(lit("unknown")).as("district")
+        first($"city", ignoreNulls = true).as("city"),
+        first($"district", ignoreNulls = true).as("district")
       )
 
     val userStats = eventStats
@@ -555,7 +746,8 @@ object TagExtractionJob {
     val baseUsers = features(0).select($"user_key".as("join_key"))
 
     // Sequential left outer joins: feature 0 = cuisine, 1 = taste, 2 = meal, 3 = price,
-    // 4 = freq, 5 = scene, 6 = device, 7 = stats
+    // 4 = freq, 5 = scene, 6 = device, 7 = stats, 8 = rfm, 9 = lifecycle,
+    // 10 = funnel, 11 = temporal
     val result = baseUsers
       .join(
         features(0).select($"user_key".as("cuisine_user_key"), $"cuisine_tags"),
@@ -597,6 +789,26 @@ object TagExtractionJob {
         ),
         $"join_key" === $"stats_user_key", "left_outer"
       )
+      .join(
+        features(8).select($"user_key".as("rfm_user_key"), $"recency_days", $"frequency_30d", $"monetary_30d",
+          $"r_score", $"f_score", $"m_score", $"rfm_segment"),
+        $"join_key" === $"rfm_user_key", "left_outer"
+      )
+      .join(
+        features(9).select($"user_key".as("lc_user_key"), $"lifecycle_stage", $"days_since_last_event",
+          $"days_since_last_order", $"days_since_first_event"),
+        $"join_key" === $"lc_user_key", "left_outer"
+      )
+      .join(
+        features(10).select($"user_key".as("funnel_user_key"), $"search_count", $"detail_count", $"cart_count",
+          $"order_count", $"pay_count", $"search_to_detail_rate", $"detail_to_cart_rate",
+          $"cart_to_order_rate", $"order_to_pay_rate", $"overall_conversion_rate"),
+        $"join_key" === $"funnel_user_key", "left_outer"
+      )
+      .join(
+        features(11).select($"user_key".as("temp_user_key"), $"weekend_pct", $"temporal_pattern"),
+        $"join_key" === $"temp_user_key", "left_outer"
+      )
 
     result.select(
       $"join_key".as("user_id"),
@@ -615,6 +827,29 @@ object TagExtractionJob {
       coalesce($"avg_order_value", lit(0.0)).as("avg_order_value"),
       coalesce($"city", lit("unknown")).as("city"),
       coalesce($"district", lit("unknown")).as("district"),
+      coalesce($"recency_days", lit(999)).as("recency_days"),
+      coalesce($"frequency_30d", lit(0)).as("frequency_30d"),
+      coalesce($"monetary_30d", lit(0.0)).as("monetary_30d"),
+      coalesce($"r_score", lit(1)).as("r_score"),
+      coalesce($"f_score", lit(1)).as("f_score"),
+      coalesce($"m_score", lit(1)).as("m_score"),
+      coalesce($"rfm_segment", lit("average")).as("rfm_segment"),
+      coalesce($"lifecycle_stage", lit("new")).as("lifecycle_stage"),
+      coalesce($"days_since_last_event", lit(999)).as("days_since_last_event"),
+      coalesce($"days_since_last_order", lit(999)).as("days_since_last_order"),
+      coalesce($"days_since_first_event", lit(0)).as("days_since_first_event"),
+      coalesce($"search_count", lit(0)).as("search_count"),
+      coalesce($"detail_count", lit(0)).as("detail_count"),
+      coalesce($"cart_count", lit(0)).as("cart_count"),
+      coalesce($"order_count", lit(0)).as("order_count"),
+      coalesce($"pay_count", lit(0)).as("pay_count"),
+      coalesce($"search_to_detail_rate", lit(0.0)).as("search_to_detail_rate"),
+      coalesce($"detail_to_cart_rate", lit(0.0)).as("detail_to_cart_rate"),
+      coalesce($"cart_to_order_rate", lit(0.0)).as("cart_to_order_rate"),
+      coalesce($"order_to_pay_rate", lit(0.0)).as("order_to_pay_rate"),
+      coalesce($"overall_conversion_rate", lit(0.0)).as("overall_conversion_rate"),
+      coalesce($"weekend_pct", lit(50.0)).as("weekend_pct"),
+      coalesce($"temporal_pattern", lit("balanced")).as("temporal_pattern"),
       lit(dt).as("tag_gen_date")
     )
   }

@@ -29,10 +29,12 @@ const DEFAULT_TEMPLATES = {
       weight: 0.35,
       states: [
         { state: 'home', next: { search: 0.6, scroll: 0.3, click_banner: 0.1 } },
-        { state: 'search', next: { search_result_view: 0.85, search_again: 0.15 } },
+        { state: 'search', next: { filter_change: 0.4, search_result_view: 0.45, search_again: 0.15 } },
+        { state: 'filter_change', next: { search_result_view: 0.7, search: 0.3 } },
         { state: 'search_result_view', next: { restaurant_detail: 0.5, scroll: 0.3, search_again: 0.2 } },
         { state: 'restaurant_detail', next: { menu_view: 0.4, click_coupon: 0.1, back: 0.2, scroll: 0.2, order: 0.1 } },
-        { state: 'menu_view', next: { order: 0.15, back_to_detail: 0.3, scroll: 0.4, click_dish: 0.15 } },
+        { state: 'menu_view', next: { add_to_cart: 0.15, back_to_detail: 0.3, scroll: 0.4, click_dish: 0.15 } },
+        { state: 'add_to_cart', next: { order: 0.7, back_to_menu: 0.2, scroll: 0.1 } },
         { state: 'order', next: { form_submit: 0.6, back_to_menu: 0.4 } },
         { state: 'form_submit', next: { order_success: 0.85, cancel: 0.15 } },
         { state: 'order_success', next: { pay: 1.0 } },
@@ -47,7 +49,8 @@ const DEFAULT_TEMPLATES = {
         { state: 'home', next: { click_recommend: 0.5, scroll: 0.35, search: 0.15 } },
         { state: 'click_recommend', next: { restaurant_detail: 1.0 } },
         { state: 'restaurant_detail', next: { menu_view: 0.5, order: 0.15, scroll: 0.25, back: 0.1 } },
-        { state: 'menu_view', next: { order: 0.2, back_to_detail: 0.3, scroll: 0.35, click_dish: 0.15 } },
+        { state: 'menu_view', next: { add_to_cart: 0.15, back_to_detail: 0.3, scroll: 0.35, click_dish: 0.2 } },
+        { state: 'add_to_cart', next: { order: 0.7, back_to_menu: 0.2, scroll: 0.1 } },
         { state: 'order', next: { form_submit: 0.65, back_to_menu: 0.35 } },
         { state: 'form_submit', next: { order_success: 0.88, cancel: 0.12 } },
         { state: 'order_success', next: { pay: 1.0 } },
@@ -96,6 +99,7 @@ const STATE_TO_EVENT_TYPE = {
   search:             'search',
   search_again:       'search',
   search_result_view: 'page_view',
+  filter_change:      'click',
   restaurant_detail:  'page_view',
   restaurant_list:    'page_view',
   click_recommend:    'click',
@@ -103,6 +107,7 @@ const STATE_TO_EVENT_TYPE = {
   click_cuisine_nav:  'click',
   click_coupon:       'click',
   click_dish:         'click',
+  add_to_cart:        'add_to_cart',
   scroll:             'scroll',
   menu_view:          'page_view',
   back:               'click',
@@ -127,6 +132,7 @@ const STATE_TO_URL = {
   search:             '/search',
   search_again:       '/search',
   search_result_view: '/search',
+  filter_change:      '/search',
   restaurant_detail:  '/restaurant',
   restaurant_list:    '/restaurants',
   click_recommend:    '/',
@@ -134,6 +140,7 @@ const STATE_TO_URL = {
   click_cuisine_nav:  '/restaurants',
   click_coupon:       '/restaurant',
   click_dish:         '/restaurant',
+  add_to_cart:        '/restaurant',
   scroll:             '/',
   menu_view:          '/restaurant',
   back:               '/',
@@ -250,11 +257,13 @@ function getElementId(state, restaurant = null) {
   const map = {
     search:             'search-input',
     search_again:       'search-input',
+    filter_change:      'filter-control',
     click_recommend:    'recommend-card',
     click_banner:       'banner-ad',
     click_cuisine_nav:  'cuisine-nav',
     click_coupon:       'coupon-btn',
     click_dish:         'dish-item',
+    add_to_cart:        'add-to-cart-btn',
     form_submit:        'submit-order-btn',
     order:              'place-order-btn',
     reorder:            'reorder-btn',
@@ -278,7 +287,7 @@ function getPageUrl(state, restaurant = null) {
   if (base === '/restaurant' || state === 'restaurant_detail' || state === 'menu_view') {
     return `/restaurant/${restaurant.restaurant_id || restaurant.id}`;
   }
-  if (state === 'click_dish') {
+  if (state === 'click_dish' || state === 'add_to_cart') {
     return `/restaurant/${restaurant.restaurant_id || restaurant.id}/menu`;
   }
   if (base === '/order' || state === 'order_success') {
@@ -306,6 +315,10 @@ function getExtraData(event) {
   if (event.state === 'search') {
     extra.keyword = event.cuisineKeyword || '火锅';
     extra.source = 'search_bar';
+  } else if (event.state === 'filter_change') {
+    extra.filter_type = weightedRandomPick(['cuisine', 'price', 'distance', 'rating'], () => 1);
+    extra.filter_value = extra.filter_type === 'price' ? `${randInt(1, 4)}` : extra.filter_type;
+    extra.source = 'search_bar';
   } else if (event.state === 'click_banner') {
     extra.source = 'ad_banner';
     extra.ad_position = 'top';
@@ -325,6 +338,10 @@ function getExtraData(event) {
     extra.scroll_depth_pct = randInt(10, 95);
   } else if (event.state === 'click_dish') {
     extra.dish_id = event.dishId || '';
+  } else if (event.state === 'add_to_cart') {
+    extra.dish_id = event.dishId || '';
+    extra.quantity = randInt(1, 3);
+    extra.source = 'menu';
   } else if (event.state === 'click_coupon') {
     extra.coupon_type = 'discount';
     extra.discount_pct = randInt(5, 30);
@@ -573,11 +590,31 @@ export class UserJourneyGenerator {
     let currentMinute = randInt(0, 59);
     let stepCount = 0;
 
+    // Session tracking: generate initial session_id, reset if gap > 30 min
+    let sessionId = this._generateSessionId();
+    let lastEventTime = null;
+
+    // Referrer and UTM simulation for this journey
+    const referrer = weightedRandomPick(['', '', '', 'https://m.example.com', 'https://mp.weixin.qq.com', 'https://share.example.com'], () => 1);
+    const utmSource = weightedRandomPick(['', '', 'wechat', 'douyin', 'alipay'], () => 1);
+    const utmMedium = weightedRandomPick(['', '', 'social', 'cpc', 'qrcode'], () => 1);
+    const utmCampaign = weightedRandomPick(['', '', 'summer2026', 'newuser', 'hotpot_fest'], () => 1);
+
     while (currentState && stepCount < maxSteps) {
       stepCount++;
 
       // Determine event time for this step
       const eventTime = this._nextEventTime(date, currentHour, currentMinute, stepCount);
+
+      // Reset session_id if gap > 30 minutes between events
+      if (lastEventTime !== null) {
+        const gapMs = eventTime.getTime() - lastEventTime.getTime();
+        if (gapMs > 30 * 60 * 1000) {
+          sessionId = this._generateSessionId();
+        }
+      }
+      lastEventTime = eventTime;
+
       currentHour = eventTime.getHours();
       currentMinute = eventTime.getMinutes();
 
@@ -595,7 +632,8 @@ export class UserJourneyGenerator {
         restaurant,
         eventTime,
         mealType,
-        cuisineKeyword
+        cuisineKeyword,
+        { sessionId, referrer, utmSource, utmMedium, utmCampaign }
       );
       events.push(trackEvent);
 
@@ -621,6 +659,22 @@ export class UserJourneyGenerator {
       }
     }
 
+    // 0.5% probability: emit a js_error event
+    if (Math.random() < 0.005) {
+      const errorTime = new Date(lastEventTime || date);
+      errorTime.setSeconds(errorTime.getSeconds() + randInt(1, 10));
+      const errorEvent = this.createTrackEvent(
+        'js_error',
+        user,
+        restaurant,
+        errorTime,
+        mealType,
+        null,
+        { sessionId, referrer, utmSource, utmMedium, utmCampaign }
+      );
+      events.push(errorEvent);
+    }
+
     return events;
   }
 
@@ -635,10 +689,12 @@ export class UserJourneyGenerator {
    * @param {Date} eventTime - Timestamp for the event.
    * @param {string} [mealType] - Optional meal type for context.
    * @param {string} [cuisineKeyword] - Cuisine keyword for search events.
+   * @param {object} [journeyContext] - Journey-level context (session_id, referrer, UTM).
    * @returns {object} TrackEvent object ready for API submission.
    */
-  createTrackEvent(state, user, restaurant, eventTime, mealType = null, cuisineKeyword = null) {
-    const eventType = STATE_TO_EVENT_TYPE[state] || 'page_view';
+  createTrackEvent(state, user, restaurant, eventTime, mealType = null, cuisineKeyword = null, journeyContext = {}) {
+    // Handle js_error as a special event type not in STATE_TO_EVENT_TYPE
+    const eventType = state === 'js_error' ? 'js_error' : (STATE_TO_EVENT_TYPE[state] || 'page_view');
     const userCity = (user && user.city) || '上海';
     const userDistrict = (user && user.district) || '浦东新区';
 
@@ -651,34 +707,66 @@ export class UserJourneyGenerator {
     if (eventType === 'page_view') durationMs = randInt(5000, 120000);
     else if (eventType === 'scroll') durationMs = randInt(3000, 30000);
 
+    // Generate a dish_id for click_dish and add_to_cart events
+    let dishId = '';
+    if (state === 'click_dish' || state === 'add_to_cart') {
+      dishId = `dish_${randInt(1, 500)}`;
+    }
+
     // Build extra_data context
-    const eventCtx = {
-      state,
-      cuisineKeyword,
-      orderAmount: restaurant ? randInt(30, 300) : 0,
-      dishCount: randInt(1, 5),
-      dishId: ''
-    };
-    const extraData = getExtraData(eventCtx);
+    let eventCtx;
+    let extraData;
+
+    if (state === 'js_error') {
+      // Special extra_data for js_error events
+      extraData = JSON.stringify({
+        type: 'runtime',
+        message: 'TypeError: Cannot read property',
+        filename: '/assets/app.js'
+      });
+    } else {
+      eventCtx = {
+        state,
+        cuisineKeyword,
+        orderAmount: restaurant ? randInt(30, 300) : 0,
+        dishCount: randInt(1, 5),
+        dishId
+      };
+      extraData = getExtraData(eventCtx);
+    }
 
     const event = {
       device_id: (user && user.device_id) || `d_${Math.random().toString(36).substring(2, 14).toUpperCase()}`,
       user_id: (user && user.user_id) || (user && user.id) || '',
       event_type: eventType,
-      page_url: getPageUrl(state, restaurant),
-      element_id: getElementId(state, restaurant),
+      page_url: state === 'js_error' ? '/assets/app.js' : getPageUrl(state, restaurant),
+      element_id: state === 'js_error' ? '' : getElementId(state, restaurant),
       restaurant_id: (restaurant && (restaurant.restaurant_id || restaurant.id)) || '',
       duration_ms: durationMs,
       city: userCity,
       district: userDistrict,
       device_type: userDeviceType,
       os_type: userOsType,
+      session_id: journeyContext.sessionId || '',
+      referrer: journeyContext.referrer || '',
+      utm_source: journeyContext.utmSource || '',
+      utm_medium: journeyContext.utmMedium || '',
+      utm_campaign: journeyContext.utmCampaign || '',
       extra_data: extraData,
       event_time: eventTime.toISOString().replace('Z', '')
     };
 
     // Clean up empty strings (API may accept empty, but keep schema clean)
     return event;
+  }
+
+  /**
+   * Generate a session ID in the format 'sess_<timestamp>_<random>'.
+   *
+   * @returns {string} Session identifier.
+   */
+  _generateSessionId() {
+    return 'sess_' + Date.now().toString(36) + '_' + Math.random().toString(36).substr(2, 9);
   }
 
   // ─── Time helpers ────────────────────────────────────────────────────────

@@ -341,3 +341,59 @@ chains:
     scene_tags: [solo, friend, family]
     meal_tags: [breakfast, lunch, dinner]
     signature_dishes: ["牛肉粥", "泡菜煎饼", "石锅拌饭", "参鸡汤", "海鲜葱饼"]
+
+  # ============ 高端餐饮 (price_level 5, for premium_diner crowd rule) ============
+  - brand: "新荣记"
+    cuisine: "本帮菜"
+    price_level: 5
+    cities: [北京,上海,杭州,香港]
+    store_count_per_city: [3,3,2,1]
+    avg_rating: 4.9
+    menu_style: "standard"
+    scene_tags: [business, date]
+    meal_tags: [lunch, dinner]
+    signature_dishes: ["家烧黄鱼", "沙蒜豆面", "白水洋豆腐", "蜜汁红薯", "荣记花胶"]
+
+  - brand: "厉家菜"
+    cuisine: "西餐"
+    price_level: 5
+    cities: [北京,上海]
+    store_count_per_city: [2,1]
+    avg_rating: 4.7
+    menu_style: "standard"
+    scene_tags: [business, date]
+    meal_tags: [dinner]
+    signature_dishes: ["宫廷烤鸭", "翡翠虾球", "糖醋排骨", "厉家御膳拼", "松茸炖花胶"]
+
+  - brand: "鮨一"
+    cuisine: "日料"
+    price_level: 5
+    cities: [北京,上海,深圳,广州]
+    store_count_per_city: [2,3,1,1]
+    avg_rating: 4.8
+    menu_style: "standard"
+    scene_tags: [business, date]
+    meal_tags: [lunch, dinner]
+    signature_dishes: ["大 Toro 寿司", "海胆军舰", "金枪鱼中腹", "活�的�的�的鲍鱼", "和牛寿喜烧"]
+
+  - brand: "大董"
+    cuisine: "本帮菜"
+    price_level: 5
+    cities: [北京,上海,深圳,成都,杭州,南京,武汉]
+    store_count_per_city: [4,3,2,1,2,1,1]
+    avg_rating: 4.7
+    menu_style: "standard"
+    scene_tags: [business, date, family]
+    meal_tags: [lunch, dinner]
+    signature_dishes: ["大董烤鸭", "董氏烧海参", "红花汁白菜", "奇妙虾球", "大董意境菜"]
+
+  - brand: "橘炎 Hankyu"
+    cuisine: "日料"
+    price_level: 5
+    cities: [上海,北京,广州]
+    store_count_per_city: [2,2,1]
+    avg_rating: 4.6
+    menu_style: "standard"
+    scene_tags: [date, business]
+    meal_tags: [dinner]
+    signature_dishes: ["A5和牛寿喜烧", "黑�的毛蟹", "北海道海胆", "银�的�的鳕鱼西京烤", "怀石料理"]

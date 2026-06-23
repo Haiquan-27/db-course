@@ -965,6 +965,7 @@ $JAVA_HOME/bin/java -cp $NEO4J_JAR \
   com.db.course.neo4j.job.CrowdExpandProcedure \
   "$CROWD_ID" 2 co_visit 500000 "$OUTPUT_ID" \
   --hbase-table default:crowd_packet \
+  --hbase-zk-quorum {HBASE_ZK} \
   --neo4j-uri {NEO4J_URI} \
   --neo4j-user {NEO4J_USER} \
   --neo4j-password {NEO4J_PASS}
@@ -1073,7 +1074,10 @@ $FLINK_HOME/bin/flink run \
   --sink-topic track-clean \
   --output-path {HDFS_NN}/warehouse/ods/track_event \
   --start-position latest \
-  --group-id flink-track-etl
+  --group-id flink-track-etl \
+  --mysql-url {MYSQL_URL} \
+  --mysql-user {MYSQL_USER} \
+  --mysql-password {MYSQL_PASS}
 
 echo "Flink TrackEventEtlJob submitted to YARN (exit=$?)"
 echo "Check: yarn application -list | grep Flink"

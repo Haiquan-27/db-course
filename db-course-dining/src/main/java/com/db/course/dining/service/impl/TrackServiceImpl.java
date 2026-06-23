@@ -78,6 +78,13 @@ public class TrackServiceImpl implements TrackService {
                 .osType(request.getOsType())
                 .extraData(request.getExtraData())
                 .eventTime(now)
+                .ip(request.getIp())
+                .userAgent(request.getUserAgent())
+                .sessionId(request.getSessionId())
+                .referrer(request.getReferrer())
+                .utmSource(request.getUtmSource())
+                .utmMedium(request.getUtmMedium())
+                .utmCampaign(request.getUtmCampaign())
                 .build();
 
         String jsonLog = JsonUtils.toJson(event);

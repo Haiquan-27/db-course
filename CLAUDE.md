@@ -85,6 +85,12 @@ Each has a corresponding `application-{profile}.yml`. Switching profiles swaps t
 - Batch: DolphinScheduler DAG (daily 02:00) → Spark (crowd compute + tag extraction) → HBase BulkLoad / Neo4j
 - Serving: Spring Boot API reads from HBase/Neo4j/MongoDB
 
+**All big data jobs are scheduled via DolphinScheduler:**
+- URL: `http://dolphinscheduler.bbt.sspu.edu.cn/dolphinscheduler`
+- API Token: `7688403157ba1d4f13048d00f7c332c6`
+- Project: `bigdata-mxk` (ID: `176241325779040`)
+- Batch layer jobs (Spark crowd compute, tag extraction, HBase BulkLoad, Neo4j graph build) and Flink streaming jobs are all managed through DolphinScheduler DAGs.
+
 **Spark jobs are Scala** (`db-course-spark/src/main/scala/`), Flink and Neo4j jobs are Java. The data generator uses Node.js with Playwright for browser-automation-based user journey simulation.
 
 ### Spring Boot App Conventions

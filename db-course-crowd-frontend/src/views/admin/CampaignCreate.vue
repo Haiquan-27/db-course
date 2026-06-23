@@ -34,9 +34,9 @@
 
         <el-form-item label="创意类型" prop="content_type">
           <el-radio-group v-model="form.content_type">
-            <el-radio value="text">文字</el-radio>
-            <el-radio value="image">图片</el-radio>
-            <el-radio value="video">视频</el-radio>
+            <el-radio label="text">文字</el-radio>
+            <el-radio label="image">图片</el-radio>
+            <el-radio label="video">视频</el-radio>
           </el-radio-group>
         </el-form-item>
 

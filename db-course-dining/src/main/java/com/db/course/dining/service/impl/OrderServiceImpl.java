@@ -1,5 +1,6 @@
 package com.db.course.dining.service.impl;
 
+import com.db.course.common.annotation.TrackEventLog;
 import com.db.course.common.dto.OrderItemRequest;
 import com.db.course.common.dto.OrderRequest;
 import com.db.course.common.dto.PageResult;
@@ -47,6 +48,7 @@ public class OrderServiceImpl implements OrderService {
 
     @Override
     @Transactional
+    @TrackEventLog(value = "order_created", includeParams = true)
     public OrderResultVO createOrder(String userId, OrderRequest request) {
         // Generate snowflake order ID
         String orderId = snowflakeIdGenerator.nextIdStr("o_");
@@ -146,6 +148,7 @@ public class OrderServiceImpl implements OrderService {
 
     @Override
     @Transactional
+    @TrackEventLog(value = "order_cancel", includeParams = true)
     public void cancelOrder(String orderId, String userId) {
         Order order = orderMapper.selectById(orderId);
         if (order == null) {
@@ -170,6 +173,7 @@ public class OrderServiceImpl implements OrderService {
 
     @Override
     @Transactional
+    @TrackEventLog(value = "pay_success", includeParams = true)
     public Map<String, Object> payOrder(String orderId, String userId, String payMethod) {
         if (payMethod == null || !VALID_PAY_METHODS.contains(payMethod)) {
             throw new IllegalArgumentException("Invalid pay method: " + payMethod);
@@ -233,6 +237,7 @@ public class OrderServiceImpl implements OrderService {
 
     @Override
     @Transactional
+    @TrackEventLog(value = "refund", includeParams = true)
     public Map<String, Object> refundOrder(String orderId, String userId, String reason) {
         Order order = orderMapper.selectById(orderId);
         if (order == null) {

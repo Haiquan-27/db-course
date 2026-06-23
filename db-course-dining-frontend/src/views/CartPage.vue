@@ -70,14 +70,35 @@
 </template>
 
 <script setup>
+import { onMounted, inject } from 'vue'
 import { useRouter } from 'vue-router'
 import { useCartStore } from '@/stores/cart'
 import OrderItem from '@/components/OrderItem.vue'
 
 const router = useRouter()
 const cartStore = useCartStore()
+const tracker = inject('$tracker')
+
+onMounted(() => {
+  tracker?.track('cart_view', {
+    restaurant_id: cartStore.restaurantId,
+    extra_data: {
+      item_count: cartStore.items.length,
+      total_amount: cartStore.totalAmount
+    }
+  })
+})
 
 function handleAdd(item) {
+  tracker?.track('add_to_cart', {
+    restaurant_id: cartStore.restaurantId,
+    extra_data: {
+      dish_id: item.dish_id,
+      dish_name: item.dish_name,
+      quantity: 1,
+      price: item.price ?? item.unit_price
+    }
+  })
   cartStore.addItem({
     dish_id: item.dish_id,
     name: item.dish_name,
@@ -90,6 +111,13 @@ function handleAdd(item) {
 }
 
 function handleRemove(item) {
+  tracker?.track('remove_from_cart', {
+    restaurant_id: cartStore.restaurantId,
+    extra_data: {
+      dish_id: item.dish_id,
+      dish_name: item.dish_name
+    }
+  })
   cartStore.removeItem(item.dish_id, item.sku_id)
 }
 </script>

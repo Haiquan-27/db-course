@@ -104,6 +104,7 @@ object CrowdComputeJob {
       // Step 2: Define crowd definitions (15+ crowd types)
       // =====================================================================
       val crowds = Seq(
+        // ========== Original cuisine/taste/meal crowds ==========
         CrowdDef("晚餐辣味偏好人群", "dinner_spicy",
           "活跃餐段为晚餐且口味含辣的偏好辣味的用户",
           "active_meal LIKE '%dinner%' AND taste_tags LIKE '%辣%'"),
@@ -162,7 +163,106 @@ object CrowdComputeJob {
 
         CrowdDef("高端精致人群", "premium_diner",
           "价格等级5，追求高端品质的用户",
-          "price_level >= 5")
+          "price_level >= 5"),
+
+        // ========== RFM segmentation crowds ==========
+        CrowdDef("RFM冠军用户", "rfm_champions",
+          "RFM三维度均>=4的高价值高忠诚用户",
+          "rfm_segment = 'champions'"),
+
+        CrowdDef("RFM忠诚用户", "rfm_loyal",
+          "RFM三维度均>=3的稳定忠诚用户",
+          "rfm_segment = 'loyal'"),
+
+        CrowdDef("RFM流失风险", "rfm_at_risk",
+          "近期活跃下降但历史消费高的流失风险用户",
+          "rfm_segment = 'at_risk'"),
+
+        CrowdDef("RFM新客潜力", "rfm_new_promising",
+          "近期活跃但频次待提升的新用户",
+          "rfm_segment = 'new_promising'"),
+
+        CrowdDef("RFM已流失", "rfm_lost",
+          "长期未活跃的低频低消费用户",
+          "rfm_segment = 'lost'"),
+
+        // ========== Lifecycle crowds ==========
+        CrowdDef("新用户", "lifecycle_new",
+          "注册7天内的新用户",
+          "lifecycle_stage = 'new'"),
+
+        CrowdDef("活跃用户", "lifecycle_active",
+          "7天内有活跃的忠实用户",
+          "lifecycle_stage = 'active'"),
+
+        CrowdDef("休眠用户", "lifecycle_dormant",
+          "7-30天未活跃的沉默用户",
+          "lifecycle_stage = 'dormant'"),
+
+        CrowdDef("流失用户", "lifecycle_lost",
+          "30天以上未活跃的流失用户",
+          "lifecycle_stage = 'lost'"),
+
+        // ========== Funnel/conversion crowds ==========
+        CrowdDef("高转化用户", "high_converter",
+          "搜索到支付整体转化率>=30%的用户",
+          "overall_conversion_rate >= 0.3"),
+
+        CrowdDef("低转化用户", "low_converter",
+          "有搜索行为但转化率<5%的用户",
+          "overall_conversion_rate > 0 AND overall_conversion_rate < 0.05"),
+
+        CrowdDef("购物车放弃者", "cart_abandoner",
+          "加购但下单率低于30%的用户",
+          "cart_to_order_rate < 0.3 AND cart_count > 3"),
+
+        CrowdDef("纯浏览用户", "browser_only",
+          "多次搜索但从未下单的用户",
+          "search_count > 5 AND order_count = 0"),
+
+        // ========== Temporal crowds ==========
+        CrowdDef("周末食客", "temporal_weekend",
+          "周末活跃占比超过60%的用户",
+          "temporal_pattern = 'weekend_oriented'"),
+
+        CrowdDef("工作日食客", "temporal_weekday",
+          "工作日活跃为主的用户",
+          "temporal_pattern = 'weekday_oriented'"),
+
+        // ========== Graph-enriched crowds ==========
+        CrowdDef("社交影响者", "social_influencer",
+          "在共访/共味图中邻居节点数>10的影响者",
+          "graph_segment = 'social_influencer'"),
+
+        CrowdDef("社区核心", "community_hub",
+          "社交图中边数>20的社区中心节点",
+          "graph_segment = 'community_hub'"),
+
+        // ========== Geographic crowds ==========
+        CrowdDef("同城用户群", "geo_same_city",
+          "城市可识别的用户群（需与菜系偏好交叉使用）",
+          "city IS NOT NULL AND city != '' AND city != 'unknown'"),
+
+        // ========== Composite crowds ==========
+        CrowdDef("高价值活跃周末用户", "high_value_active_weekend",
+          "RFM冠军/忠诚+活跃+周末偏好的复合人群",
+          "rfm_segment IN ('champions', 'loyal') AND lifecycle_stage = 'active' AND temporal_pattern = 'weekend_oriented'"),
+
+        CrowdDef("流失唤醒人群", "dormant_reactivate",
+          "休眠但有历史高消费的唤醒目标人群",
+          "lifecycle_stage = 'dormant' AND m_score >= 3"),
+
+        CrowdDef("高价值流失预警", "high_value_churn_warning",
+          "RFM流失风险且有高端消费历史的用户",
+          "rfm_segment = 'at_risk' AND m_score >= 4"),
+
+        CrowdDef("新客转化提升", "new_user_conversion_boost",
+          "新用户中浏览多但转化低的培育对象",
+          "lifecycle_stage = 'new' AND search_count > 3 AND overall_conversion_rate < 0.1"),
+
+        CrowdDef("社交扩散种子", "social_diffusion_seed",
+          "社交影响者且活跃的种子传播人群",
+          "graph_segment = 'social_influencer' AND lifecycle_stage = 'active'")
       )
 
       println(s"[CrowdComputeJob] Defined ${crowds.size} crowd types")
@@ -254,6 +354,30 @@ object CrowdComputeJob {
          |  total_orders_30d,
          |  total_spend_30d,
          |  avg_order_value,
+         |  recency_days,
+         |  frequency_30d,
+         |  monetary_30d,
+         |  r_score,
+         |  f_score,
+         |  m_score,
+         |  rfm_segment,
+         |  lifecycle_stage,
+         |  days_since_last_event,
+         |  days_since_last_order,
+         |  days_since_first_event,
+         |  search_count,
+         |  detail_count,
+         |  cart_count,
+         |  order_count,
+         |  pay_count,
+         |  search_to_detail_rate,
+         |  detail_to_cart_rate,
+         |  cart_to_order_rate,
+         |  order_to_pay_rate,
+         |  overall_conversion_rate,
+         |  weekend_pct,
+         |  temporal_pattern,
+         |  graph_segment,
          |  tag_gen_date
          |FROM ${hiveDb}.dws_user_tag
          |WHERE dt = '$dt'
@@ -286,12 +410,15 @@ object CrowdComputeJob {
 
       println(s"[CrowdComputeJob] ${crowdId}: $count users (${crowd.description})")
 
+      val freshnessScore = 1.0 // Fresh on generation day
+
       // Build result DataFrame with user_id, device_id, tags
       val crowdDf = filtered.select(
         lit(crowdId).as("crowd_id"),
         $"user_id",
         $"device_id",
         lit(crowd.name).as("crowd_name"),
+        lit(freshnessScore).as("freshness_score"),
         // Store matched tags as JSON-like string
         concat_ws(",",
           when($"cuisine_tags" =!= "", concat(lit("cuisine:"), $"cuisine_tags")),
@@ -302,7 +429,7 @@ object CrowdComputeJob {
         lit(Timestamp.valueOf(LocalDateTime.now())).as("add_time")
       )
 
-      CrowdResult(crowd, crowdId, count, crowdDf)
+      CrowdResult(crowd, crowdId, count, crowdDf, freshnessScore)
     }
   }
 
@@ -394,6 +521,12 @@ object CrowdComputeJob {
         val expireTime = computeExpireTime(dt)
         put.addColumn(CF, Bytes.toBytes("expire_time"), ts, Bytes.toBytes(expireTime))
 
+        // Find matching CrowdResult to get freshnessScore
+        val crowdResult = results.find(_.crowdId == crowdId)
+        crowdResult.foreach { cr =>
+          put.addColumn(CF, Bytes.toBytes("freshness_score"), ts, Bytes.toBytes(String.valueOf(cr.freshnessScore)))
+        }
+
         table.put(put)
       }
       println(s"[CrowdComputeJob] HBase write successful: $totalRows rows")
@@ -479,12 +612,13 @@ object CrowdComputeJob {
 
       val sql =
         """
-          |INSERT INTO t_crowd_meta (crowd_id, name, description, dimensions, user_count, gen_time, expire_time, storage_type)
-          |VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+          |INSERT INTO t_crowd_meta (crowd_id, name, description, dimensions, user_count, gen_time, expire_time, storage_type, freshness_score)
+          |VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
           |ON DUPLICATE KEY UPDATE
           |  user_count = VALUES(user_count),
           |  gen_time = VALUES(gen_time),
-          |  expire_time = VALUES(expire_time)
+          |  expire_time = VALUES(expire_time),
+          |  freshness_score = VALUES(freshness_score)
           |""".stripMargin
 
       pstmt = conn.prepareStatement(sql)
@@ -503,6 +637,7 @@ object CrowdComputeJob {
         pstmt.setTimestamp(6, now)
         pstmt.setString(7, expireDate)
         pstmt.setString(8, "hbase")
+        pstmt.setDouble(9, crowdResult.freshnessScore)
         pstmt.addBatch()
       }
 
@@ -527,6 +662,7 @@ object CrowdComputeJob {
     crowd: CrowdDef,
     crowdId: String,
     count: Long,
-    df: DataFrame
+    df: DataFrame,
+    freshnessScore: Double
   )
 }

@@ -94,7 +94,7 @@ const defaultImage = computed(() => {
   const mapped = cuisineImageMap[cuisine]
   if (!mapped) return null
   const num = String(Math.floor(Math.random() * 12) + 1).padStart(2, '0')
-  return `/img/dish/${mapped}-${num}.svg`
+  return `/img/dish/${mapped}-${num}.png`
 })
 </script>
 
