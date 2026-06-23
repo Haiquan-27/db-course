@@ -38,12 +38,12 @@
 
     <div class="home-body">
       <!-- 广告Banner -->
-      <AdBanner :ad-data="adData" />
+      <AdBanner v-if="adData" :ad-data="adData" />
 
       <!-- 菜系导航 -->
       <section class="section">
         <h2 class="section-title">菜系分类</h2>
-        <CuisineNav :active="activeCuisine" @select="handleCuisineSelect" />
+        <CuisineNav :cuisines="cuisineList" :active="activeCuisine" @select="handleCuisineSelect" />
       </section>
 
       <!-- 推荐餐厅 -->
@@ -127,6 +127,7 @@ import { Search } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import { getRecommendations } from '@/api/restaurant'
 import { getHotMenuItems } from '@/api/menu'
+import { getHomepageAds, getHotKeywords, getCuisines } from '@/api/homepage'
 import { useUserStore } from '@/stores/user'
 import RestaurantCard from '@/components/RestaurantCard.vue'
 import CuisineNav from '@/components/CuisineNav.vue'
@@ -144,14 +145,9 @@ const loading = ref(true)
 const hotDishesError = ref(false)
 const loadError = ref(false)
 
-const hotKeywords = ['火锅', '川菜', '海底捞', '烧烤', '日料']
-
-const adData = ref({
-  ad_id: 'ad_home_top',
-  title: '新用户专享 · 满100减50',
-  description: '注册即享大额优惠券，限时领取',
-  image_url: ''
-})
+const hotKeywords = ref([])
+const cuisineList = ref([])
+const adData = ref(null)
 
 onMounted(async () => {
   await loadData()
@@ -165,15 +161,30 @@ async function loadData() {
     if (userStore.userId) {
       params.user_id = userStore.userId
     }
-    const [restRes, dishRes] = await Promise.all([
+    const [restRes, dishRes, adsRes, kwRes, cuisineRes] = await Promise.all([
       getRecommendations(params),
-      getHotMenuItems({ city: '', limit: 20 })
+      getHotMenuItems({ city: '', limit: 20 }),
+      getHomepageAds({ limit: 5 }).catch(() => ({ data: { code: -1 } })),
+      getHotKeywords({ limit: 10 }).catch(() => ({ data: { code: -1 } })),
+      getCuisines().catch(() => ({ data: { code: -1 } }))
     ])
     if (restRes.data.code === 0) {
       recommendedRestaurants.value = restRes.data.data || []
     }
     if (dishRes.data.code === 0) {
       hotDishes.value = dishRes.data.data || []
+    }
+    if (adsRes.data.code === 0) {
+      const ads = adsRes.data.data || []
+      if (ads.length > 0) {
+        adData.value = ads[0]
+      }
+    }
+    if (kwRes.data.code === 0) {
+      hotKeywords.value = kwRes.data.data || []
+    }
+    if (cuisineRes.data.code === 0) {
+      cuisineList.value = cuisineRes.data.data || []
     }
   } catch (e) {
     console.error('Failed to load homepage data', e)

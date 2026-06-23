@@ -8,6 +8,7 @@ import org.apache.ibatis.annotations.Update;
 
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.Map;
 
 /**
  * MyBatis mapper for t_restaurant table.
@@ -79,4 +80,17 @@ public interface RestaurantMapper {
 
     @Update("UPDATE t_restaurant SET is_open = #{isOpen} WHERE restaurant_id = #{restaurantId}")
     int updateOpenStatus(@Param("restaurantId") String restaurantId, @Param("isOpen") Boolean isOpen);
+
+    @Select("SELECT cuisine_type AS cuisine_type, COUNT(*) AS restaurant_count " +
+            "FROM t_restaurant " +
+            "WHERE cuisine_type IS NOT NULL AND cuisine_type != '' AND is_open = 1 " +
+            "GROUP BY cuisine_type " +
+            "ORDER BY restaurant_count DESC " +
+            "LIMIT #{limit}")
+    List<Map<String, Object>> selectCuisineTypes(@Param("limit") int limit);
+
+    @Select("SELECT DISTINCT district FROM t_restaurant " +
+            "WHERE district IS NOT NULL AND district != '' AND is_open = 1 " +
+            "ORDER BY district")
+    List<String> selectDistricts();
 }

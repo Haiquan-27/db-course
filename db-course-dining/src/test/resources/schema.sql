@@ -160,3 +160,25 @@ CREATE TABLE IF NOT EXISTS t_ad_creative (
     create_time DATETIME,
     update_time DATETIME
 );
+
+CREATE TABLE IF NOT EXISTS t_ad_campaign (
+    campaign_id VARCHAR(64) PRIMARY KEY,
+    advertiser_id VARCHAR(64) NOT NULL,
+    ad_id VARCHAR(64),
+    crowd_id VARCHAR(128),
+    title VARCHAR(512),
+    content_type VARCHAR(32),
+    budget DECIMAL(12,2),
+    start_time DATETIME,
+    end_time DATETIME,
+    status INT DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS t_advertiser (
+    advertiser_id VARCHAR(64) PRIMARY KEY,
+    name VARCHAR(255),
+    brand VARCHAR(128),
+    restaurant_ids TEXT,
+    balance DECIMAL(12,2) DEFAULT 0,
+    status INT DEFAULT 1
+);
