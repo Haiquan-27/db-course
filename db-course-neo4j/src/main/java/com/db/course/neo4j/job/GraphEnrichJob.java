@@ -5,12 +5,14 @@ import org.neo4j.driver.Driver;
 import org.neo4j.driver.Record;
 import org.neo4j.driver.Result;
 import org.neo4j.driver.Session;
+import org.neo4j.driver.SessionConfig;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.PreparedStatement;
+import java.sql.Statement;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.HashMap;
@@ -76,7 +78,7 @@ public class GraphEnrichJob {
             // Compute influence scores from Neo4j
             computeAndWriteInfluenceScores(driver, mysqlConn);
 
-            LOG.info("[GraphEnrichJob] Completed in {}ms", Duration.between(start, Instant.now()).toMillis());
+            LOG.info("[GraphEnrichJob] Completed in {}ms", java.time.Duration.between(start, Instant.now()).toMillis());
 
         } catch (Exception e) {
             LOG.error("[GraphEnrichJob] Failed: {}", e.getMessage(), e);
@@ -90,49 +92,43 @@ public class GraphEnrichJob {
     }
 
     private static void createTableIfNotExists(Connection mysqlConn) throws Exception {
-        String sql = """
-            CREATE TABLE IF NOT EXISTS t_user_graph_score (
-                user_id VARCHAR(64) PRIMARY KEY,
-                neighbor_count INT DEFAULT 0,
-                max_similarity DOUBLE DEFAULT 0,
-                edge_count INT DEFAULT 0,
-                influence_score DOUBLE DEFAULT 0,
-                graph_segment VARCHAR(32),
-                updated_at DATETIME
-            )
-            """;
-        try (var stmt = mysqlConn.createStatement()) {
+        String sql = "CREATE TABLE IF NOT EXISTS t_user_graph_score (" +
+            "user_id VARCHAR(64) PRIMARY KEY," +
+            "neighbor_count INT DEFAULT 0," +
+            "max_similarity DOUBLE DEFAULT 0," +
+            "edge_count INT DEFAULT 0," +
+            "influence_score DOUBLE DEFAULT 0," +
+            "graph_segment VARCHAR(32)," +
+            "updated_at DATETIME" +
+            ")";
+        try (Statement stmt = mysqlConn.createStatement()) {
             stmt.execute(sql);
             LOG.info("[GraphEnrichJob] Ensured t_user_graph_score table exists");
         }
     }
 
     private static void computeAndWriteInfluenceScores(Driver driver, Connection mysqlConn) throws Exception {
-        String cypher = """
-            MATCH (u:User)-[r:CO_VISIT|CO_TASTE]-(neighbor:User)
-            WITH u, count(DISTINCT neighbor) AS neighbor_count,
-                 max(r.similarity) AS max_similarity,
-                 count(r) AS edge_count,
-                 avg(r.similarity) AS avg_similarity
-            RETURN u.user_id AS user_id,
-                   neighbor_count,
-                   max_similarity,
-                   edge_count,
-                   avg_similarity
-            ORDER BY neighbor_count DESC
-            """;
+        String cypher = "MATCH (u:User)-[r:CO_VISIT|CO_TASTE]-(neighbor:User) " +
+            "WITH u, count(DISTINCT neighbor) AS neighbor_count, " +
+            "max(r.similarity) AS max_similarity, " +
+            "count(r) AS edge_count, " +
+            "avg(r.similarity) AS avg_similarity " +
+            "RETURN u.user_id AS user_id, " +
+            "neighbor_count, " +
+            "max_similarity, " +
+            "edge_count, " +
+            "avg_similarity " +
+            "ORDER BY neighbor_count DESC";
 
-        String upsertSql = """
-            INSERT INTO t_user_graph_score (user_id, neighbor_count, max_similarity, edge_count, influence_score, graph_segment, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
-            ON DUPLICATE KEY UPDATE
-                neighbor_count = VALUES(neighbor_count),
-                max_similarity = VALUES(max_similarity),
-                edge_count = VALUES(edge_count),
-                influence_score = VALUES(influence_score),
-                graph_segment = VALUES(graph_segment),
-                updated_at = VALUES(updated_at)
-            """;
+        String upsertSql = "INSERT INTO t_user_graph_score (user_id, neighbor_count, max_similarity, edge_count, influence_score, graph_segment, updated_at) " +
+            "VALUES (?, ?, ?, ?, ?, ?, ?) " +
+            "ON DUPLICATE KEY UPDATE " +
+            "neighbor_count = VALUES(neighbor_count), " +
+            "max_similarity = VALUES(max_similarity), " +
+            "edge_count = VALUES(edge_count), " +
+            "influence_score = VALUES(influence_score), " +
+            "graph_segment = VALUES(graph_segment), " +
+            "updated_at = VALUES(updated_at)";
 
         try (Session session = driver.session(SessionConfig.forDatabase("neo4j"));
              PreparedStatement pstmt = mysqlConn.prepareStatement(upsertSql)) {
@@ -180,19 +176,15 @@ public class GraphEnrichJob {
     }
 
     private static void insertIsolatedUsers(Driver driver, Connection mysqlConn) throws Exception {
-        String cypher = """
-            MATCH (u:User)
-            WHERE NOT (u)-[:CO_VISIT|CO_TASTE]-(:User)
-            RETURN u.user_id AS user_id
-            """;
+        String cypher = "MATCH (u:User) " +
+            "WHERE NOT (u)-[:CO_VISIT|CO_TASTE]-(:User) " +
+            "RETURN u.user_id AS user_id";
 
-        String upsertSql = """
-            INSERT INTO t_user_graph_score (user_id, neighbor_count, max_similarity, edge_count, influence_score, graph_segment, updated_at)
-            VALUES (?, 0, 0, 0, 0, 'isolated', ?)
-            ON DUPLICATE KEY UPDATE
-                neighbor_count = 0, max_similarity = 0, edge_count = 0,
-                influence_score = 0, graph_segment = 'isolated', updated_at = VALUES(updated_at)
-            """;
+        String upsertSql = "INSERT INTO t_user_graph_score (user_id, neighbor_count, max_similarity, edge_count, influence_score, graph_segment, updated_at) " +
+            "VALUES (?, 0, 0, 0, 0, 'isolated', ?) " +
+            "ON DUPLICATE KEY UPDATE " +
+            "neighbor_count = 0, max_similarity = 0, edge_count = 0, " +
+            "influence_score = 0, graph_segment = 'isolated', updated_at = VALUES(updated_at)";
 
         try (Session session = driver.session(SessionConfig.forDatabase("neo4j"));
              PreparedStatement pstmt = mysqlConn.prepareStatement(upsertSql)) {
