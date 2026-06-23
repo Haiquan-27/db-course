@@ -59,13 +59,8 @@ import { stressBenchmark } from '../api/benchmark'
 
 const BACKENDS = [
   { value: 'crowd-hbase', label: 'Crowd - HBase' },
-  { value: 'crowd-mysql', label: 'Crowd - MySQL' },
-  { value: 'rec-hbase', label: 'Recommendation - HBase (ALS)' },
-  { value: 'rec-mysql', label: 'Recommendation - MySQL (ALS)' },
   { value: 'graph-neo4j', label: 'Graph - Neo4j' },
-  { value: 'graph-mysql', label: 'Graph - MySQL CTE' },
-  { value: 'ad-mongo', label: 'Ad Creative - MongoDB' },
-  { value: 'ad-mysql-json', label: 'Ad Creative - MySQL JSON' }
+  { value: 'ad-mongo', label: 'Ad Creative - MongoDB' }
 ]
 
 const form = reactive({
@@ -95,7 +90,13 @@ async function onSubmit() {
     const res = await stressBenchmark(form.backend, payload)
     if (res.data.code === 0) {
       result.value = res.data.data
-      ElMessage.success(`压测完成: ${result.value.iterations} 次`)
+      if (result.value.errors === result.value.iterations) {
+        ElMessage.warning(`压测完成，但全部 ${result.value.iterations} 次请求均失败。请确认该存储后端服务已启动且数据已就绪。`)
+      } else if (result.value.errors > 0) {
+        ElMessage.warning(`压测完成: ${result.value.iterations} 次中有 ${result.value.errors} 次失败`)
+      } else {
+        ElMessage.success(`压测完成: ${result.value.iterations} 次`)
+      }
     } else {
       ElMessage.error(res.data.message)
     }

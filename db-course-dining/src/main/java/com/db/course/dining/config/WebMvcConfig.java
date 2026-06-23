@@ -24,8 +24,12 @@ public class WebMvcConfig implements WebMvcConfigurer {
                 .allowedOrigins(
                         "http://localhost:5174",
                         "http://localhost:5173",
+                        "http://ad.cdp.bbt.sspu.edu.cn",
                         "https://ad.cdp.bbt.sspu.edu.cn",
-                        "https://dine.cdp.bbt.sspu.edu.cn"
+                        "http://dine.cdp.bbt.sspu.edu.cn",
+                        "https://dine.cdp.bbt.sspu.edu.cn",
+                        "http://dashboard.cdp.bbt.sspu.edu.cn",
+                        "https://dashboard.cdp.bbt.sspu.edu.cn"
                 )
                 .allowedMethods("GET", "POST", "OPTIONS")
                 .allowedHeaders("*")
