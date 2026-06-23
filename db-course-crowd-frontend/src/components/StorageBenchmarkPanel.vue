@@ -44,14 +44,31 @@ const lastUpdated = ref('')
 
 const displayItems = computed(() => {
   if (props.data.length === 0) {
-    return [
-      { backend: 'HBase (Scan)', latency: 12, color: '#409EFF' },
-      { backend: 'MySQL (分页)', latency: 2340, color: '#E6A23C' },
-      { backend: 'Neo4j (图遍历)', latency: 8, color: '#67C23A' },
-      { backend: 'MongoDB (文档)', latency: 5, color: '#F56C6C' }
-    ]
+    return []
   }
-  return props.data
+  // Map backend names to friendly display names and assign colors
+  const colorMap = {
+    'crowd-hbase': { label: 'HBase (Scan)', color: '#409EFF' },
+    'crowd-mysql': { label: 'MySQL (分页)', color: '#E6A23C' },
+    'graph-neo4j': { label: 'Neo4j (图遍历)', color: '#67C23A' },
+    'graph-mysql': { label: 'MySQL (图)', color: '#E6A23C' },
+    'ad-mongo': { label: 'MongoDB (文档)', color: '#F56C6C' },
+    'ad-mysql-json': { label: 'MySQL (JSON)', color: '#F56C6C' },
+    'rec-hbase': { label: 'HBase (推荐)', color: '#409EFF' },
+    'rec-mysql': { label: 'MySQL (推荐)', color: '#E6A23C' },
+    'hbase': { label: 'HBase', color: '#409EFF' },
+    'mysql': { label: 'MySQL', color: '#E6A23C' },
+    'neo4j': { label: 'Neo4j', color: '#67C23A' },
+    'mongo': { label: 'MongoDB', color: '#F56C6C' }
+  }
+  return props.data.map(item => {
+    const mapping = colorMap[item.backend] || { label: item.backend, color: '#909399' }
+    return {
+      backend: mapping.label,
+      latency: item.latency_ms ?? item.latencyMs ?? 0,
+      color: mapping.color
+    }
+  })
 })
 
 function openGrafana() {

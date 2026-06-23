@@ -1,6 +1,7 @@
 package com.db.course.crowd.service;
 
 import com.db.course.common.dto.CampaignDTO;
+import com.db.course.common.dto.CampaignReportVO;
 import com.db.course.common.dto.PageResult;
 import com.db.course.common.entity.AdCampaign;
 
@@ -12,5 +13,5 @@ public interface CampaignService {
 
     boolean updateCampaignStatus(String campaignId, Integer status);
 
-    CampaignDTO getCampaignReport(String campaignId);
+    CampaignReportVO getCampaignReport(String campaignId);
 }

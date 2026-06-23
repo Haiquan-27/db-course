@@ -2,6 +2,7 @@ package com.db.course.crowd.controller;
 
 import com.db.course.common.dto.ApiResponse;
 import com.db.course.common.dto.CampaignDTO;
+import com.db.course.common.dto.CampaignReportVO;
 import com.db.course.common.dto.PageResult;
 import com.db.course.common.entity.AdCampaign;
 import com.db.course.common.entity.Advertiser;
@@ -124,9 +125,9 @@ public class AdController {
      * Get campaign report data.
      */
     @GetMapping("/campaigns/{id}/report")
-    public ApiResponse<CampaignDTO> getCampaignReport(@PathVariable("id") String campaignId) {
+    public ApiResponse<CampaignReportVO> getCampaignReport(@PathVariable("id") String campaignId) {
         log.debug("Get campaign report: campaignId={}", campaignId);
-        CampaignDTO report = campaignService.getCampaignReport(campaignId);
+        CampaignReportVO report = campaignService.getCampaignReport(campaignId);
         if (report == null) {
             return ApiResponse.fail("Campaign not found: " + campaignId);
         }

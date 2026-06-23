@@ -91,19 +91,19 @@
               <template #default="{ row }"> {{ (row.impressions / 10000).toFixed(1) + '万' }} </template>
             </el-table-column>
             <el-table-column label="点击" prop="clicks" width="100" align="right">
-              <template #default="{ row }"> {{ row.clicks.toLocaleString() }} </template>
+              <template #default="{ row }"> {{ row.clicks?.toLocaleString() ?? '-' }} </template>
             </el-table-column>
             <el-table-column label="CTR" prop="ctr" width="80" align="right">
-              <template #default="{ row }"> <span class="ctr-highlight">{{ row.ctr.toFixed(2) }}%</span> </template>
+              <template #default="{ row }"> <span class="ctr-highlight">{{ (row.ctr ?? 0).toFixed(2) }}%</span> </template>
             </el-table-column>
             <el-table-column label="消耗(元)" prop="spend" width="110" align="right">
-              <template #default="{ row }"> {{ row.spend.toLocaleString() }} </template>
+              <template #default="{ row }"> {{ row.spend?.toLocaleString() ?? '-' }} </template>
             </el-table-column>
             <el-table-column label="订单" width="80" align="right">
-              <template #default="{ row }"> {{ Math.floor(row.clicks * 0.032) }} </template>
+              <template #default="{ row }"> {{ row.orders ?? Math.floor((row.clicks ?? 0) * 0.032) }} </template>
             </el-table-column>
             <el-table-column label="ROI" width="80" align="right">
-              <template #default="{ row }"> {{ row.spend > 0 ? (row.clicks * 0.032 * 85 / row.spend).toFixed(1) : '0.0' }}x </template>
+              <template #default="{ row }"> {{ row.spend > 0 ? ((row.orders ?? Math.floor((row.clicks ?? 0) * 0.032)) * 85 / row.spend).toFixed(1) : '0.0' }}x </template>
             </el-table-column>
           </el-table>
         </el-card>
@@ -120,9 +120,11 @@ import EventTrendChart from '../../components/EventTrendChart.vue'
 import CrowdDistChart from '../../components/CrowdDistChart.vue'
 import StorageBenchmarkPanel from '../../components/StorageBenchmarkPanel.vue'
 import { useCampaignStore } from '../../stores/campaign'
+import { useDashboardStore } from '../../stores/dashboard'
 import { GRAFANA_DASHBOARDS, getGrafanaDashboardUrl } from '../../config/grafana'
 
 const campaignStore = useCampaignStore()
+const dashboardStore = useDashboardStore()
 
 function openGrafana() {
   window.open(getGrafanaDashboardUrl(GRAFANA_DASHBOARDS.realtimeOverview), '_blank')
@@ -130,7 +132,6 @@ function openGrafana() {
 
 // Auto-refresh
 const autoRefresh = ref(30)
-let refreshTimer = null
 let countdownTimer = null
 
 function startAutoRefresh() {
@@ -145,12 +146,28 @@ function startAutoRefresh() {
 }
 
 function refreshAll() {
-  generateMockData()
+  dashboardStore.fetchAll()
   campaignStore.fetchList()
 }
 
-// Stat cards
-const statCards = ref([])
+// Stat cards - computed from API data
+const statCards = computed(() => {
+  const s = dashboardStore.stats
+  if (!s) {
+    return [
+      { icon: 'DataBoard', label: '今日埋点事件', value: '-', change: null, color: '#409EFF' },
+      { icon: 'Monitor', label: '活跃设备', value: '-', change: null, color: '#67C23A' },
+      { icon: 'Connection', label: '在线设备', value: '-', change: null, color: '#E6A23C' },
+      { icon: 'Collection', label: '人群包总数', value: '-', change: null, color: '#F56C6C' }
+    ]
+  }
+  return [
+    { icon: 'DataBoard', label: '今日埋点事件', value: s.today_events?.toLocaleString() ?? '-', change: null, color: '#409EFF' },
+    { icon: 'Monitor', label: '活跃设备', value: s.active_devices?.toLocaleString() ?? '-', change: null, color: '#67C23A' },
+    { icon: 'Connection', label: '在线设备', value: s.online_devices?.toLocaleString() ?? '-', change: null, color: '#E6A23C' },
+    { icon: 'Collection', label: '人群包总数', value: s.crowd_count?.toLocaleString() ?? '-', change: null, color: '#F56C6C' }
+  ]
+})
 
 const series = [
   { name: 'page_view', label: '页面浏览', color: '#409EFF' },
@@ -159,72 +176,32 @@ const series = [
   { name: 'order', label: '下单', color: '#F56C6C' }
 ]
 
-const eventTrendData = ref([])
-const topCrowds = ref([])
-const storageData = ref([])
+// Event trend data from API
+const eventTrendData = computed(() => {
+  return dashboardStore.eventTrend || []
+})
 
-function generateMockData() {
-  // Stat cards with slight randomization
-  const baseEvents = 98234567
-  const baseDevices = 12340000
-  const baseOnline = 2300000
-  const baseCrowds = 156
-  statCards.value = [
-    { icon: 'DataBoard', label: '今日埋点事件', value: baseEvents + Math.floor(Math.random() * 500000), change: '+12.3%', color: '#409EFF' },
-    { icon: 'Monitor', label: '活跃设备', value: baseDevices + Math.floor(Math.random() * 200000), change: '+5.2%', color: '#67C23A' },
-    { icon: 'Connection', label: '在线设备', value: baseOnline + Math.floor((Math.random() - 0.5) * 50000), change: '+2.1%', color: '#E6A23C' },
-    { icon: 'Collection', label: '人群包总数', value: baseCrowds, change: '+3', color: '#F56C6C' }
-  ]
+// Top crowds from API
+const topCrowds = computed(() => {
+  const crowds = dashboardStore.topCrowds || []
+  return crowds.map(c => ({
+    name: c.name || c.crowd_id,
+    count: c.user_count || 0
+  }))
+})
 
-  // Event trend - 24 hours with realistic daily pattern
-  eventTrendData.value = Array.from({ length: 24 }, (_, i) => {
-    const lunchBoost = i >= 11 && i <= 13 ? 1.8 : 1
-    const dinnerBoost = i >= 17 && i <= 21 ? 2.5 : 1
-    const lateNightDrop = i >= 23 || i <= 5 ? 0.3 : 1
-    const baseMultiplier = Math.max(lateNightDrop, Math.max(lunchBoost, dinnerBoost) * 0.7)
-
-    const base = 150000 * baseMultiplier
-    return {
-      hour: `${String(i).padStart(2, '0')}:00`,
-      page_view: Math.floor(base * (0.8 + Math.random() * 0.4)),
-      click: Math.floor(base * (0.15 + Math.random() * 0.1)),
-      search: Math.floor(base * (0.04 + Math.random() * 0.03)),
-      order: Math.floor(base * (0.015 + Math.random() * 0.02))
-    }
-  })
-
-  // Top 10 crowds
-  topCrowds.value = [
-    { name: '晚餐辣味人群', count: 3800000 },
-    { name: '夜宵活跃用户', count: 2900000 },
-    { name: '家庭聚餐人群', count: 2500000 },
-    { name: '商务宴请人群', count: 2100000 },
-    { name: '甜品偏好人群', count: 1800000 },
-    { name: '早餐通勤族', count: 1650000 },
-    { name: '下午茶人群', count: 1420000 },
-    { name: '火锅深度爱好者', count: 1280000 },
-    { name: '日料尝鲜人群', count: 980000 },
-    { name: '健身轻食人群', count: 720000 }
-  ]
-
-  // Storage performance
-  storageData.value = [
-    { backend: 'HBase (Scan)', latency: 12 + Math.floor(Math.random() * 5), color: '#409EFF' },
-    { backend: 'MySQL (分页)', latency: 2340 + Math.floor(Math.random() * 200), color: '#E6A23C' },
-    { backend: 'Neo4j (图遍历)', latency: 8 + Math.floor(Math.random() * 3), color: '#67C23A' },
-    { backend: 'MongoDB (文档)', latency: 5 + Math.floor(Math.random() * 2), color: '#F56C6C' }
-  ]
-}
+// Storage benchmark from API
+const storageData = computed(() => {
+  return dashboardStore.storageBenchmark || []
+})
 
 onMounted(() => {
-  generateMockData()
-  campaignStore.fetchList()
+  refreshAll()
   startAutoRefresh()
 })
 
 onUnmounted(() => {
   clearInterval(countdownTimer)
-  clearInterval(refreshTimer)
 })
 </script>
 

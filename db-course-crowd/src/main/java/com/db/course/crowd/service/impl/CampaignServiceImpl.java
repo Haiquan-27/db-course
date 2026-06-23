@@ -1,13 +1,21 @@
 package com.db.course.crowd.service.impl;
 
 import com.db.course.common.dto.CampaignDTO;
+import com.db.course.common.dto.CampaignReportVO;
 import com.db.course.common.dto.PageResult;
 import com.db.course.common.entity.AdCampaign;
+import com.db.course.common.entity.CampaignReportDaily;
+import com.db.course.common.entity.CampaignReportHourly;
 import com.db.course.crowd.mapper.CampaignMapper;
+import com.db.course.crowd.mapper.CampaignReportMapper;
 import com.db.course.crowd.service.CampaignService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.util.List;
 
 @Slf4j
 @Service
@@ -15,6 +23,7 @@ import org.springframework.stereotype.Service;
 public class CampaignServiceImpl implements CampaignService {
 
     private final CampaignMapper campaignMapper;
+    private final CampaignReportMapper campaignReportMapper;
 
     @Override
     public PageResult<CampaignDTO> listCampaigns(int page, int size, Integer status, String advertiserId) {
@@ -52,7 +61,65 @@ public class CampaignServiceImpl implements CampaignService {
     }
 
     @Override
-    public CampaignDTO getCampaignReport(String campaignId) {
-        return campaignMapper.selectCampaignById(campaignId);
+    public CampaignReportVO getCampaignReport(String campaignId) {
+        CampaignDTO campaign = campaignMapper.selectCampaignById(campaignId);
+        if (campaign == null) {
+            return null;
+        }
+
+        List<CampaignReportDaily> daily = campaignReportMapper.selectDailyByCampaignId(campaignId);
+        List<CampaignReportHourly> hourly = campaignReportMapper.selectHourlyByCampaignId(campaignId);
+
+        // Compute totals from daily data
+        long totalImpressions = 0;
+        long totalClicks = 0;
+        BigDecimal totalSpend = BigDecimal.ZERO;
+        int totalConversions = 0;
+
+        for (CampaignReportDaily d : daily) {
+            totalImpressions += d.getImpressions() != null ? d.getImpressions() : 0;
+            totalClicks += d.getClicks() != null ? d.getClicks() : 0;
+            totalSpend = totalSpend.add(d.getSpend() != null ? d.getSpend() : BigDecimal.ZERO);
+            totalConversions += d.getConversions() != null ? d.getConversions() : 0;
+        }
+
+        // Also include totals from the campaign's ad_creative stats if no daily data
+        if (daily.isEmpty()) {
+            totalImpressions = campaign.getImpressions() != null ? campaign.getImpressions() : 0;
+            totalClicks = campaign.getClicks() != null ? campaign.getClicks() : 0;
+            totalSpend = campaign.getSpend() != null ? campaign.getSpend() : BigDecimal.ZERO;
+        }
+
+        BigDecimal ctr = BigDecimal.ZERO;
+        if (totalImpressions > 0) {
+            ctr = BigDecimal.valueOf(totalClicks)
+                    .multiply(BigDecimal.valueOf(100))
+                    .divide(BigDecimal.valueOf(totalImpressions), 2, RoundingMode.HALF_UP);
+        }
+
+        BigDecimal roi = BigDecimal.ZERO;
+        if (totalSpend.compareTo(BigDecimal.ZERO) > 0 && totalConversions > 0) {
+            roi = BigDecimal.valueOf(totalConversions * 85L)
+                    .divide(totalSpend, 1, RoundingMode.HALF_UP);
+        }
+
+        return CampaignReportVO.builder()
+                .campaignId(campaign.getCampaignId())
+                .advertiserName(campaign.getAdvertiserName())
+                .title(campaign.getTitle())
+                .contentType(campaign.getContentType())
+                .budget(campaign.getBudget())
+                .status(campaign.getStatus())
+                .startTime(campaign.getStartTime() != null ? campaign.getStartTime().toString() : null)
+                .endTime(campaign.getEndTime() != null ? campaign.getEndTime().toString() : null)
+                .totalImpressions(totalImpressions)
+                .totalClicks(totalClicks)
+                .totalSpend(totalSpend)
+                .totalConversions(totalConversions)
+                .ctr(ctr)
+                .roi(roi)
+                .daily(daily)
+                .hourly(hourly)
+                .build();
     }
 }

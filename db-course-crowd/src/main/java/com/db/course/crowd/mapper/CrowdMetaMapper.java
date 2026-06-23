@@ -110,4 +110,6 @@ public interface CrowdMetaMapper {
 
     List<CrowdMeta> selectCrowdSuggestions(@Param("keyword") String keyword,
                                            @Param("limit") int limit);
+
+    List<CrowdMeta> selectTopCrowds(@Param("limit") int limit);
 }

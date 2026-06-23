@@ -200,4 +200,12 @@
         LIMIT #{limit}
     </select>
 
+    <select id="selectTopCrowds" resultType="com.db.course.common.entity.CrowdMeta">
+        SELECT crowd_id, name, description, dimensions, user_count,
+               gen_time, expire_time, storage_type
+        FROM t_crowd_meta
+        ORDER BY user_count DESC
+        LIMIT #{limit}
+    </select>
+
 </mapper>
