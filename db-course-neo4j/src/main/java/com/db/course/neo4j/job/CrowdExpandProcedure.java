@@ -73,6 +73,7 @@ public class CrowdExpandProcedure {
     private final int limit;
     private final String outputCrowdId;
     private final String hbaseTable;
+    private final String hbaseZkQuorum;
     private final String neo4jUri;
     private final String neo4jUser;
     private final String neo4jPassword;
@@ -81,7 +82,7 @@ public class CrowdExpandProcedure {
     private Connection hbaseConnection;
 
     public CrowdExpandProcedure(String crowdId, int depth, String expandType, int limit,
-                                String outputCrowdId, String hbaseTable,
+                                String outputCrowdId, String hbaseTable, String hbaseZkQuorum,
                                 String neo4jUri, String neo4jUser, String neo4jPassword) {
         this.crowdId = crowdId;
         this.depth = depth;
@@ -89,6 +90,7 @@ public class CrowdExpandProcedure {
         this.limit = limit;
         this.outputCrowdId = outputCrowdId;
         this.hbaseTable = hbaseTable;
+        this.hbaseZkQuorum = hbaseZkQuorum;
         this.neo4jUri = neo4jUri;
         this.neo4jUser = neo4jUser;
         this.neo4jPassword = neo4jPassword;
@@ -103,7 +105,7 @@ public class CrowdExpandProcedure {
 
         if (args.length < 5) {
             System.err.println("Usage: CrowdExpandProcedure <crowdId> <depth> <expandType> <limit> <outputCrowdId> "
-                    + "[--hbase-table <table>] [--neo4j-uri <uri>] [--neo4j-user <user>] [--neo4j-password <pass>]");
+                    + "[--hbase-table <table>] [--hbase-zk-quorum <quorum>] [--neo4j-uri <uri>] [--neo4j-user <user>] [--neo4j-password <pass>]");
             System.exit(1);
         }
 
@@ -114,17 +116,18 @@ public class CrowdExpandProcedure {
         String outputCrowdId = args[4];
 
         String hbaseTable = parseNamedArg(args, "--hbase-table", "crowd:crowd_packet");
+        String hbaseZkQuorum = parseNamedArg(args, "--hbase-zk-quorum", "localhost");
         String neo4jUri = parseNamedArg(args, "--neo4j-uri", "bolt://localhost:7687");
         String neo4jUser = parseNamedArg(args, "--neo4j-user", "neo4j");
         String neo4jPassword = parseNamedArg(args, "--neo4j-password", "neo4j");
 
         log.info("Arguments: crowdId={}, depth={}, expandType={}, limit={}, outputCrowdId={}",
                 crowdId, depth, expandType, limit, outputCrowdId);
-        log.info("HBase table={}, Neo4j URI={}", hbaseTable, neo4jUri);
+        log.info("HBase table={}, ZK quorum={}, Neo4j URI={}", hbaseTable, hbaseZkQuorum, neo4jUri);
 
         CrowdExpandProcedure proc = new CrowdExpandProcedure(
                 crowdId, depth, expandType, limit, outputCrowdId,
-                hbaseTable, neo4jUri, neo4jUser, neo4jPassword);
+                hbaseTable, hbaseZkQuorum, neo4jUri, neo4jUser, neo4jPassword);
 
         try {
             proc.run();
@@ -399,7 +402,7 @@ public class CrowdExpandProcedure {
 
     private Connection createHBaseConnection() throws IOException {
         Configuration conf = new Configuration();
-        conf.set("hbase.zookeeper.quorum", "localhost");
+        conf.set("hbase.zookeeper.quorum", hbaseZkQuorum);
         conf.set("hbase.client.retries.number", "3");
         conf.set("hbase.rpc.timeout", "10000");
         conf.set("hbase.client.operation.timeout", "10000");
