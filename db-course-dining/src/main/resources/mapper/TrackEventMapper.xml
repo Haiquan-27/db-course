@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.db.course.dining.mapper.TrackEventMapper">
+
+    <!-- Query click events with coordinate data from extra_data JSON for heatmap visualization -->
+    <select id="selectClickEventsForHeatmap" resultType="java.util.Map">
+        SELECT
+            event_id,
+            page_url,
+            element_id,
+            JSON_UNQUOTE(JSON_EXTRACT(extra_data, '$.click_x')) AS click_x,
+            JSON_UNQUOTE(JSON_EXTRACT(extra_data, '$.click_y')) AS click_y,
+            JSON_UNQUOTE(JSON_EXTRACT(extra_data, '$.viewport_width')) AS viewport_width,
+            JSON_UNQUOTE(JSON_EXTRACT(extra_data, '$.viewport_height')) AS viewport_height,
+            JSON_UNQUOTE(JSON_EXTRACT(extra_data, '$.element_xpath')) AS element_xpath,
+            JSON_UNQUOTE(JSON_EXTRACT(extra_data, '$.scroll_y')) AS scroll_y,
+            event_time
+        FROM t_track_event
+        WHERE event_type = 'click'
+          AND extra_data IS NOT NULL
+          AND JSON_VALID(extra_data)
+          AND JSON_EXTRACT(extra_data, '$.click_x') IS NOT NULL
+          <if test="pageUrl != null and pageUrl != ''">
+              AND page_url = #{pageUrl}
+          </if>
+          AND event_time >= #{startDate}
+          AND event_time &lt; #{endDate}
+        ORDER BY event_time DESC
+        LIMIT 10000
+    </select>
+
+    <!-- Aggregate stats by page URL: PV, UV(distinct device), clicks, avg duration -->
+    <select id="selectPageStats" resultType="java.util.Map">
+        SELECT
+            page_url,
+            COUNT(*) AS total_events,
+            COUNT(DISTINCT device_id) AS unique_devices,
+            SUM(CASE WHEN event_type = 'page_view' THEN 1 ELSE 0 END) AS page_views,
+            SUM(CASE WHEN event_type = 'click' THEN 1 ELSE 0 END) AS clicks,
+            SUM(CASE WHEN event_type = 'search' THEN 1 ELSE 0 END) AS searches,
+            ROUND(AVG(CASE WHEN event_type = 'page_view' AND duration_ms > 0 THEN duration_ms ELSE NULL END), 0) AS avg_duration_ms
+        FROM t_track_event
+        WHERE event_time >= #{startDate}
+          AND event_time &lt; #{endDate}
+        GROUP BY page_url
+        ORDER BY total_events DESC
+        LIMIT 100
+    </select>
+
+    <!-- Overview stats: total events, PV, UV, clicks, avg duration by event type -->
+    <select id="selectOverviewStats" resultType="java.util.Map">
+        SELECT
+            event_type,
+            COUNT(*) AS event_count,
+            COUNT(DISTINCT device_id) AS unique_devices,
+            ROUND(AVG(CASE WHEN duration_ms > 0 THEN duration_ms ELSE NULL END), 0) AS avg_duration_ms
+        FROM t_track_event
+        WHERE event_time >= #{startDate}
+          AND event_time &lt; #{endDate}
+        GROUP BY event_type
+    </select>
+
+</mapper>

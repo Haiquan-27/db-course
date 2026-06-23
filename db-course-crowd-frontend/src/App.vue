@@ -56,6 +56,10 @@
           <el-icon><Odometer /></el-icon>
           <template #title>数据看板</template>
         </el-menu-item>
+        <el-menu-item index="/dashboard/heatmap">
+          <el-icon><MapLocation /></el-icon>
+          <template #title>页面热力图</template>
+        </el-menu-item>
         <el-menu-item index="/benchmark">
           <el-icon><TrendCharts /></el-icon>
           <template #title>性能对比</template>
@@ -111,7 +115,7 @@
 <script setup>
 import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { useRoute } from 'vue-router'
-import { Promotion, Odometer, TrendCharts, Histogram, Fold, Expand } from '@element-plus/icons-vue'
+import { Promotion, Odometer, TrendCharts, Histogram, MapLocation, Fold, Expand } from '@element-plus/icons-vue'
 
 const route = useRoute()
 const isCollapsed = ref(false)

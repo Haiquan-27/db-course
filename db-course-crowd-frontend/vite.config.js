@@ -6,6 +6,11 @@ export default defineConfig({
   server: {
     port: 5174,
     proxy: {
+      '/dining-api': {
+        target: 'http://localhost:8080',
+        changeOrigin: true,
+        rewrite: (path) => path.replace(/^\/dining-api/, '')
+      },
       '/api': {
         target: 'http://localhost:8081',
         changeOrigin: true
