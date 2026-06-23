@@ -524,7 +524,7 @@ CREATE TABLE IF NOT EXISTS ods.t_restaurant (
 
 CREATE TABLE IF NOT EXISTS ods.t_menu_item (
   dish_id STRING, restaurant_id STRING, name STRING, taste_tags STRING,
-  cuisine_tag STRING, scene_tag STRING, tags STRING, price DOUBLE
+  cuisine_tag STRING, meal_time_tag STRING, scene_tag STRING, tags STRING, price DOUBLE
 ) STORED AS ORC LOCATION '$WH/ods.db/t_menu_item';
 
 CREATE TABLE IF NOT EXISTS ods.t_order (
@@ -632,12 +632,28 @@ def create_mysql_to_ods_dim_workflow():
     """Sync dimension tables (restaurant/menu/order) from MySQL dining db to Hive ODS."""
     print("\n=== Creating mysql-to-ods-dim Workflow ===")
 
-    codes = gen_task_codes(1)
+    codes = gen_task_codes(2)
 
     yarn_base = spark_yarn_base(executor_instances=2, executor_cores=2,
                                 executor_memory="2g", driver_memory="1g")
 
-    shell = rf'''#!/bin/bash
+    migrate_shell = rf'''#!/bin/bash
+set -e
+export JAVA_HOME=/opt/java/openjdk
+export SPARK_HOME=/opt
+
+# Add meal_time_tag column to ods.t_menu_item if missing
+echo "=== Migrating Hive schema: adding meal_time_tag to ods.t_menu_item ==="
+$SPARK_HOME/bin/spark-sql --master local[2] \
+  --conf spark.hadoop.fs.defaultFS={HDFS_NN} \
+  --conf spark.hadoop.hive.metastore.uris={HIVE_MS} \
+  --conf spark.sql.warehouse.dir={HDFS_NN}/user/hive/warehouse \
+  --conf spark.sql.catalogImplementation=hive \
+  -e "ALTER TABLE ods.t_menu_item ADD COLUMNS (meal_time_tag STRING AFTER cuisine_tag);"
+echo "Schema migration completed (exit=$?)"
+'''
+
+    sync_shell = rf'''#!/bin/bash
 set -e
 export JAVA_HOME=/opt/java/openjdk
 export SPARK_HOME=/opt
@@ -660,10 +676,14 @@ echo "MySQLToOdsJob completed (exit=$?)"
 '''
 
     tasks = [
-        make_shell_task(codes[0], "mysql_to_ods_dim", shell, retry_times=1, retry_interval=10),
+        make_shell_task(codes[0], "migrate_menu_item_schema", migrate_shell, retry_times=1, retry_interval=10),
+        make_shell_task(codes[1], "mysql_to_ods_dim", sync_shell, retry_times=1, retry_interval=10),
     ]
-    task_relations = [make_start_relation(codes[0])]
-    locations = [make_location(codes[0], 200, 100)]
+    task_relations = [
+        make_start_relation(codes[0]),
+        {"preTaskCode": codes[0], "preTaskVersion": 1, "postTaskCode": codes[1], "postTaskVersion": 1},
+    ]
+    locations = [make_location(codes[0], 200, 100), make_location(codes[1], 400, 100)]
 
     return create_process_definition(
         name="mysql-to-ods-dim",
