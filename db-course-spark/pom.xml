@@ -12,6 +12,9 @@
     <packaging>jar</packaging>
     <name>DB Course - Spark Batch Jobs</name>
     <description>Spark tag extraction and crowd compute batch jobs</description>
+    <properties>
+        <maven.compiler.release>8</maven.compiler.release>
+    </properties>
 
     <dependencies>
         <!-- Internal module -->
@@ -97,7 +100,7 @@
         <!-- Jackson Scala module for Scala case class serialization -->
         <dependency>
             <groupId>com.fasterxml.jackson.module</groupId>
-            <artifactId>jackson-module-scala_2.12</artifactId>
+            <artifactId>jackson-module-scala_2.13</artifactId>
             <version>${jackson.version}</version>
         </dependency>
 

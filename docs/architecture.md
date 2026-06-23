@@ -28,19 +28,23 @@
 │  └──────────────────────────────────────────────────────────────────────┘          │
 │                                      ↓                                               │
 │  ┌──────────────────────────────────────────────────────────────────────┐          │
-│  │  Layer 2: 批量计算 (DolphinScheduler 调度DAG)                          │          │
+│  │  Layer 2: 批量计算 (DolphinScheduler 调度 10 个独立 Workflow)           │          │
+│  │  YARN @ 10.100.1.114:8032  |  HDFS @ hdfs://10.100.1.114:9000        │          │
 │  │                                                                      │          │
-│  │     ┌──────────────────────────────────────────────┐                 │          │
-│  │     │  DolphinScheduler DAG (每日凌晨02:00触发)       │                 │          │
-│  │     │                                              │                 │          │
-│  │     │  check_ods_partition                          │                 │          │
-│  │     │     ├──→ spark_tag_extraction  ──┐            │                 │          │
-│  │     │     │                           ├──→ spark_crowd_compute        │          │
-│  │     │     └──→ neo4j_graph_build  ────┘            │                 │          │
-│  │     │                                              │                 │          │
-│  │     │  spark_crowd → redis_cache_warm               │                 │          │
-│  │     │  spark_crowd → neo4j_crowd_expand             │                 │          │
-│  │     └──────────────────────────────────────────────┘                 │          │
+│  │     ┌──────────────────────────────────────────────────────────┐     │          │
+│  │     │  DolphinScheduler 独立 Workflows (各自可单独触发/重跑)      │     │          │
+│  │     │                                                          │     │          │
+│  │     │  02:00  kafka-to-ods        (KafkaToOdsJob on YARN)      │     │          │
+│  │     │  02:30  tag-extraction      (TagExtractionJob on YARN)   │     │          │
+│  │     │  03:00  ├─ crowd-compute    (CrowdComputeJob on YARN)    │     │          │
+│  │     │         └─ neo4j-graph-build (GraphBuildJob, local)      │     │          │
+│  │     │  04:00  ├─ als-rec          (ALSRecJob on YARN)   [NEW]  │     │          │
+│  │     │         └─ crowd-expand     (CrowdExpandProcedure)       │     │          │
+│  │     │  04:30  redis-cache-warm    (API cache warmup)    [NEW]  │     │          │
+│  │     │                                                          │     │          │
+│  │     │  手动触发: init-hive-tables | flink-streaming-etl |       │     │          │
+│  │     │            data-generator                                │     │          │
+│  │     └──────────────────────────────────────────────────────────┘     │          │
 │  └──────────────────────────────────────────────────────────────────────┘          │
 │                                      ↓                                               │
 │  ┌──────────────────────────────────────────────────────────────────────┐          │
@@ -76,7 +80,9 @@
 |------|----------------|---------------------|
 | 职责 | 业务系统 — 餐厅浏览、下单 | 分析系统 — 人群计算、广告投放 |
 | 运行 | 独立可运行，无需系统B | 依赖系统A的日志作为数据源 |
-| 技术栈 | SpringBoot + MySQL + Redis + Vue3 | Flume+Kafka+Flink+HDFS+Hive+Spark+HBase+Neo4j+MongoDB |
+| 技术栈 | SpringBoot + MySQL + Redis + Vue3 | Flume+Kafka+Flink+HDFS@10.100.1.114+Hive+Spark@YARN+HBase+Neo4j+MongoDB+ALS |
+| YARN | 无 | Serverless YARN @ 10.100.1.114:8032 (3 NM, 276 vCores) |
+| HDFS | 无 | hdfs://10.100.1.114:9000 (外部 LB) |
 | 部署端口 | 8080 (API) + 5173 (前端) | 8081 (API) + 5174 (前端) |
 | 数据隔离 | MySQL 业务表 | HDFS + Hive + HBase + Neo4j |
 | 连接点 | 无直接调用，唯一的连接是**日志文件** |
@@ -252,13 +258,14 @@ public class CrowdQueryServiceMysqlImpl implements CrowdQueryService { ... }
 | Flume | 日志采集 | ~5万QPS峰值 | Spooldir, FileChannel | Source-Channel-Sink |
 | Kafka | 消息缓冲 | 16分区, ~5万QPS | 按小时分区键路由 | 削峰填谷, 消费者组 |
 | Flink | 流式ETL | 精确一次语义 | 60s checkpoint, Parquet | 状态管理, 微批写入 |
-| HDFS | 分布式存储 | ~30亿事件(Parquet) | 副本3, 块128MB | 分布式文件系统 |
+| HDFS | 分布式存储 @ 10.100.1.114:9000 | ~30亿事件(Parquet) | 副本3, 块128MB | 分布式文件系统 |
 | Hive | 数据仓库 | ODS/DWD/DWS/ADS四层 | 外部表, ORC/Parquet | 表分区, SQL-on-Hadoop |
 | Spark | 批量计算 | ~5000万用户标签 | 内存计算, BulkLoad | RDD/DF, Shuffle优化 |
 | HBase | 人群包主存储 | 15种人群包, 千万级 | RowKey设计, 预分区 | 宽表, 范围Scan |
 | Neo4j | 图关系主存储 | 用户+餐厅+关系图 | Bolt协议, Cypher | 图遍历, N度扩展 |
 | MongoDB | 广告创意主存储 | 5000广告创意 | 嵌套文档, 副本集 | 文档模型, JSON查询 |
-| DolphinScheduler | 批处理调度 | DAG编排 | 定时触发, 失败重试 | 工作流依赖可视化 |
+| DolphinScheduler | 批处理调度 | 10 个独立 Workflow | 定时触发, 独立重跑 | 工作流编排, 失败重试 |
+| YARN (Serverless) | 资源调度 | 3 NM, 276 vCores, ~3TB | FairScheduler @ 10.100.1.114:8032 | 弹性 YARN 容器, K8s Pod |
 
 ---
 

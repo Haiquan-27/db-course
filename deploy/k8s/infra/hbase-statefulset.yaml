@@ -21,7 +21,7 @@ data:
       </property>
       <property>
         <name>hbase.rootdir</name>
-        <value>hdfs://hdfs-namenode-svc:9000/hbase</value>
+        <value>hdfs://10.100.1.114:9000/hbase</value>
       </property>
       <property>
         <name>hbase.zookeeper.quorum</name>
@@ -30,6 +30,14 @@ data:
       <property>
         <name>hbase.zookeeper.property.clientPort</name>
         <value>2181</value>
+      </property>
+      <property>
+        <name>hbase.regionserver.ipc.address</name>
+        <value>0.0.0.0</value>
+      </property>
+      <property>
+        <name>hbase.regionserver.hostname.disable.master.reversedns</name>
+        <value>true</value>
       </property>
       <property>
         <name>hbase.master.info.port</name>
@@ -54,7 +62,7 @@ data:
     <configuration>
       <property>
         <name>fs.defaultFS</name>
-        <value>hdfs://hdfs-namenode-svc:9000</value>
+        <value>hdfs://10.100.1.114:9000</value>
       </property>
     </configuration>
 
@@ -99,6 +107,28 @@ spec:
   selector:
     app: hbase-master
 ---
+# Headless service for hbase-master: DNS resolves to pod IP so master can
+# bind its own address (hbase.master.hostname) and RegionServers can resolve it.
+apiVersion: v1
+kind: Service
+metadata:
+  name: hbase-master-headless-svc
+  namespace: bigdata-infra-mxk
+  labels:
+    app: hbase-master
+spec:
+  type: ClusterIP
+  clusterIP: None
+  ports:
+    - name: rpc
+      port: 16000
+      targetPort: 16000
+    - name: web
+      port: 16010
+      targetPort: 16010
+  selector:
+    app: hbase-master
+---
 apiVersion: v1
 kind: Service
 metadata:
@@ -120,13 +150,14 @@ spec:
     app: hbase-regionserver
 ---
 apiVersion: apps/v1
-kind: Deployment
+kind: StatefulSet
 metadata:
   name: hbase-master
   namespace: bigdata-infra-mxk
   labels:
     app: hbase-master
 spec:
+  serviceName: hbase-master-headless-svc
   replicas: 1
   selector:
     matchLabels:

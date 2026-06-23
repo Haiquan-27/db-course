@@ -6,18 +6,40 @@
 
 ## 1. 批处理流水线
 
+DolphinScheduler 上部署了 **10 个独立 Workflow**，每个可单独触发/重跑，按 cron 时间串行执行：
+
 ```
-DolphinScheduler (每日凌晨02:00触发)
-    │
-    ├── 1. check_ods_partition ── 检查ODS数据就绪
-    │
-    ├── 2. spark_tag_extraction ── 从 Hive ODS 提取用户标签 → DWS
-    │
-    ├── 3. neo4j_graph_build ──── 构建用户-餐厅图关系
-    │
-    ├── 4. spark_crowd_compute ── 用户标签交并差 → HBase BulkLoad
-    │
-    └── 5. redis_cache_warm ──── 热门人群包预热到Redis
+DolphinScheduler 独立 Workflows (YARN @ 10.100.1.114:8032, HDFS @ 10.100.1.114:9000)
+
+  02:00  kafka-to-ods        KafkaToOdsJob on YARN (2 exec / 4g)
+           │                  消费 Kafka track-raw → 写入 Hive ODS
+           ▼
+  02:30  tag-extraction      TagExtractionJob on YARN (2 exec / 4g)
+           │                  从 ODS 提取用户标签 → 写入 DWS
+           ▼
+         ┌─────────────────────────────────────────┐
+  03:00  │ crowd-compute      CrowdComputeJob on YARN (4 exec / 6g)
+         │                    用户标签交并差 → Hive ADS + HBase + MySQL
+         │
+         │ neo4j-graph-build  GraphBuildJob (本地 java -jar)
+         │                    从 MySQL 构建 Neo4j 用户-餐厅图谱
+         └────────────┬────────────────────────────┘
+                      ▼
+         ┌─────────────────────────────────────────┐
+  04:00  │ als-rec            ALSRecJob on YARN (4 exec / 8g)  [NEW]
+         │                    隐式反馈 ALS → Top-N 推荐 → Hive ADS + HBase
+         │
+         │ crowd-expand       CrowdExpandProcedure (本地 java -jar)
+         │                    Neo4j 图遍历扩展相似用户 → HBase
+         └────────────┬────────────────────────────┘
+                      ▼
+  04:30  redis-cache-warm     Crowd API cache warmup  [NEW]
+                              预热最近人群包到 Redis
+
+  手动触发:
+    init-hive-tables     Hive DDL 建库建表
+    flink-streaming-etl  部署 Flink 流式 ETL Job
+    data-generator       生成测试数据
 ```
 
 ---
@@ -255,58 +277,114 @@ def bulkLoadToHBase(df: DataFrame, tableName: String, crowdId: String): Unit = {
 
 ## 4. 提交 Spark 作业
 
-### 4.1 方式一: spark-submit
+### 4.1 方式一: spark-submit (YARN Cluster 模式)
+
+Spark 作业提交到 Serverless YARN 集群 `10.100.1.114:8032`，HDFS 指向 `hdfs://10.100.1.114:9000`。
+
+**前置**: DS worker 节点需配置 Hadoop 客户端 (`core-site.xml` + `yarn-site.xml`)，且 `spark-jars.zip` 已上传到 HDFS。
 
 ```bash
 # 提交标签提取作业
-spark-submit \
-  --master yarn \
-  --deploy-mode cluster \
+/opt/spark/bin/spark-submit \
+  --master yarn --deploy-mode cluster \
+  --queue root.default \
+  --conf spark.yarn.archive=hdfs://10.100.1.114:9000/user/spark/spark-jars.zip \
+  --conf spark.dynamicAllocation.enabled=false \
+  --conf spark.executor.instances=2 \
+  --conf spark.executor.cores=2 \
+  --conf spark.executor.memory=4g \
+  --conf spark.driver.memory=2g \
+  --conf spark.hadoop.fs.defaultFS=hdfs://10.100.1.114:9000 \
+  --conf spark.hadoop.hive.metastore.uris=thrift://hive-metastore-svc:9083 \
+  --conf spark.sql.warehouse.dir=hdfs://10.100.1.114:9000/user/hive/warehouse \
+  --conf spark.sql.catalogImplementation=hive \
   --class com.db.course.spark.TagExtractionJob \
-  --driver-memory 4g \
-  --executor-memory 8g \
-  --executor-cores 4 \
-  --num-executors 20 \
-  --conf spark.sql.shuffle.partitions=200 \
-  db-course-spark/target/db-course-spark-1.0.jar \
-  --dt=20260605
+  hdfs://10.100.1.114:9000/tmp/db-course-spark.jar \
+  --dt 20260605 --hive-db dws
 
 # 提交人群计算作业
-spark-submit \
-  --master yarn \
-  --deploy-mode cluster \
+/opt/spark/bin/spark-submit \
+  --master yarn --deploy-mode cluster \
+  --queue root.default \
+  --conf spark.yarn.archive=hdfs://10.100.1.114:9000/user/spark/spark-jars.zip \
+  --conf spark.dynamicAllocation.enabled=false \
+  --conf spark.executor.instances=4 \
+  --conf spark.executor.cores=2 \
+  --conf spark.executor.memory=6g \
+  --conf spark.driver.memory=4g \
+  --conf spark.hadoop.fs.defaultFS=hdfs://10.100.1.114:9000 \
+  --conf spark.hadoop.hive.metastore.uris=thrift://hive-metastore-svc:9083 \
+  --conf spark.hadoop.hbase.zookeeper.quorum=zookeeper-svc:2181 \
+  --conf spark.hadoop.zookeeper.znode.parent=/hbase \
+  --conf spark.sql.warehouse.dir=hdfs://10.100.1.114:9000/user/hive/warehouse \
+  --conf spark.sql.catalogImplementation=hive \
   --class com.db.course.spark.CrowdComputeJob \
-  --driver-memory 4g \
-  --executor-memory 8g \
-  --executor-cores 4 \
-  --num-executors 30 \
-  --conf spark.hbase.bulkload.enabled=true \
-  db-course-spark/target/db-course-spark-1.0.jar \
-  --dt=20260605 \
-  --hbase-table=crowd:crowd_packet
+  hdfs://10.100.1.114:9000/tmp/db-course-spark.jar \
+  --dt 20260605 \
+  --hbase-namespace default --hbase-table crowd_packet \
+  --hbase-zookeeper-quorum zookeeper-svc:2181 --zookeeper-znode-parent /hbase \
+  --mysql-url "jdbc:mysql://mysql-svc:3306/db_course?useSSL=false&serverTimezone=Asia/Shanghai" \
+  --mysql-user root --mysql-password root \
+  --hive-db dws --ads-db ads
+
+# 提交 ALS 推荐作业 [NEW]
+/opt/spark/bin/spark-submit \
+  --master yarn --deploy-mode cluster \
+  --queue root.default \
+  --conf spark.yarn.archive=hdfs://10.100.1.114:9000/user/spark/spark-jars.zip \
+  --conf spark.dynamicAllocation.enabled=false \
+  --conf spark.executor.instances=4 \
+  --conf spark.executor.cores=2 \
+  --conf spark.executor.memory=8g \
+  --conf spark.driver.memory=4g \
+  --conf spark.hadoop.fs.defaultFS=hdfs://10.100.1.114:9000 \
+  --conf spark.hadoop.hive.metastore.uris=thrift://hive-metastore-svc:9083 \
+  --conf spark.hadoop.hbase.zookeeper.quorum=zookeeper-svc:2181 \
+  --conf spark.sql.crossJoin.enabled=true \
+  --conf spark.sql.adaptive.enabled=true \
+  --class com.db.course.spark.ALSRecJob \
+  hdfs://10.100.1.114:9000/tmp/db-course-spark.jar \
+  --dt 20260605 --rec-window 30 --als-rank 10 --als-iter 10 --top-n 50 \
+  --hbase-zookeeper-quorum zookeeper-svc:2181
 ```
 
 ### 4.2 方式二: 通过 DolphinScheduler
 
-在 DolphinScheduler Web UI 中创建 Spark 任务节点:
+项目提供了 `scripts/dolphinscheduler-orchestrate.py` 一键创建全部 10 个 Workflow：
 
-```
-项目:   db-course-crowd
-DAG名:  crowd-daily-batch
-调度:   0 2 * * * (每天凌晨2点)
+```bash
+# 一键部署 (清理旧 workflow + 创建新 workflow + 上线调度)
+python3 scripts/dolphinscheduler-orchestrate.py --clean
 
-任务节点:
-  1. check_ods_partition (SQL)
-  2. spark_tag_extraction (SPARK 类型)
-  3. neo4j_graph_build (SHELL 类型)
-  4. spark_crowd_compute (SPARK 类型)
-  5. redis_cache_warm (SHELL 类型)
+# 仅创建 workflow，不设置调度
+python3 scripts/dolphinscheduler-orchestrate.py --skip-schedule
+
+# 仅创建 workflow，不发布上线
+python3 scripts/dolphinscheduler-orchestrate.py --skip-release
 ```
+
+**10 个独立 Workflow:**
+
+| Workflow | 调度 | 任务数 | 执行方式 |
+|----------|------|--------|---------|
+| `init-hive-tables` | 手动 | 1 (SHELL) | spark-sql local Hive DDL |
+| `kafka-to-ods` | 02:00 | 1 (SHELL) | KafkaToOdsJob on YARN |
+| `tag-extraction` | 02:30 | 1 (SHELL) | TagExtractionJob on YARN |
+| `crowd-compute` | 03:00 | 1 (SHELL) | CrowdComputeJob on YARN |
+| `neo4j-graph-build` | 03:00 | 1 (SHELL) | GraphBuildJob java -jar |
+| `als-rec` | 04:00 | 1 (SHELL) | ALSRecJob on YARN [NEW] |
+| `crowd-expand` | 04:00 | 1 (SHELL) | CrowdExpandProcedure java -jar |
+| `redis-cache-warm` | 04:30 | 1 (SHELL) | Crowd API cache warmup [NEW] |
+| `flink-streaming-etl` | 手动 | 2 (SHELL) | Flink job deploy + verify |
+| `data-generator` | 手动 | 2 (SHELL) | Node.js data generator |
+
+每个 Workflow **独立可触发**，方便单独重跑某个环节（如仅重跑 `crowd-compute` 而不影响其他任务）。
 
 DolphinScheduler 的优势:
-- 可视化 DAG 依赖
-- 定时触发
-- 失败自动重试 (3 次)
+- 可视化 DAG 依赖 (每个 Workflow 内部)
+- 定时触发 (cron 表达式)
+- 失败自动重试
+- 独立重跑任一环节
 - 补数回溯（可选历史日期重跑）
 
 ---
@@ -375,7 +453,65 @@ curl -X POST "http://localhost:8081/api/crowd/export" \
 
 ---
 
-## 6. 性能调优技巧
+## 6. ALSRecJob — ALS 隐式反馈推荐 (NEW)
+
+### 6.1 什么是 ALS 推荐
+
+ALS (Alternating Least Squares) 是一种矩阵分解算法，将用户-物品交互矩阵分解为用户特征矩阵和物品特征矩阵的乘积，用于预测用户对未交互物品的偏好评分。
+
+本项目的 ALSRecJob 基于**隐式反馈**（用户行为而非显式评分）训练模型：
+
+- **正反馈**: 下单 (order) → 伪评分 1.0
+- **隐式反馈**: 浏览 (view)、搜索 (search) → 伪评分 0.3~0.5
+- **人群增强**: 从 HBase 读取用户所属的人群包 → 交叉连接餐厅特征 → 生成额外伪评分
+
+### 6.2 算法流程
+
+```
+用户行为日志 (Hive ODS)
+    │
+    ├──→ 提取正反馈 (订单) → user_id, restaurant_id, rating=1.0
+    ├──→ 提取隐式反馈 (浏览/搜索) → user_id, restaurant_id, rating=0.3~0.5
+    │
+    └──→ HBase 读取人群包成员
+         ↓
+    用户-人群 交叉连接 餐厅-人群类别 → 人群增强伪评分 (max 200 per user)
+         ↓
+    ALS.trainImplicit() → 用户因子矩阵 + 餐厅因子矩阵
+         ↓
+    为每个用户推荐 Top-N 餐厅 → Hive ADS (ads.ads_als_rec) + HBase (crowd:als_rec)
+```
+
+### 6.3 命令行参数
+
+| 参数 | 默认值 | 说明 |
+|------|-------|------|
+| `--dt` | (必填) | 业务日期 yyyyMMdd |
+| `--rec-window` | 30 | 行为历史窗口 (天) |
+| `--als-rank` | 10 | ALS 隐因子维度 |
+| `--als-iter` | 10 | ALS 最大迭代次数 |
+| `--top-n` | 50 | 每用户推荐数 |
+| `--max-pseudo-per-user` | 200 | 每用户最大人群伪评分数 |
+| `--hbase-zookeeper-quorum` | zookeeper-svc:2181 | HBase ZK 地址 |
+
+### 6.4 验证输出
+
+```bash
+# 检查 Hive ADS 中的推荐结果
+hive -e "SELECT user_id, restaurant_id, predicted_score, rank
+         FROM ads.ads_als_rec WHERE dt='20260605'
+         ORDER BY user_id, rank LIMIT 20;"
+
+# 检查 HBase 中的推荐
+hbase> scan 'crowd:als_rec', { LIMIT => 10 }
+
+# 通过 API 查询某用户的推荐
+curl "http://localhost:8081/api/crowd/als-rec?user_id=u_B4E3A1D02C05&top_n=10"
+```
+
+---
+
+## 7. 性能调优技巧
 
 | 参数 | 建议值 | 说明 |
 |------|-------|------|
@@ -405,7 +541,7 @@ curl -X POST "http://localhost:8081/api/crowd/export" \
 
 ---
 
-## 7. 验证作业输出
+## 8. 验证作业输出
 
 ```bash
 # 1. 检查 Spark 日志
@@ -423,7 +559,7 @@ curl "http://localhost:8081/api/benchmark/crowd-query?crowd_id=crowd_dinner_spic
 
 ---
 
-## 8. 常见问题
+## 9. 常见问题
 
 | 问题 | 原因 | 解决 |
 |------|------|------|

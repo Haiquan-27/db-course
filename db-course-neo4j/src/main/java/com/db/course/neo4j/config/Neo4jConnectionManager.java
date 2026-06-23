@@ -7,8 +7,8 @@ import org.neo4j.driver.Record;
 import org.neo4j.driver.Result;
 import org.neo4j.driver.Session;
 import org.neo4j.driver.SessionConfig;
-import org.neo4j.driver.TransactionCallback;
-import org.neo4j.driver.TransactionContext;
+import org.neo4j.driver.TransactionWork;
+import org.neo4j.driver.Transaction;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -23,7 +23,7 @@ import java.util.function.Consumer;
  * and convenience wrappers for executing Cypher queries within managed sessions
  * and transactions. All query methods handle resource cleanup and logging.
  *
- * <p>Uses Neo4j Java Driver 5.x API: {@link TransactionCallback} and {@link TransactionContext}.
+ * <p>Uses Neo4j Java Driver 5.x API: {@link TransactionWork} and {@link Transaction}.
  */
 public final class Neo4jConnectionManager {
 
@@ -71,13 +71,13 @@ public final class Neo4jConnectionManager {
      * Open a session, execute a unit of work within a write transaction, and commit.
      *
      * @param driver the Neo4j Driver
-     * @param work   transactional work to execute (receives {@link TransactionContext})
+     * @param work   transactional work to execute (receives {@link Transaction})
      * @param <T>    result type
      * @return result of the work
      */
-    public static <T> T executeInTransaction(Driver driver, TransactionCallback<T> work) {
+    public static <T> T executeInTransaction(Driver driver, TransactionWork<T> work) {
         try (Session session = driver.session(SessionConfig.forDatabase("neo4j"))) {
-            return session.executeWrite(work);
+            return session.writeTransaction(work);
         }
     }
 
@@ -91,7 +91,7 @@ public final class Neo4jConnectionManager {
      */
     public static List<Record> executeQuery(Driver driver, String cypher, Map<String, Object> params) {
         try (Session session = driver.session(SessionConfig.forDatabase("neo4j"))) {
-            return session.executeRead(tx -> {
+            return session.readTransaction(tx -> {
                 Result result = tx.run(cypher, params);
                 return result.list();
             });
@@ -107,7 +107,7 @@ public final class Neo4jConnectionManager {
      */
     public static void executeWrite(Driver driver, String cypher, Map<String, Object> params) {
         try (Session session = driver.session(SessionConfig.forDatabase("neo4j"))) {
-            session.executeWrite(tx -> {
+            session.writeTransaction(tx -> {
                 tx.run(cypher, params);
                 return null;
             });
@@ -122,7 +122,7 @@ public final class Neo4jConnectionManager {
      * @param params query parameters map
      * @return query Result
      */
-    public static Result runInTransaction(TransactionContext tx, String cypher, Map<String, Object> params) {
+    public static Result runInTransaction(Transaction tx, String cypher, Map<String, Object> params) {
         return tx.run(cypher, params);
     }
 
@@ -134,7 +134,7 @@ public final class Neo4jConnectionManager {
      */
     public static void executeBatch(Driver driver, List<BatchOperation> batchOps) {
         try (Session session = driver.session(SessionConfig.forDatabase("neo4j"))) {
-            session.executeWrite(tx -> {
+            session.writeTransaction(tx -> {
                 for (BatchOperation op : batchOps) {
                     tx.run(op.cypher, op.params);
                 }
@@ -144,14 +144,14 @@ public final class Neo4jConnectionManager {
     }
 
     /**
-     * Execute a consumer that receives a TransactionContext within a write session.
+     * Execute a consumer that receives a Transaction within a write session.
      *
      * @param driver   the Neo4j Driver
-     * @param consumer consumer that receives a {@link TransactionContext}
+     * @param consumer consumer that receives a {@link Transaction}
      */
-    public static void executeWithTransaction(Driver driver, Consumer<TransactionContext> consumer) {
+    public static void executeWithTransaction(Driver driver, Consumer<Transaction> consumer) {
         try (Session session = driver.session(SessionConfig.forDatabase("neo4j"))) {
-            session.executeWrite(tx -> {
+            session.writeTransaction(tx -> {
                 consumer.accept(tx);
                 return null;
             });

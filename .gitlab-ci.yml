@@ -90,12 +90,16 @@ backend-build:
     paths:
       - db-course-dining/target/db-course-dining-1.0.0.jar
       - db-course-crowd/target/db-course-crowd-1.0.0.jar
+      - db-course-spark/target/db-course-spark-1.0.0.jar
+      - db-course-neo4j/target/db-course-neo4j-1.0.0.jar
+      - db-course-flink/target/db-course-flink-1.0.0.jar
     exclude:
-      - db-course-dining/target/**/*.original
-      - db-course-crowd/target/**/*.original
+      - "**/original-*.jar"
+      - "**/*.original"
     expire_in: 1 day
   rules:
     - if: $CI_COMMIT_BRANCH == "master"
+    - if: $CI_COMMIT_BRANCH == "fix/remaining-issues"
     - if: $CI_MERGE_REQUEST_IID
 
 # ---------- 后端: 单元测试 (允许失败, 不阻塞镜像构建) ----------
@@ -176,6 +180,46 @@ crowd-frontend-build:
     - if: $CI_MERGE_REQUEST_IID
       changes:
         - db-course-crowd-frontend/**/*
+
+# ---------- 上传 Spark/Neo4j JAR 到 HDFS ----------
+upload-jars-to-hdfs:
+  stage: build
+  image: curlimages/curl:latest
+  dependencies:
+    - backend-build
+  before_script:
+    - apk add --no-cache python3
+  script:
+    - |
+      HDFS_WEB="http://10.100.1.114:9870/webhdfs/v1"
+      for jar_info in "db-course-spark/target/db-course-spark-1.0.0.jar /tmp/db-course-spark.jar" \
+                       "db-course-neo4j/target/db-course-neo4j-1.0.0.jar /tmp/db-course-neo4j.jar"; do
+        LOCAL=$(echo $jar_info | cut -d' ' -f1)
+        HDFS_PATH=$(echo $jar_info | cut -d' ' -f2)
+        echo "=== Uploading $LOCAL → $HDFS_PATH ==="
+        # Step 1: CREATE (get datanode redirect)
+        LOCATION=$(curl -s -X PUT -i "${HDFS_WEB}${HDFS_PATH}?op=CREATE&overwrite=true" | grep -i "^Location:" | sed 's/^[Ll]ocation: //' | tr -d '\r')
+        if [ -z "$LOCATION" ]; then
+          echo "ERROR: No redirect for $HDFS_PATH, trying alternative PUT"
+          LOCATION="${HDFS_WEB}${HDFS_PATH}?op=CREATE&overwrite=true&data=true"
+        fi
+        # Step 2: PUT the file
+        curl -s -X PUT -T "$LOCAL" "$LOCATION"
+        echo ""
+        # Step 3: Verify
+        SIZE=$(curl -s "${HDFS_WEB}${HDFS_PATH}?op=GETFILESTATUS" | python3 -c "import sys,json; print(json.load(sys.stdin).get('FileStatus',{}).get('length',0))" 2>/dev/null || echo "0")
+        echo "  HDFS size: $SIZE bytes"
+        if [ "$SIZE" = "0" ]; then
+          echo "  WARNING: Upload may have failed (size=0)"
+        fi
+      done
+  rules:
+    - if: $CI_COMMIT_BRANCH == "master"
+      when: on_success
+    - if: $CI_PIPELINE_SOURCE == "push"
+      when: manual
+  allow_failure: true
+  timeout: 10m
 
 # =============================================================================
 # Stage 2: PACKAGE — Kaniko 构建镜像 + 推送 (自动, 仅 master)

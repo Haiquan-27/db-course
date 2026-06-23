@@ -46,6 +46,12 @@ const routes = [
     meta: { title: '实时数据看板' }
   },
   {
+    path: '/dashboard/heatmap',
+    name: 'HeatmapBoard',
+    component: () => import('../views/dashboard/HeatmapBoard.vue'),
+    meta: { title: '页面热力图' }
+  },
+  {
     path: '/benchmark',
     name: 'StorageBenchmark',
     component: () => import('../views/StorageBenchmark.vue'),

@@ -26,7 +26,7 @@ data:
     execution.checkpointing.mode: EXACTLY_ONCE
     execution.checkpointing.min-pause: 60s
     execution.checkpointing.timeout: 10min
-    fs.default-scheme: hdfs://hdfs-namenode-svc:9000
+    fs.default-scheme: hdfs://10.100.1.114:9000
     fs.hdfs.hadoopconf: /opt/flink/hadoop-conf
     env.hadoop.conf.dir: /opt/flink/hadoop-conf
     high-availability: NONE
@@ -37,7 +37,7 @@ data:
   core-site.xml: |
     <?xml version="1.0" encoding="UTF-8"?>
     <configuration>
-      <property><name>fs.defaultFS</name><value>hdfs://hdfs-namenode-svc:9000</value></property>
+      <property><name>fs.defaultFS</name><value>hdfs://10.100.1.114:9000</value></property>
     </configuration>
 ---
 apiVersion: v1

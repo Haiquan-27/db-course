@@ -143,7 +143,7 @@ class DineTracker {
       district: data.district || this._district,
       device_type: data.device_type || this._deviceType,
       os_type: data.os_type || this._osType,
-      extra_data: data.extra_data ? JSON.stringify(data.extra_data) : '',
+      extra_data: data.extra_data ? (typeof data.extra_data === 'string' ? data.extra_data : JSON.stringify(data.extra_data)) : '',
       event_time: this.formatEventTime(new Date())
     }
     this.eventQueue.push(event)
@@ -234,6 +234,7 @@ class DineTracker {
 
   /**
    * 监听元素点击（data-track-element / data-track-restaurant 属性）
+   * 同时采集点击坐标、视口尺寸、元素XPath用于热力图分析
    */
   trackClicks() {
     document.addEventListener('click', (e) => {
@@ -241,10 +242,42 @@ class DineTracker {
       if (!target) return
       const data = {
         element_id: target.getAttribute('data-track-element') || '',
-        restaurant_id: target.getAttribute('data-track-restaurant') || ''
+        restaurant_id: target.getAttribute('data-track-restaurant') || '',
+        extra_data: {
+          click_x: Math.round(e.pageX),
+          click_y: Math.round(e.pageY),
+          viewport_width: window.innerWidth,
+          viewport_height: window.innerHeight,
+          element_xpath: this.getElementXPath(target),
+          scroll_y: Math.round(window.scrollY || window.pageYOffset)
+        }
       }
       this.track('click', data)
     }, true)
+  }
+
+  /**
+   * 生成元素的简短XPath标识（用于热力图区域分析）
+   */
+  getElementXPath(el) {
+    if (!el || el.nodeType !== 1) return ''
+    const parts = []
+    let current = el
+    while (current && current.nodeType === 1) {
+      let tag = current.tagName.toLowerCase()
+      if (current.id) {
+        parts.unshift(tag + '#' + current.id)
+        break
+      }
+      const siblings = current.parentNode ? Array.from(current.parentNode.children).filter(c => c.tagName === current.tagName) : []
+      if (siblings.length > 1) {
+        const idx = siblings.indexOf(current) + 1
+        tag += '[' + idx + ']'
+      }
+      parts.unshift(tag)
+      current = current.parentNode
+    }
+    return parts.join('/')
   }
 
   /**
@@ -293,7 +326,7 @@ class DineTracker {
           if (depth % 25 === 0) {
             self.track('scroll', {
               page_url: window.location.href,
-              extra_data: { scroll_depth: depth }
+              extra_data: { scroll_depth: depth, viewport_width: window.innerWidth, viewport_height: window.innerHeight }
             })
           }
         }

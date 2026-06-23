@@ -14,7 +14,7 @@ data:
   hbase-zk-quorum: "zookeeper-svc:2181"
   neo4j-uri: "bolt://graphdb-svc:7687"
   mongodb-uri: "mongodb://mongodb-svc:27017"
-  hdfs-defaultfs: "hdfs://hdfs-namenode-svc:9000"
+  hdfs-defaultfs: "hdfs://10.100.1.114:9000"
   spring-profiles-active: "hbase"
   flume-agent-name: "a1"
   dolphinscheduler-database-type: "mysql"

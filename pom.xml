@@ -31,9 +31,9 @@
         <spring-boot.version>3.2.0</spring-boot.version>
         <mybatis-spring-boot.version>3.0.3</mybatis-spring-boot.version>
 
-        <!-- Big data versions (all JDK 8 + Scala 2.12 compatible) -->
-        <scala.version>2.12.18</scala.version>
-        <spark.version>3.5.0</spark.version>
+        <!-- Big data versions -->
+        <scala.version>2.13.8</scala.version>
+        <spark.version>3.5.6</spark.version>
         <flink.version>1.12.7</flink.version>
         <hadoop.version>3.3.6</hadoop.version>
         <hbase.version>2.5.5</hbase.version>

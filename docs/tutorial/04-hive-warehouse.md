@@ -72,7 +72,7 @@ CREATE EXTERNAL TABLE ods_track_event (
 )
 PARTITIONED BY (dt STRING, hour STRING)
 STORED AS PARQUET
-LOCATION 'hdfs:///warehouse/ods/track_event';
+LOCATION 'hdfs://10.100.1.114:9000/warehouse/ods/track_event';
 ```
 
 ### 2.2 特点
@@ -408,10 +408,12 @@ hdfs dfs -du -h /warehouse/ods/track_event/dt=20260605/
 ## 9. 从 Spark 查询 Hive
 
 ```scala
-// Spark 读取 Hive 外部表
+// Spark 读取 Hive 外部表 (YARN Cluster 模式)
 val spark = SparkSession.builder()
   .appName("CrowdQuery")
-  .config("spark.sql.warehouse.dir", "hdfs:///warehouse")
+  .config("spark.sql.warehouse.dir", "hdfs://10.100.1.114:9000/user/hive/warehouse")
+  .config("hive.metastore.uris", "thrift://hive-metastore-svc:9083")
+  .config("spark.hadoop.fs.defaultFS", "hdfs://10.100.1.114:9000")
   .enableHiveSupport()
   .getOrCreate()
 

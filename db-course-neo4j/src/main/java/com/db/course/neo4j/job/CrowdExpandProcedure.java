@@ -285,15 +285,17 @@ public class CrowdExpandProcedure {
      * Build the Cypher relationship path pattern based on expand type.
      */
     private String buildRelationshipPattern(String expandType) {
-        return switch (expandType.toLowerCase()) {
-            case "co_visit" -> "[:CO_VISIT*1.." + depth + "]";
-            case "co_taste" -> "[:CO_TASTE*1.." + depth + "]";
-            case "both" -> "[:CO_VISIT|CO_TASTE*1.." + depth + "]";
-            default -> {
+        switch (expandType.toLowerCase()) {
+            case "co_visit":
+                return "[:CO_VISIT*1.." + depth + "]";
+            case "co_taste":
+                return "[:CO_TASTE*1.." + depth + "]";
+            case "both":
+                return "[:CO_VISIT|CO_TASTE*1.." + depth + "]";
+            default:
                 log.warn("Unknown expandType '{}', defaulting to CO_VISIT", expandType);
-                yield "[:CO_VISIT*1.." + depth + "]";
-            }
-        };
+                return "[:CO_VISIT*1.." + depth + "]";
+        }
     }
 
     /**
@@ -302,7 +304,7 @@ public class CrowdExpandProcedure {
     private List<String> expandSingleUser(String seedId, Set<String> seedSet,
                                           String relPattern, int remainingLimit) {
         if (remainingLimit <= 0) {
-            return List.of();
+            return java.util.Arrays.asList();
         }
 
         String cypher = "MATCH (u:User {user_id: $seedId})-" + relPattern + "-(similar:User) " +
@@ -310,14 +312,13 @@ public class CrowdExpandProcedure {
                 "RETURN DISTINCT similar.user_id AS userId " +
                 "LIMIT $limit";
 
-        Map<String, Object> params = Map.of(
-                "seedId", seedId,
-                "seedSet", new ArrayList<>(seedSet),
-                "limit", remainingLimit
-        );
+        Map<String, Object> params = new java.util.HashMap<>();
+        params.put("seedId", seedId);
+        params.put("seedSet", new ArrayList<>(seedSet));
+        params.put("limit", remainingLimit);
 
         try (Session session = neo4jDriver.session(SessionConfig.forDatabase("neo4j"))) {
-            return session.executeRead(tx -> {
+            return session.readTransaction(tx -> {
                 org.neo4j.driver.Result result = tx.run(cypher, params);
                 List<String> similarIds = new ArrayList<>();
                 while (result.hasNext()) {

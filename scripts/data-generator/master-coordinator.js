@@ -307,7 +307,7 @@ function shardUsersByCity(users, numWorkers) {
  *
  * @returns {Promise<object>} Loaded seed data object.
  */
-async function loadSeedData() {
+async function loadSeedData(apiBase = null) {
   const seedData = {
     restaurants: [],
     cities: [],
@@ -319,6 +319,46 @@ async function loadSeedData() {
     users: [],
     dishes: {}
   };
+
+  // In HTTP mode, pull real restaurants from dining-api so generated events
+  // carry restaurant_ids that match the ods.t_restaurant dimension table.
+  if (apiBase) {
+    try {
+      const axios = require('axios');
+      console.log(`    Fetching restaurants from ${apiBase} ...`);
+      let page = 1;
+      const size = 500;
+      while (true) {
+        const resp = await axios.get(`${apiBase}/api/v1/restaurants`, {
+          params: { page, size },
+          timeout: 15000,
+        });
+        const data = resp.data && resp.data.data ? resp.data.data : {};
+        const list = data.list || data || [];
+        if (!Array.isArray(list) || list.length === 0) break;
+        for (const r of list) {
+          seedData.restaurants.push({
+            restaurant_id: r.restaurant_id || r.id,
+            name: r.name || '餐厅',
+            cuisine_type: r.cuisine_type || r.cuisine || '其他',
+            price_level: r.price_level || 3,
+            city: r.city || '上海',
+            district: r.district || '商圈',
+            avg_rating: r.avg_rating || 4.0,
+            meal_tags: ['lunch', 'dinner'],
+            scene_tags: [],
+          });
+        }
+        const total = data.total || list.length;
+        if (page * size >= total) break;
+        page += 1;
+        if (page > 50) break; // safety cap (~25000)
+      }
+      console.log(`    Fetched ${seedData.restaurants.length} real restaurants from API`);
+    } catch (e) {
+      console.warn(`    WARN: failed to fetch restaurants from API (${e.message}), using seed files`);
+    }
+  }
 
   // Helper to load YAML if file exists
   const loadYaml = (filePath) => {
@@ -334,7 +374,8 @@ async function loadSeedData() {
     return parse(content, { columns: true, skip_empty_lines: true, relax_column_count: true });
   };
 
-  // Load restaurants
+  // Load restaurants from seed files ONLY if not already fetched from API
+  if (seedData.restaurants.length === 0) {
   const chainsFile = path.join(SEED_DIR, 'restaurants', 'chains.yml');
   const chains = loadYaml(chainsFile);
   if (chains && Array.isArray(chains.chains)) {
@@ -381,6 +422,7 @@ async function loadSeedData() {
       });
     }
   }
+  } // end if (seedData.restaurants.length === 0)
 
   // Load cities
   const citiesFile = path.join(SEED_DIR, 'geo', 'cities.csv');
@@ -602,7 +644,7 @@ class MasterCoordinator {
 
     // 2. Load seed data
     console.log(chalk.gray('  Loading seed data...'));
-    this.seedData = await loadSeedData();
+    this.seedData = await loadSeedData(this.mode === 'http' ? this.apiBase : null);
     console.log(chalk.gray(`    Restaurants: ${this.seedData.restaurants.length}`));
     console.log(chalk.gray(`    Cities:      ${this.seedData.cities.length}`));
 
