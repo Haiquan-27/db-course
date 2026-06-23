@@ -85,3 +85,24 @@ CREATE TABLE IF NOT EXISTS t_benchmark_history (
     summary_json TEXT,
     run_time TIMESTAMP
 );
+
+CREATE TABLE IF NOT EXISTS t_campaign_report_daily (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    campaign_id VARCHAR(64) NOT NULL,
+    stat_date DATE NOT NULL,
+    impressions BIGINT DEFAULT 0,
+    clicks BIGINT DEFAULT 0,
+    orders INT DEFAULT 0,
+    spend DECIMAL(12,2) DEFAULT 0,
+    conversions INT DEFAULT 0,
+    UNIQUE KEY uk_campaign_date (campaign_id, stat_date)
+);
+
+CREATE TABLE IF NOT EXISTS t_campaign_report_hourly (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    campaign_id VARCHAR(64) NOT NULL,
+    stat_hour VARCHAR(16) NOT NULL,
+    impressions BIGINT DEFAULT 0,
+    clicks BIGINT DEFAULT 0,
+    UNIQUE KEY uk_campaign_hour (campaign_id, stat_hour)
+);

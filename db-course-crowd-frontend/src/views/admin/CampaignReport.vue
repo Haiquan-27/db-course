@@ -120,14 +120,14 @@ onMounted(async () => {
     ]
     // Daily
     dailyData.value = Array.isArray(data.daily) ? data.daily.map(d => ({
-      date: d.date,
+      date: d.stat_date || d.date,
       impressions: d.impressions ?? 0,
       clicks: d.clicks ?? 0,
       orders: d.orders ?? 0
     })) : []
     // Hourly
     hourlyData.value = Array.isArray(data.hourly) ? data.hourly.map(h => ({
-      hour: h.hour,
+      hour: h.stat_hour || h.hour,
       impressions: h.impressions ?? 0,
       clicks: h.clicks ?? 0
     })) : []
