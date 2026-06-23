@@ -101,10 +101,17 @@ async function handleLogin() {
         router.push('/')
       }
     } else {
+      tracker?.track('login_failure', {
+        extra_data: { error: '登录失败，请检查账号密码' }
+      })
       ElMessage.error('登录失败，请检查账号密码')
     }
   } catch (e) {
-    ElMessage.error(e.response?.data?.message || '登录失败')
+    const errorMessage = e.response?.data?.message || '登录失败'
+    tracker?.track('login_failure', {
+      extra_data: { error: errorMessage }
+    })
+    ElMessage.error(errorMessage)
   } finally {
     loading.value = false
   }

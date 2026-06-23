@@ -1,0 +1,57 @@
+# ComfyUI Asset Generation Config
+
+comfyui:
+  # ComfyUI API endpoint
+  url: "http://comfyui.bbt.sspu.edu.cn"
+  # Timeout for generation (seconds)
+  timeout: 300
+  # Poll interval (seconds)
+  poll_interval: 3
+
+models:
+  # Z-Image-Turbo fp4 (matches filenames on PVC)
+  unet: "z_image_turbo_nvfp4.safetensors"
+  clip: "qwen_3_4b_fp4_mixed.safetensors"
+  vae: "ae.safetensors"
+
+workflows:
+  dish_photo: "workflows/dish_photo.json"
+  ad_banner: "workflows/ad_banner.json"
+
+# Generation settings
+generation:
+  dish_photo:
+    width: 1024
+    height: 1024
+    steps: 8
+    sampler: "res_multistep"
+    scheduler: "simple"
+    cfg: 1.0
+  ad_banner:
+    width: 1024
+    height: 512
+    steps: 8
+    sampler: "res_multistep"
+    scheduler: "simple"
+    cfg: 1.0
+
+# Video settings (ffmpeg)
+video:
+  fps: 24
+  duration_per_image: 3  # seconds
+  crossfade: 0.5  # seconds
+  resolution: "1280x720"
+  codec: "libx264"
+  preset: "medium"
+  crf: 23
+
+# Paths (relative to project root)
+paths:
+  seed_data: "../scripts/data-generator/seed/dishes"
+  output_dishes: "output/dishes"
+  output_ads: "output/ads"
+  output_videos: "output/videos"
+  # Frontend targets (relative to project root)
+  frontend_dish_images: "../db-course-dining-frontend/public/img/dish"
+  frontend_ad_images: "../db-course-crowd-frontend/public/img/ad"
+  frontend_videos: "../db-course-crowd-frontend/public/video"

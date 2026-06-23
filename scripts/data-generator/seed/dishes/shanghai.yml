@@ -3,112 +3,112 @@ cuisine: 本帮菜
 dishes:
   # ========== 冷盘（15道）==========
   - name: "白斩鸡"
-    image_url: "/img/dish/shanghai-01.svg"
+    image_url: "/img/dish/shanghai-01.png"
     category: "冷盘"
     price: [28, 48]
     popularity: 0.95
     tags: [招牌, 鲜嫩, 经典]
     description: "三黄鸡皮脆肉嫩，蘸料鲜香原汁原味"
   - name: "糟鸡"
-    image_url: "/img/dish/shanghai-02.svg"
+    image_url: "/img/dish/shanghai-02.png"
     category: "冷盘"
     price: [28, 42]
     popularity: 0.82
     tags: [糟香, 酒香, 经典]
     description: "鸡肉浸入香糟卤，糟香浓郁回味悠长"
   - name: "盐水鸭"
-    image_url: "/img/dish/shanghai-03.svg"
+    image_url: "/img/dish/shanghai-03.png"
     category: "冷盘"
     price: [28, 38]
     popularity: 0.78
     tags: [咸鲜, 经典, 鲜嫩]
     description: "鸭肉盐水卤制，肉质紧实咸鲜适口"
   - name: "凉拌海蜇"
-    image_url: "/img/dish/shanghai-04.svg"
+    image_url: "/img/dish/shanghai-04.png"
     category: "冷盘"
     price: [22, 36]
     popularity: 0.76
     tags: [爽脆, 清爽, 开胃]
     description: "海蜇丝脆嫩爽口，淋上麻油醋汁开胃"
   - name: "醉虾"
-    image_url: "/img/dish/shanghai-05.svg"
+    image_url: "/img/dish/shanghai-05.png"
     category: "冷盘"
     price: [32, 48]
     popularity: 0.88
     tags: [酒香, 鲜甜, 招牌]
     description: "活虾黄酒醉制，酒香沁人虾肉鲜甜弹嫩"
   - name: "糟毛豆"
-    image_url: "/img/dish/shanghai-06.svg"
+    image_url: "/img/dish/shanghai-06.png"
     category: "冷盘"
     price: [18, 22]
     popularity: 0.65
     tags: [糟香, 下酒, 清爽]
     description: "毛豆糟卤浸泡，糟香清雅越嚼越有味"
   - name: "油爆虾（冷）"
-    image_url: "/img/dish/shanghai-07.svg"
+    image_url: "/img/dish/shanghai-07.png"
     category: "冷盘"
     price: [32, 48]
     popularity: 0.86
     tags: [甜咸, 酥脆, 经典]
     description: "河虾油爆至酥脆，壳肉同吃甜咸交融"
   - name: "糖醋小排（冷）"
-    image_url: "/img/dish/shanghai-08.svg"
+    image_url: "/img/dish/shanghai-08.png"
     category: "冷盘"
     price: [28, 42]
     popularity: 0.90
     tags: [酸甜, 开胃, 必点]
     description: "小排糖醋腌制，酸甜适口外酥里嫩"
   - name: "葱油莴笋"
-    image_url: "/img/dish/shanghai-09.svg"
+    image_url: "/img/dish/shanghai-09.png"
     category: "冷盘"
     price: [18, 24]
     popularity: 0.62
     tags: [清爽, 翠绿, 爽脆]
     description: "莴笋丝葱油拌制，翠绿爽脆清香宜人"
   - name: "四喜烤麸"
-    image_url: "/img/dish/shanghai-10.svg"
+    image_url: "/img/dish/shanghai-10.png"
     category: "冷盘"
     price: [22, 32]
     popularity: 0.84
     tags: [甜咸, 经典, 必点]
     description: "烤麸花生木耳金针菜，甜咸适口浓香入味"
   - name: "糖藕"
-    image_url: "/img/dish/shanghai-11.svg"
+    image_url: "/img/dish/shanghai-11.png"
     category: "冷盘"
     price: [22, 32]
     popularity: 0.75
     tags: [甜糯, 经典, 桂花]
     description: "糯米塞莲藕蒸制，甜糯拉丝桂花飘香"
   - name: "马兰头拌香干"
-    image_url: "/img/dish/shanghai-12.svg"
+    image_url: "/img/dish/shanghai-12.png"
     category: "冷盘"
     price: [18, 26]
     popularity: 0.70
     tags: [清香, 爽口, 时令]
     description: "马兰头切碎拌香干，清香爽口春味十足"
   - name: "白切羊肉"
-    image_url: "/img/dish/shanghai-13.svg"
+    image_url: "/img/dish/shanghai-13.png"
     category: "冷盘"
     price: [32, 48]
     popularity: 0.77
     tags: [鲜嫩, 原味, 经典]
     description: "白煮羊肉切片，蘸酱油鲜嫩不膻原味醇厚"
   - name: "咸鸡"
-    image_url: "/img/dish/shanghai-14.svg"
+    image_url: "/img/dish/shanghai-14.png"
     category: "冷盘"
     price: [28, 42]
     popularity: 0.73
     tags: [咸鲜, 紧实, 腌制]
     description: "鸡肉风干腌制蒸熟，肉质紧实咸鲜有嚼劲"
   - name: "素鸡"
-    image_url: "/img/dish/shanghai-15.svg"
+    image_url: "/img/dish/shanghai-15.png"
     category: "冷盘"
     price: [18, 24]
     popularity: 0.68
     tags: [咸鲜, 软糯, 素食]
     description: "素鸡红烧后冷却切片，软糯入味咸鲜适口"
   - name: "醉鸡"
-    image_url: "/img/dish/shanghai-16.svg"
+    image_url: "/img/dish/shanghai-16.png"
     category: "冷盘"
     price: [32, 48]
     popularity: 0.81
@@ -117,140 +117,140 @@ dishes:
 
   # ========== 红烧/浓油赤酱（20道）==========
   - name: "红烧肉"
-    image_url: "/img/dish/shanghai-17.svg"
+    image_url: "/img/dish/shanghai-17.png"
     category: "红烧/浓油赤酱"
     price: [48, 68]
     popularity: 0.97
     tags: [招牌, 浓油赤酱, 必点]
     description: "五花三层红烧炖煮，酥烂入口即化甜咸交融"
   - name: "红烧狮子头"
-    image_url: "/img/dish/shanghai-18.svg"
+    image_url: "/img/dish/shanghai-18.png"
     category: "红烧/浓油赤酱"
     price: [42, 62]
     popularity: 0.91
     tags: [浓油赤酱, 软糯, 经典]
     description: "大肉丸红烧收汁，外酥里嫩酱香浓郁饱满"
   - name: "红烧划水"
-    image_url: "/img/dish/shanghai-19.svg"
+    image_url: "/img/dish/shanghai-19.png"
     category: "红烧/浓油赤酱"
     price: [48, 72]
     popularity: 0.83
     tags: [浓油赤酱, 鲜嫩, 招牌]
     description: "青鱼尾巴红烧，胶质丰腴浓油赤酱鲜甜入味"
   - name: "红烧河鳗"
-    image_url: "/img/dish/shanghai-20.svg"
+    image_url: "/img/dish/shanghai-20.png"
     category: "红烧/浓油赤酱"
     price: [68, 98]
     popularity: 0.86
     tags: [浓油赤酱, 软糯, 鲜]
     description: "河鳗段红烧慢炖，肉质软糯酱汁浓稠鲜甜"
   - name: "红烧蹄髈"
-    image_url: "/img/dish/shanghai-21.svg"
+    image_url: "/img/dish/shanghai-21.png"
     category: "红烧/浓油赤酱"
     price: [58, 88]
     popularity: 0.88
     tags: [浓油赤酱, 软烂, 经典]
     description: "整只蹄髈红烧酥烂，皮糯肉烂酱香四溢"
   - name: "油爆虾"
-    image_url: "/img/dish/shanghai-22.svg"
+    image_url: "/img/dish/shanghai-22.png"
     category: "红烧/浓油赤酱"
     price: [48, 68]
     popularity: 0.92
     tags: [油爆, 甜咸, 招牌]
     description: "大河虾热油爆炒，壳脆肉嫩酱汁甜咸入味"
   - name: "糖醋小排"
-    image_url: "/img/dish/shanghai-23.svg"
+    image_url: "/img/dish/shanghai-23.png"
     category: "红烧/浓油赤酱"
     price: [38, 58]
     popularity: 0.93
     tags: [酸甜, 外酥里嫩, 必点]
     description: "肋排糖醋挂汁，外酥里嫩酸甜适口老少皆宜"
   - name: "八宝辣酱"
-    image_url: "/img/dish/shanghai-24.svg"
+    image_url: "/img/dish/shanghai-24.png"
     category: "红烧/浓油赤酱"
     price: [38, 52]
     popularity: 0.80
     tags: [咸鲜微辣, 经典, 下饭]
     description: "八种配料炒辣酱，咸鲜微辣配料丰富下饭"
   - name: "走油蹄"
-    image_url: "/img/dish/shanghai-25.svg"
+    image_url: "/img/dish/shanghai-25.png"
     category: "红烧/浓油赤酱"
     price: [58, 88]
     popularity: 0.82
     tags: [浓油赤酱, 酥烂, 经典]
     description: "蹄膀先炸后蒸，皮皱肉烂浓油赤酱酥糯可口"
   - name: "腐乳肉"
-    image_url: "/img/dish/shanghai-26.svg"
+    image_url: "/img/dish/shanghai-26.png"
     category: "红烧/浓油赤酱"
     price: [38, 56]
     popularity: 0.79
     tags: [腐乳香, 甜咸, 经典]
     description: "五花肉腐乳汁红烧，色泽红亮腐乳香浓甜咸"
   - name: "腌笃鲜（红烧版）"
-    image_url: "/img/dish/shanghai-27.svg"
+    image_url: "/img/dish/shanghai-27.png"
     category: "红烧/浓油赤酱"
     price: [48, 72]
     popularity: 0.76
     tags: [咸鲜, 浓汤, 经典]
     description: "咸肉鲜蹄红烧炖笋，汤浓味鲜咸甜交融醇厚"
   - name: "毛蟹年糕"
-    image_url: "/img/dish/shanghai-28.svg"
+    image_url: "/img/dish/shanghai-28.png"
     category: "红烧/浓油赤酱"
     price: [48, 78]
     popularity: 0.87
     tags: [浓油赤酱, 鲜香, 时令]
     description: "毛蟹与年糕红烧，蟹鲜入味年糕软糯吸汁"
   - name: "红烧鮰鱼"
-    image_url: "/img/dish/shanghai-29.svg"
+    image_url: "/img/dish/shanghai-29.png"
     category: "红烧/浓油赤酱"
     price: [68, 98]
     popularity: 0.85
     tags: [浓油赤酱, 鲜嫩, 招牌]
     description: "鮰鱼红烧浓汁，鱼肉细嫩胶质丰富酱香四溢"
   - name: "干烧明虾"
-    image_url: "/img/dish/shanghai-30.svg"
+    image_url: "/img/dish/shanghai-30.png"
     category: "红烧/浓油赤酱"
     price: [58, 88]
     popularity: 0.83
     tags: [咸鲜微辣, 浓香, 大气]
     description: "大明虾干烧收汁，虾肉弹嫩酱汁浓郁鲜辣"
   - name: "红烧肚裆"
-    image_url: "/img/dish/shanghai-31.svg"
+    image_url: "/img/dish/shanghai-31.png"
     category: "红烧/浓油赤酱"
     price: [48, 68]
     popularity: 0.75
     tags: [浓油赤酱, 肥美, 经典]
     description: "青鱼肚裆红烧，肥美丰腴浓汁赤酱鲜甜入味"
   - name: "红烧大肠"
-    image_url: "/img/dish/shanghai-32.svg"
+    image_url: "/img/dish/shanghai-32.png"
     category: "红烧/浓油赤酱"
     price: [38, 56]
     popularity: 0.74
     tags: [浓油赤酱, 烂糯, 下饭]
     description: "大肠反复清洗红烧，软烂入味酱汁浓稠鲜香"
   - name: "红烧黄鱼"
-    image_url: "/img/dish/shanghai-33.svg"
+    image_url: "/img/dish/shanghai-33.png"
     category: "红烧/浓油赤酱"
     price: [48, 78]
     popularity: 0.84
     tags: [浓油赤酱, 鲜嫩, 家常]
     description: "黄鱼红烧收汁，鱼肉细嫩蒜瓣状酱香浓郁"
   - name: "红烧百叶结"
-    image_url: "/img/dish/shanghai-34.svg"
+    image_url: "/img/dish/shanghai-34.png"
     category: "红烧/浓油赤酱"
     price: [22, 32]
     popularity: 0.66
     tags: [浓油赤酱, 入味, 素食]
     description: "百叶打结红烧，吸满酱汁软韧有嚼劲咸甜适口"
   - name: "红烧冬瓜"
-    image_url: "/img/dish/shanghai-35.svg"
+    image_url: "/img/dish/shanghai-35.png"
     category: "红烧/浓油赤酱"
     price: [18, 26]
     popularity: 0.60
     tags: [浓油赤酱, 软糯, 家常]
     description: "冬瓜红烧焖透，软糯入味酱汁浓稠清爽解腻"
   - name: "红烧素鸡"
-    image_url: "/img/dish/shanghai-36.svg"
+    image_url: "/img/dish/shanghai-36.png"
     category: "红烧/浓油赤酱"
     price: [18, 28]
     popularity: 0.72
@@ -259,105 +259,105 @@ dishes:
 
   # ========== 清蒸/清淡（15道）==========
   - name: "清蒸鲥鱼"
-    image_url: "/img/dish/shanghai-37.svg"
+    image_url: "/img/dish/shanghai-37.png"
     category: "清蒸/清淡"
     price: [88, 128]
     popularity: 0.94
     tags: [清蒸, 鲜美, 奢华]
     description: "鲥鱼带鳞清蒸，鳞下脂肪融化鲜嫩至极"
   - name: "清蒸白水鱼"
-    image_url: "/img/dish/shanghai-38.svg"
+    image_url: "/img/dish/shanghai-38.png"
     category: "清蒸/清淡"
     price: [58, 88]
     popularity: 0.86
     tags: [清蒸, 鲜嫩, 经典]
     description: "白水鱼清蒸淋葱油，肉质细嫩鲜美清甜"
   - name: "清蒸大闸蟹"
-    image_url: "/img/dish/shanghai-39.svg"
+    image_url: "/img/dish/shanghai-39.png"
     category: "清蒸/清淡"
     price: [68, 128]
     popularity: 0.96
     tags: [清蒸, 鲜甜, 时令]
     description: "大闸蟹清蒸保留原味，蟹黄饱满膏丰肉甜"
   - name: "清炒虾仁"
-    image_url: "/img/dish/shanghai-40.svg"
+    image_url: "/img/dish/shanghai-40.png"
     category: "清蒸/清淡"
     price: [48, 72]
     popularity: 0.90
     tags: [清炒, 鲜嫩, 招牌]
     description: "河虾仁清炒上浆，晶莹弹嫩鲜甜爽滑不腻"
   - name: "龙井虾仁"
-    image_url: "/img/dish/shanghai-41.svg"
+    image_url: "/img/dish/shanghai-41.png"
     category: "清蒸/清淡"
     price: [58, 88]
     popularity: 0.88
     tags: [清炒, 茶香, 雅致]
     description: "虾仁配龙井茶翻炒，茶香清雅虾仁鲜嫩弹滑"
   - name: "白灼虾"
-    image_url: "/img/dish/shanghai-42.svg"
+    image_url: "/img/dish/shanghai-42.png"
     category: "清蒸/清淡"
     price: [48, 78]
     popularity: 0.85
     tags: [白灼, 鲜甜, 原味]
     description: "鲜活基围虾白灼，虾肉弹甜蘸酱油鲜上加鲜"
   - name: "清蒸带鱼"
-    image_url: "/img/dish/shanghai-43.svg"
+    image_url: "/img/dish/shanghai-43.png"
     category: "清蒸/清淡"
     price: [38, 58]
     popularity: 0.80
     tags: [清蒸, 鲜嫩, 家常]
     description: "带鱼清蒸淋葱油，肉质鲜嫩细腻原味清甜"
   - name: "蛤蜊蒸蛋"
-    image_url: "/img/dish/shanghai-44.svg"
+    image_url: "/img/dish/shanghai-44.png"
     category: "清蒸/清淡"
     price: [28, 38]
     popularity: 0.77
     tags: [清蒸, 嫩滑, 鲜]
     description: "蛤蜊嵌入蛋液中蒸制，嫩滑鲜美海鲜味浓郁"
   - name: "清蒸黄鱼"
-    image_url: "/img/dish/shanghai-45.svg"
+    image_url: "/img/dish/shanghai-45.png"
     category: "清蒸/清淡"
     price: [48, 78]
     popularity: 0.84
     tags: [清蒸, 鲜美, 经典]
     description: "黄鱼清蒸葱丝点缀，蒜瓣肉鲜嫩清甜回味甘"
   - name: "芙蓉蒸蟹"
-    image_url: "/img/dish/shanghai-46.svg"
+    image_url: "/img/dish/shanghai-46.png"
     category: "清蒸/清淡"
     price: [58, 98]
     popularity: 0.82
     tags: [清蒸, 鲜美, 精致]
     description: "蟹肉芙蓉蛋同蒸，蛋嫩蟹鲜滑爽细腻高雅"
   - name: "清蒸鲈鱼"
-    image_url: "/img/dish/shanghai-47.svg"
+    image_url: "/img/dish/shanghai-47.png"
     category: "清蒸/清淡"
     price: [48, 68]
     popularity: 0.83
     tags: [清蒸, 鲜嫩, 老少皆宜]
     description: "鲈鱼清蒸葱丝铺面，肉质细嫩鲜美清淡宜人"
   - name: "白切鸡"
-    image_url: "/img/dish/shanghai-48.svg"
+    image_url: "/img/dish/shanghai-48.png"
     category: "清蒸/清淡"
     price: [32, 48]
     popularity: 0.81
     tags: [白切, 原味, 经典]
     description: "白煮鸡浸冰水，皮爽肉滑蘸姜葱酱油原味鲜"
   - name: "清蒸鳊鱼"
-    image_url: "/img/dish/shanghai-49.svg"
+    image_url: "/img/dish/shanghai-49.png"
     category: "清蒸/清淡"
     price: [38, 52]
     popularity: 0.72
     tags: [清蒸, 鲜嫩, 家常]
     description: "鳊鱼清蒸豉油淋汁，鱼肉鲜嫩清甜家常美味"
   - name: "清蒸甲鱼"
-    image_url: "/img/dish/shanghai-50.svg"
+    image_url: "/img/dish/shanghai-50.png"
     category: "清蒸/清淡"
     price: [78, 118]
     popularity: 0.78
     tags: [清蒸, 滋补, 胶质]
     description: "甲鱼清蒸原汁原味，裙边软糯胶质丰盈滋补"
   - name: "盐水河虾"
-    image_url: "/img/dish/shanghai-51.svg"
+    image_url: "/img/dish/shanghai-51.png"
     category: "清蒸/清淡"
     price: [38, 58]
     popularity: 0.76
@@ -366,119 +366,119 @@ dishes:
 
   # ========== 河鲜海鲜（17道）==========
   - name: "响油鳝丝"
-    image_url: "/img/dish/shanghai-52.svg"
+    image_url: "/img/dish/shanghai-52.png"
     category: "河鲜海鲜"
     price: [48, 68]
     popularity: 0.94
     tags: [招牌, 浓香, 必点]
     description: "鳝丝热油浇淋，滋滋作响蒜香浓郁软滑鲜嫩"
   - name: "清炒鳝糊"
-    image_url: "/img/dish/shanghai-53.svg"
+    image_url: "/img/dish/shanghai-53.png"
     category: "河鲜海鲜"
     price: [48, 68]
     popularity: 0.87
     tags: [浓油赤酱, 鲜嫩, 经典]
     description: "鳝丝炒制勾芡成糊，浓油赤酱滑嫩鲜香入味"
   - name: "面拖蟹"
-    image_url: "/img/dish/shanghai-54.svg"
+    image_url: "/img/dish/shanghai-54.png"
     category: "河鲜海鲜"
     price: [48, 78]
     popularity: 0.84
     tags: [面拖, 鲜香, 时令]
     description: "毛蟹裹面糊煎烧，面饼吸满蟹鲜咸甜浓郁"
   - name: "醉蟹"
-    image_url: "/img/dish/shanghai-55.svg"
+    image_url: "/img/dish/shanghai-55.png"
     category: "河鲜海鲜"
     price: [58, 98]
     popularity: 0.89
     tags: [酒香, 鲜甜, 时令]
     description: "大闸蟹黄酒醉制，蟹黄膏凝酒香沁人鲜甜醉人"
   - name: "葱油花蛤"
-    image_url: "/img/dish/shanghai-56.svg"
+    image_url: "/img/dish/shanghai-56.png"
     category: "河鲜海鲜"
     price: [28, 42]
     popularity: 0.81
     tags: [葱香, 鲜美, 下酒]
     description: "花蛤葱油爆炒，壳张开满葱香鲜美多汁下酒"
   - name: "雪菜大黄鱼"
-    image_url: "/img/dish/shanghai-57.svg"
+    image_url: "/img/dish/shanghai-57.png"
     category: "河鲜海鲜"
     price: [58, 98]
     popularity: 0.86
     tags: [咸鲜, 汤浓, 经典]
     description: "大黄鱼配雪菜烧制，汤白味鲜鱼肉细嫩咸鲜"
   - name: "葱烤鲫鱼"
-    image_url: "/img/dish/shanghai-58.svg"
+    image_url: "/img/dish/shanghai-58.png"
     category: "河鲜海鲜"
     price: [38, 52]
     popularity: 0.79
     tags: [葱香, 酥烂, 家常]
     description: "小鲫鱼与葱同烤至酥，连骨可食葱香浓郁鲜甜"
   - name: "河虾炒韭菜"
-    image_url: "/img/dish/shanghai-59.svg"
+    image_url: "/img/dish/shanghai-59.png"
     category: "河鲜海鲜"
     price: [38, 56]
     popularity: 0.73
     tags: [鲜香, 时令, 家常]
     description: "河虾与韭菜同炒，虾鲜韭香春季时令清新可口"
   - name: "虾仁豆腐"
-    image_url: "/img/dish/shanghai-60.svg"
+    image_url: "/img/dish/shanghai-60.png"
     category: "河鲜海鲜"
     price: [32, 48]
     popularity: 0.76
     tags: [鲜嫩, 清淡, 营养]
     description: "虾仁与豆腐同烧，鲜嫩滑爽蛋白质丰富清淡"
   - name: "蟹粉豆腐"
-    image_url: "/img/dish/shanghai-61.svg"
+    image_url: "/img/dish/shanghai-61.png"
     category: "河鲜海鲜"
     price: [48, 78]
     popularity: 0.88
     tags: [蟹鲜, 奢华, 招牌]
     description: "蟹粉浇嫩豆腐上，金黄蟹鲜豆腐嫩滑入口即化"
   - name: "银鱼炒蛋"
-    image_url: "/img/dish/shanghai-62.svg"
+    image_url: "/img/dish/shanghai-62.png"
     category: "河鲜海鲜"
     price: [28, 42]
     popularity: 0.74
     tags: [鲜嫩, 家常, 营养]
     description: "银鱼与鸡蛋同炒，蛋香鱼鲜嫩黄诱人营养软嫩"
   - name: "咸蛋黄焗南瓜"
-    image_url: "/img/dish/shanghai-63.svg"
+    image_url: "/img/dish/shanghai-63.png"
     category: "河鲜海鲜"
     price: [28, 38]
     popularity: 0.80
     tags: [咸鲜, 酥糯, 创新]
     description: "南瓜条裹咸蛋黄焗烤，外酥内糯咸鲜金黄诱人"
   - name: "清炒河虾仁"
-    image_url: "/img/dish/shanghai-64.svg"
+    image_url: "/img/dish/shanghai-64.png"
     category: "河鲜海鲜"
     price: [58, 88]
     popularity: 0.85
     tags: [清炒, 鲜甜, 精致]
     description: "手剥河虾仁清炒，粒粒饱满鲜甜弹嫩晶莹剔透"
   - name: "糟溜鱼片"
-    image_url: "/img/dish/shanghai-65.svg"
+    image_url: "/img/dish/shanghai-65.png"
     category: "河鲜海鲜"
     price: [38, 58]
     popularity: 0.77
     tags: [糟香, 嫩滑, 经典]
     description: "鱼片糟卤溜炒，糟香清雅鱼片洁白嫩滑鲜美"
   - name: "油焖大虾"
-    image_url: "/img/dish/shanghai-66.svg"
+    image_url: "/img/dish/shanghai-66.png"
     category: "河鲜海鲜"
     price: [58, 88]
     popularity: 0.90
     tags: [油焖, 鲜甜, 大气]
     description: "大虾油焖收汁，色泽红亮虾肉弹嫩酱汁鲜甜浓香"
   - name: "红烧甲鱼"
-    image_url: "/img/dish/shanghai-67.svg"
+    image_url: "/img/dish/shanghai-67.png"
     category: "河鲜海鲜"
     price: [78, 118]
     popularity: 0.81
     tags: [浓油赤酱, 滋补, 胶质]
     description: "甲鱼红烧焖炖，裙边软糯胶质丰盈浓汁鲜甜滋补"
   - name: "葱油蛏子"
-    image_url: "/img/dish/shanghai-68.svg"
+    image_url: "/img/dish/shanghai-68.png"
     category: "河鲜海鲜"
     price: [32, 48]
     popularity: 0.75
@@ -487,84 +487,84 @@ dishes:
 
   # ========== 汤羹（12道）==========
   - name: "腌笃鲜"
-    image_url: "/img/dish/shanghai-69.svg"
+    image_url: "/img/dish/shanghai-69.png"
     category: "汤羹"
     price: [38, 58]
     popularity: 0.96
     tags: [招牌, 鲜美, 必点]
     description: "咸肉鲜蹄鲜笋慢炖，汤白如乳鲜到眉毛掉"
   - name: "罗宋汤"
-    image_url: "/img/dish/shanghai-70.svg"
+    image_url: "/img/dish/shanghai-70.png"
     category: "汤羹"
     price: [28, 42]
     popularity: 0.85
     tags: [酸甜, 浓郁, 经典]
     description: "牛肉土豆卷心菜炖煮，酸甜浓郁海派经典汤品"
   - name: "鸡骨酱"
-    image_url: "/img/dish/shanghai-71.svg"
+    image_url: "/img/dish/shanghai-71.png"
     category: "汤羹"
     price: [22, 32]
     popularity: 0.72
     tags: [浓香, 鲜美, 家常]
     description: "鸡骨熬制浓汤，骨髓鲜香浓稠暖胃家常味美"
   - name: "鱼头汤"
-    image_url: "/img/dish/shanghai-72.svg"
+    image_url: "/img/dish/shanghai-72.png"
     category: "汤羹"
     price: [38, 58]
     popularity: 0.82
     tags: [浓白, 鲜美, 营养]
     description: "胖头鱼头煎后炖汤，汤白如奶鱼肉鲜甜营养"
   - name: "排骨莲藕汤"
-    image_url: "/img/dish/shanghai-73.svg"
+    image_url: "/img/dish/shanghai-73.png"
     category: "汤羹"
     price: [32, 48]
     popularity: 0.78
     tags: [清甜, 滋补, 慢炖]
     description: "排骨莲藕慢火炖煮，藕糯汤甜骨酥肉烂滋补"
   - name: "西湖牛肉羹（上海版）"
-    image_url: "/img/dish/shanghai-74.svg"
+    image_url: "/img/dish/shanghai-74.png"
     category: "汤羹"
     price: [28, 38]
     popularity: 0.75
     tags: [浓稠, 鲜香, 暖胃]
     description: "牛肉末豆腐蛋花勾芡，浓稠鲜香暖胃丝滑适口"
   - name: "鸡火鳖汤"
-    image_url: "/img/dish/shanghai-75.svg"
+    image_url: "/img/dish/shanghai-75.png"
     category: "汤羹"
     price: [48, 68]
     popularity: 0.80
     tags: [滋补, 鲜浓, 奢华]
     description: "老母鸡火腿甲鱼同炖，汤色金黄滋补浓鲜至极"
   - name: "老鸭汤"
-    image_url: "/img/dish/shanghai-76.svg"
+    image_url: "/img/dish/shanghai-76.png"
     category: "汤羹"
     price: [38, 58]
     popularity: 0.83
     tags: [清鲜, 滋补, 慢炖]
     description: "老鸭笋干慢炖，汤清味鲜鸭肉酥烂滋补养生"
   - name: "番茄蛋汤"
-    image_url: "/img/dish/shanghai-77.svg"
+    image_url: "/img/dish/shanghai-77.png"
     category: "汤羹"
     price: [18, 28]
     popularity: 0.70
     tags: [酸甜, 开胃, 家常]
     description: "番茄鸡蛋煮汤，酸甜开胃蛋花飘浮家常暖心"
   - name: "酸辣汤"
-    image_url: "/img/dish/shanghai-78.svg"
+    image_url: "/img/dish/shanghai-78.png"
     category: "汤羹"
     price: [18, 28]
     popularity: 0.73
     tags: [酸辣, 开胃, 经典]
     description: "豆腐丝木耳蛋花酸辣汤，酸辣开胃丝滑暖身"
   - name: "黄鱼羹"
-    image_url: "/img/dish/shanghai-79.svg"
+    image_url: "/img/dish/shanghai-79.png"
     category: "汤羹"
     price: [28, 42]
     popularity: 0.77
     tags: [鲜浓, 嫩滑, 经典]
     description: "黄鱼取肉勾芡成羹，鱼肉嫩滑汤鲜味浓丝丝入口"
   - name: "扁尖老鸭煲"
-    image_url: "/img/dish/shanghai-80.svg"
+    image_url: "/img/dish/shanghai-80.png"
     category: "汤羹"
     price: [42, 68]
     popularity: 0.81
@@ -573,105 +573,105 @@ dishes:
 
   # ========== 点心/主食（15道）==========
   - name: "生煎包"
-    image_url: "/img/dish/shanghai-81.svg"
+    image_url: "/img/dish/shanghai-81.png"
     category: "点心/主食"
     price: [18, 28]
     popularity: 0.97
     tags: [招牌, 必点, 底脆]
     description: "底部金黄酥脆肉馅鲜汤，咬一口汤汁四溢鲜香"
   - name: "小笼包"
-    image_url: "/img/dish/shanghai-82.svg"
+    image_url: "/img/dish/shanghai-82.png"
     category: "点心/主食"
     price: [22, 36]
     popularity: 0.96
     tags: [招牌, 必点, 皮薄汁多]
     description: "薄皮包裹鲜肉汤汁，轻咬一口满嘴鲜汤四溢"
   - name: "葱油拌面"
-    image_url: "/img/dish/shanghai-83.svg"
+    image_url: "/img/dish/shanghai-83.png"
     category: "点心/主食"
     price: [12, 18]
     popularity: 0.90
     tags: [葱香, 经典, 快捷]
     description: "细面拌入葱油酱汁，葱香浓郁面条爽滑简单极致"
   - name: "阳春面"
-    image_url: "/img/dish/shanghai-84.svg"
+    image_url: "/img/dish/shanghai-84.png"
     category: "点心/主食"
     price: [10, 16]
     popularity: 0.82
     tags: [清汤, 经典, 朴素]
     description: "清汤细面撒葱花，汤清味鲜朴素中的极致美味"
   - name: "大排面"
-    image_url: "/img/dish/shanghai-85.svg"
+    image_url: "/img/dish/shanghai-85.png"
     category: "点心/主食"
     price: [18, 28]
     popularity: 0.87
     tags: [浓香, 过瘾, 经典]
     description: "红烧大排盖浇面条，大排酥烂面条吸汁浓香过瘾"
   - name: "辣肉面"
-    image_url: "/img/dish/shanghai-86.svg"
+    image_url: "/img/dish/shanghai-86.png"
     category: "点心/主食"
     price: [16, 24]
     popularity: 0.84
     tags: [微辣, 咸鲜, 过瘾]
     description: "辣肉浇头盖面，微辣咸鲜肉糜酥香面条入味"
   - name: "鲜肉月饼"
-    image_url: "/img/dish/shanghai-87.svg"
+    image_url: "/img/dish/shanghai-87.png"
     category: "点心/主食"
     price: [8, 14]
     popularity: 0.91
     tags: [酥皮, 鲜肉, 时令]
     description: "酥皮包裹鲜肉烤制，层层酥脆肉汁鲜香四溢"
   - name: "蟹壳黄"
-    image_url: "/img/dish/shanghai-88.svg"
+    image_url: "/img/dish/shanghai-88.png"
     category: "点心/主食"
     price: [6, 10]
     popularity: 0.78
     tags: [酥脆, 咸香, 经典]
     description: "芝麻酥饼形似蟹壳，外酥里软咸香酥脆层次分明"
   - name: "粢饭团"
-    image_url: "/img/dish/shanghai-89.svg"
+    image_url: "/img/dish/shanghai-89.png"
     category: "点心/主食"
     price: [8, 14]
     popularity: 0.86
     tags: [软糯, 经典, 早餐]
     description: "糯米包裹油条肉松，软糯酥脆咸香交织饱腹满足"
   - name: "油条"
-    image_url: "/img/dish/shanghai-90.svg"
+    image_url: "/img/dish/shanghai-90.png"
     category: "点心/主食"
     price: [4, 8]
     popularity: 0.80
     tags: [酥脆, 经典, 早餐]
     description: "金黄油条外酥内软，配豆浆蘸酱油地道上海味"
   - name: "葱油饼"
-    image_url: "/img/dish/shanghai-91.svg"
+    image_url: "/img/dish/shanghai-91.png"
     category: "点心/主食"
     price: [6, 12]
     popularity: 0.83
     tags: [葱香, 酥脆, 经典]
     description: "面团裹葱花煎至金黄，层层酥脆葱香扑鼻诱人"
   - name: "擂沙圆"
-    image_url: "/img/dish/shanghai-92.svg"
+    image_url: "/img/dish/shanghai-92.png"
     category: "点心/主食"
     price: [12, 18]
     popularity: 0.72
     tags: [甜糯, 传统, 花生]
     description: "汤圆滚上干豆沙粉，甜糯细腻花生香浓传统点心"
   - name: "条头糕"
-    image_url: "/img/dish/shanghai-93.svg"
+    image_url: "/img/dish/shanghai-93.png"
     category: "点心/主食"
     price: [10, 16]
     popularity: 0.76
     tags: [甜糯, 传统, 豆沙]
     description: "糯米条裹豆沙馅，软糯甜香细腻绵密传统糕点"
   - name: "排骨年糕"
-    image_url: "/img/dish/shanghai-94.svg"
+    image_url: "/img/dish/shanghai-94.png"
     category: "点心/主食"
     price: [18, 28]
     popularity: 0.88
     tags: [浓香, 经典, 必点]
     description: "炸排骨配软糯年糕，甜酱裹挂排骨酥脆年糕软糯"
   - name: "黄桥烧饼"
-    image_url: "/img/dish/shanghai-95.svg"
+    image_url: "/img/dish/shanghai-95.png"
     category: "点心/主食"
     price: [8, 14]
     popularity: 0.74
@@ -680,91 +680,91 @@ dishes:
 
   # ========== 时蔬素菜（13道）==========
   - name: "油焖笋"
-    image_url: "/img/dish/shanghai-96.svg"
+    image_url: "/img/dish/shanghai-96.png"
     category: "时蔬素菜"
     price: [28, 42]
     popularity: 0.85
     tags: [油焖, 鲜嫩, 时令]
     description: "春笋油焖浓酱，笋肉脆嫩鲜甜酱香浓郁时令味"
   - name: "烤麸"
-    image_url: "/img/dish/shanghai-97.svg"
+    image_url: "/img/dish/shanghai-97.png"
     category: "时蔬素菜"
     price: [22, 32]
     popularity: 0.80
     tags: [甜咸, 入味, 素食]
     description: "烤麸烧制吸满汤汁，软弹多汁甜咸适口素中荤味"
   - name: "草头圈子"
-    image_url: "/img/dish/shanghai-98.svg"
+    image_url: "/img/dish/shanghai-98.png"
     category: "时蔬素菜"
     price: [38, 58]
     popularity: 0.83
     tags: [浓油赤酱, 经典, 招牌]
     description: "大肠圈子配草头红烧，肥而不腻草头解腻经典"
   - name: "酒香草头"
-    image_url: "/img/dish/shanghai-99.svg"
+    image_url: "/img/dish/shanghai-99.png"
     category: "时蔬素菜"
     price: [22, 32]
     popularity: 0.77
     tags: [酒香, 清鲜, 时令]
     description: "草头旺火快炒淋白酒，酒香四溢嫩绿清鲜时令"
   - name: "毛豆面筋"
-    image_url: "/img/dish/shanghai-100.svg"
+    image_url: "/img/dish/shanghai-100.png"
     category: "时蔬素菜"
     price: [18, 28]
     popularity: 0.68
     tags: [咸鲜, 家常, 素食]
     description: "毛豆与面筋同炒，面筋吸汁毛豆鲜嫩咸鲜家常"
   - name: "素蟹粉"
-    image_url: "/img/dish/shanghai-101.svg"
+    image_url: "/img/dish/shanghai-101.png"
     category: "时蔬素菜"
     price: [28, 42]
     popularity: 0.75
     tags: [仿真蟹味, 素食, 精致]
     description: "土豆胡萝卜模拟蟹粉，色泽金黄口感细腻以假乱真"
   - name: "糖醋藕片"
-    image_url: "/img/dish/shanghai-102.svg"
+    image_url: "/img/dish/shanghai-102.png"
     category: "时蔬素菜"
     price: [18, 28]
     popularity: 0.71
     tags: [酸甜, 脆嫩, 爽口]
     description: "藕片糖醋快炒，脆嫩爽口酸甜适度清爽开胃宜人"
   - name: "香菇青菜"
-    image_url: "/img/dish/shanghai-103.svg"
+    image_url: "/img/dish/shanghai-103.png"
     category: "时蔬素菜"
     price: [18, 26]
     popularity: 0.69
     tags: [清淡, 鲜香, 家常]
     description: "青菜香菇同炒，菜翠菇滑清淡鲜美营养健康宜人"
   - name: "四季豆"
-    image_url: "/img/dish/shanghai-104.svg"
+    image_url: "/img/dish/shanghai-104.png"
     category: "时蔬素菜"
     price: [18, 26]
     popularity: 0.66
     tags: [咸鲜, 脆嫩, 家常]
     description: "四季豆干煸或清炒，翠绿脆嫩咸鲜入味家常爽口"
   - name: "红烧茄子"
-    image_url: "/img/dish/shanghai-105.svg"
+    image_url: "/img/dish/shanghai-105.png"
     category: "时蔬素菜"
     price: [18, 28]
     popularity: 0.73
     tags: [浓油赤酱, 软糯, 下饭]
     description: "茄子红烧焖透，软糯入味酱汁浓郁咸甜下饭一绝"
   - name: "茭白肉丝"
-    image_url: "/img/dish/shanghai-106.svg"
+    image_url: "/img/dish/shanghai-106.png"
     category: "时蔬素菜"
     price: [22, 32]
     popularity: 0.72
     tags: [清鲜, 脆嫩, 时令]
     description: "茭白切丝配肉丝快炒，脆嫩清甜鲜香爽口时令佳蔬"
   - name: "蒜蓉空心菜"
-    image_url: "/img/dish/shanghai-107.svg"
+    image_url: "/img/dish/shanghai-107.png"
     category: "时蔬素菜"
     price: [18, 28]
     popularity: 0.69
     tags: [蒜香, 翠绿, 夏令]
     description: "空心菜蒜蓉旺火快炒，翠绿鲜嫩蒜香浓郁夏令爽口"
   - name: "韭菜炒鸡蛋"
-    image_url: "/img/dish/shanghai-108.svg"
+    image_url: "/img/dish/shanghai-108.png"
     category: "时蔬素菜"
     price: [16, 24]
     popularity: 0.67
@@ -773,84 +773,84 @@ dishes:
 
   # ========== 甜品饮品（12道）==========
   - name: "桂花酒酿圆子"
-    image_url: "/img/dish/shanghai-109.svg"
+    image_url: "/img/dish/shanghai-109.png"
     category: "甜品饮品"
     price: [12, 18]
     popularity: 0.88
     tags: [甜香, 桂花, 经典]
     description: "小圆子酒酿煮制桂花点缀，甜香暖糯酒香宜人"
   - name: "赤豆元宵"
-    image_url: "/img/dish/shanghai-110.svg"
+    image_url: "/img/dish/shanghai-110.png"
     category: "甜品饮品"
     price: [12, 18]
     popularity: 0.84
     tags: [甜糯, 赤豆, 传统]
     description: "赤豆汤煮小元宵，豆沙绵密元宵软糯甜香暖胃"
   - name: "双酿团"
-    image_url: "/img/dish/shanghai-111.svg"
+    image_url: "/img/dish/shanghai-111.png"
     category: "甜品饮品"
     price: [8, 14]
     popularity: 0.72
     tags: [甜糯, 传统, 双色]
     description: "糯米团裹双色馅料，甜糯绵密双色双味传统点心"
   - name: "杨梅干"
-    image_url: "/img/dish/shanghai-112.svg"
+    image_url: "/img/dish/shanghai-112.png"
     category: "甜品饮品"
     price: [8, 14]
     popularity: 0.65
     tags: [酸甜, 零食, 传统]
     description: "杨梅糖渍风干，酸甜适口生津开胃回味悠长"
   - name: "绿豆汤"
-    image_url: "/img/dish/shanghai-113.svg"
+    image_url: "/img/dish/shanghai-113.png"
     category: "甜品饮品"
     price: [8, 14]
     popularity: 0.78
     tags: [清凉, 甜糯, 夏令]
     description: "绿豆百合煮至开花，清凉解暑甜糯爽口夏日必备"
   - name: "桂花糯米藕"
-    image_url: "/img/dish/shanghai-114.svg"
+    image_url: "/img/dish/shanghai-114.png"
     category: "甜品饮品"
     price: [18, 28]
     popularity: 0.82
     tags: [甜糯, 桂花, 经典]
     description: "藕孔塞糯米蒸煮淋桂花蜜，甜糯拉丝花香迷人"
   - name: "梨膏糖"
-    image_url: "/img/dish/shanghai-115.svg"
+    image_url: "/img/dish/shanghai-115.png"
     category: "甜品饮品"
     price: [10, 16]
     popularity: 0.67
     tags: [清甜, 传统, 润喉]
     description: "梨汁熬制传统糖果，清甜润喉生津止咳老上海记忆"
   - name: "鲜榨果汁"
-    image_url: "/img/dish/shanghai-116.svg"
+    image_url: "/img/dish/shanghai-116.png"
     category: "甜品饮品"
     price: [18, 28]
     popularity: 0.74
     tags: [鲜榨, 健康, 清爽]
     description: "当季新鲜水果现榨，原汁原味健康清爽维C满满"
   - name: "酸梅汤"
-    image_url: "/img/dish/shanghai-117.svg"
+    image_url: "/img/dish/shanghai-117.png"
     category: "甜品饮品"
     price: [8, 14]
     popularity: 0.80
     tags: [酸爽, 解腻, 传统]
     description: "乌梅山楂桂花煮制，酸甜清凉解腻消暑传统饮品"
   - name: "椰汁西米露"
-    image_url: "/img/dish/shanghai-118.svg"
+    image_url: "/img/dish/shanghai-118.png"
     category: "甜品饮品"
     price: [14, 22]
     popularity: 0.76
     tags: [香甜, 椰香, 清爽]
     description: "西米煮透椰汁浸泡，Q弹爽滑椰香浓郁清甜解暑"
   - name: "酒酿饼"
-    image_url: "/img/dish/shanghai-119.svg"
+    image_url: "/img/dish/shanghai-119.png"
     category: "甜品饮品"
     price: [8, 14]
     popularity: 0.70
     tags: [酒香, 甜糯, 传统]
     description: "酒酿和面烤制小饼，外酥内软酒香微甜传统糕点"
   - name: "桂花糕"
-    image_url: "/img/dish/shanghai-120.svg"
+    image_url: "/img/dish/shanghai-120.png"
     category: "甜品饮品"
     price: [12, 18]
     popularity: 0.74

@@ -180,7 +180,25 @@ watch(() => route.query, () => {
   loadResults()
 })
 
-watch(filters, () => {
+watch(filters, (newVal, oldVal) => {
+  // Determine which filter changed by comparing old vs new values
+  const filterType =
+    newVal.cuisine !== oldVal.cuisine ? 'cuisine' :
+    newVal.priceLevel !== oldVal.priceLevel ? 'price_level' :
+    newVal.district !== oldVal.district ? 'district' : 'unknown'
+  const filterValue =
+    filterType === 'cuisine' ? newVal.cuisine :
+    filterType === 'price_level' ? newVal.priceLevel :
+    filterType === 'district' ? newVal.district : ''
+  tracker?.track('filter_change', {
+    extra_data: {
+      filter_type: filterType,
+      filter_value: filterValue,
+      cuisine: newVal.cuisine,
+      price_level: newVal.priceLevel,
+      district: newVal.district
+    }
+  })
   currentPage.value = 1
   loadResults()
 }, { deep: true })

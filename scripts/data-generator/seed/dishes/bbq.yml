@@ -2,700 +2,700 @@
 cuisine: 烧烤
 dishes:
   - name: "烤羊肉串"
-    image_url: "/img/dish/bbq-01.svg"
+    image_url: "/img/dish/bbq-01.png"
     category: "肉类"
     price: [4, 8]
     popularity: 0.95
     tags: [招牌, 经典, 必点]
     description: "炭烤羊肉串肥瘦相间，孜然辣椒焦香四溢"
   - name: "烤牛肉串"
-    image_url: "/img/dish/bbq-02.svg"
+    image_url: "/img/dish/bbq-02.png"
     category: "肉类"
     price: [5, 10]
     popularity: 0.88
     tags: [招牌, 经典, 嫩]
     description: "炭烤牛肉串鲜嫩多汁，孜然辣椒"
   - name: "烤鸡翅"
-    image_url: "/img/dish/bbq-03.svg"
+    image_url: "/img/dish/bbq-03.png"
     category: "肉类"
     price: [8, 14]
     popularity: 0.9
     tags: [招牌, 经典, 香]
     description: "烤鸡翅外焦里嫩，蜜汁或麻辣"
   - name: "烤鸡腿"
-    image_url: "/img/dish/bbq-04.svg"
+    image_url: "/img/dish/bbq-04.png"
     category: "肉类"
     price: [10, 18]
     popularity: 0.82
     tags: [经典, 香, 肉厚]
     description: "烤鸡腿肉厚多汁，蜜汁甜香"
   - name: "烤鸡爪"
-    image_url: "/img/dish/bbq-05.svg"
+    image_url: "/img/dish/bbq-05.png"
     category: "肉类"
     price: [6, 12]
     popularity: 0.78
     tags: [招牌, 胶原, 糯]
     description: "烤鸡爪软糯入味，胶原满满"
   - name: "烤鸡胗"
-    image_url: "/img/dish/bbq-06.svg"
+    image_url: "/img/dish/bbq-06.png"
     category: "肉类"
     price: [5, 10]
     popularity: 0.76
     tags: [脆, 经典, 香]
     description: "烤鸡胗改刀入味，脆爽可口"
   - name: "烤鸡心"
-    image_url: "/img/dish/bbq-07.svg"
+    image_url: "/img/dish/bbq-07.png"
     category: "肉类"
     price: [4, 8]
     popularity: 0.68
     tags: [经典, 嫩, 弹]
     description: "烤鸡心嫩滑弹牙，孜然提味"
   - name: "烤猪蹄"
-    image_url: "/img/dish/bbq-08.svg"
+    image_url: "/img/dish/bbq-08.png"
     category: "肉类"
     price: [12, 22]
     popularity: 0.8
     tags: [招牌, 胶原, 糯]
     description: "烤猪蹄外焦里糯，胶原满满香辣"
   - name: "烤五花肉"
-    image_url: "/img/dish/bbq-09.svg"
+    image_url: "/img/dish/bbq-09.png"
     category: "肉类"
     price: [6, 12]
     popularity: 0.84
     tags: [招牌, 经典, 香]
     description: "烤五花肉油脂焦香，配生菜解腻"
   - name: "烤排骨"
-    image_url: "/img/dish/bbq-10.svg"
+    image_url: "/img/dish/bbq-10.png"
     category: "肉类"
     price: [10, 18]
     popularity: 0.82
     tags: [招牌, 经典, 香]
     description: "烤猪排骨蜜汁甜香，骨肉分离"
   - name: "烤猪皮"
-    image_url: "/img/dish/bbq-11.svg"
+    image_url: "/img/dish/bbq-11.png"
     category: "肉类"
     price: [4, 8]
     popularity: 0.66
     tags: [Q弹, 胶原, 特色]
     description: "烤猪皮Q弹有嚼劲，胶原蛋白"
   - name: "烤猪腰"
-    image_url: "/img/dish/bbq-12.svg"
+    image_url: "/img/dish/bbq-12.png"
     category: "肉类"
     price: [6, 12]
     popularity: 0.68
     tags: [嫩, 特色, 经典]
     description: "烤猪腰去腥处理，嫩滑可口"
   - name: "烤牛板筋"
-    image_url: "/img/dish/bbq-13.svg"
+    image_url: "/img/dish/bbq-13.png"
     category: "肉类"
     price: [6, 12]
     popularity: 0.74
     tags: [招牌, 弹, 特色]
     description: "烤牛板筋劲道弹牙，越嚼越香"
   - name: "烤牛舌"
-    image_url: "/img/dish/bbq-14.svg"
+    image_url: "/img/dish/bbq-14.png"
     category: "肉类"
     price: [10, 20]
     popularity: 0.76
     tags: [嫩, 招牌, 厚切]
     description: "烤牛舌厚切嫩滑，口感一流"
   - name: "烤牛肚"
-    image_url: "/img/dish/bbq-15.svg"
+    image_url: "/img/dish/bbq-15.png"
     category: "肉类"
     price: [6, 12]
     popularity: 0.7
     tags: [脆, 经典, 特色]
     description: "烤牛肚爽脆，蘸辣酱更佳"
   - name: "烤羊腰"
-    image_url: "/img/dish/bbq-16.svg"
+    image_url: "/img/dish/bbq-16.png"
     category: "肉类"
     price: [10, 18]
     popularity: 0.72
     tags: [特色, 嫩, 经典]
     description: "烤羊腰鲜嫩，男士最爱"
   - name: "烤羊蹄"
-    image_url: "/img/dish/bbq-17.svg"
+    image_url: "/img/dish/bbq-17.png"
     category: "肉类"
     price: [8, 16]
     popularity: 0.66
     tags: [胶原, 糯, 特色]
     description: "烤羊蹄软糯入味，孜然香"
   - name: "烤羊排"
-    image_url: "/img/dish/bbq-18.svg"
+    image_url: "/img/dish/bbq-18.png"
     category: "肉类"
     price: [16, 32]
     popularity: 0.88
     tags: [招牌, 经典, 高档]
     description: "烤羊排外焦里嫩，羊肉鲜香不膻"
   - name: "烤羊腿"
-    image_url: "/img/dish/bbq-19.svg"
+    image_url: "/img/dish/bbq-19.png"
     category: "肉类"
     price: [28, 48]
     popularity: 0.8
     tags: [招牌, 高档, 经典]
     description: "烤羊腿整只烤制，外焦里嫩手撕"
   - name: "烤马步鱼"
-    image_url: "/img/dish/bbq-20.svg"
+    image_url: "/img/dish/bbq-20.png"
     category: "肉类"
     price: [8, 16]
     popularity: 0.62
     tags: [鲜, 特色, 干香]
     description: "烤马步鱼干香鲜美，配啤酒绝佳"
   - name: "烤鹌鹑"
-    image_url: "/img/dish/bbq-21.svg"
+    image_url: "/img/dish/bbq-21.png"
     category: "肉类"
     price: [8, 14]
     popularity: 0.6
     tags: [特色, 香, 整只]
     description: "烤鹌鹑皮脆肉嫩，整只啃食"
   - name: "烤兔腿"
-    image_url: "/img/dish/bbq-22.svg"
+    image_url: "/img/dish/bbq-22.png"
     category: "肉类"
     price: [10, 18]
     popularity: 0.62
     tags: [特色, 香, 嫩]
     description: "烤兔腿肉质细嫩，麻辣孜然"
   - name: "烤鸭脖"
-    image_url: "/img/dish/bbq-23.svg"
+    image_url: "/img/dish/bbq-23.png"
     category: "肉类"
     price: [6, 10]
     popularity: 0.66
     tags: [经典, 香, 啃]
     description: "烤鸭脖越啃越香，麻辣入味"
   - name: "烤火腿肠"
-    image_url: "/img/dish/bbq-24.svg"
+    image_url: "/img/dish/bbq-24.png"
     category: "肉类"
     price: [3, 6]
     popularity: 0.74
     tags: [经典, 平价, 香]
     description: "烤火腿肠外焦里嫩，童年味道"
   - name: "烤培根金针菇卷"
-    image_url: "/img/dish/bbq-25.svg"
+    image_url: "/img/dish/bbq-25.png"
     category: "肉类"
     price: [6, 12]
     popularity: 0.78
     tags: [招牌, 鲜, 卷]
     description: "培根卷金针菇烤制，咸鲜多汁"
   - name: "烤韭菜"
-    image_url: "/img/dish/bbq-26.svg"
+    image_url: "/img/dish/bbq-26.png"
     category: "蔬菜"
     price: [4, 8]
     popularity: 0.82
     tags: [招牌, 经典, 素]
     description: "烤韭菜蒜蓉辣酱，鲜嫩多汁"
   - name: "烤茄子"
-    image_url: "/img/dish/bbq-27.svg"
+    image_url: "/img/dish/bbq-27.png"
     category: "蔬菜"
     price: [6, 12]
     popularity: 0.88
     tags: [招牌, 经典, 素]
     description: "烤茄子蒜蓉粉丝，软糯入味"
   - name: "烤金针菇"
-    image_url: "/img/dish/bbq-28.svg"
+    image_url: "/img/dish/bbq-28.png"
     category: "蔬菜"
     price: [5, 10]
     popularity: 0.84
     tags: [招牌, 经典, 素]
     description: "烤金针菇蒜蓉辣酱，鲜嫩多汁"
   - name: "烤土豆片"
-    image_url: "/img/dish/bbq-29.svg"
+    image_url: "/img/dish/bbq-29.png"
     category: "蔬菜"
     price: [4, 8]
     popularity: 0.8
     tags: [经典, 素, 粉]
     description: "烤土豆片焦香软糯，孜然辣酱"
   - name: "烤藕片"
-    image_url: "/img/dish/bbq-30.svg"
+    image_url: "/img/dish/bbq-30.png"
     category: "蔬菜"
     price: [4, 8]
     popularity: 0.76
     tags: [脆, 素, 经典]
     description: "烤藕片脆嫩，孜然辣椒提味"
   - name: "烤玉米"
-    image_url: "/img/dish/bbq-31.svg"
+    image_url: "/img/dish/bbq-31.png"
     category: "蔬菜"
     price: [6, 12]
     popularity: 0.8
     tags: [招牌, 甜, 经典]
     description: "烤玉米金黄微焦，甜香四溢"
   - name: "烤香菇"
-    image_url: "/img/dish/bbq-32.svg"
+    image_url: "/img/dish/bbq-32.png"
     category: "蔬菜"
     price: [4, 8]
     popularity: 0.78
     tags: [经典, 素, 鲜]
     description: "烤香菇伞中蒜蓉，鲜嫩多汁"
   - name: "烤青椒"
-    image_url: "/img/dish/bbq-33.svg"
+    image_url: "/img/dish/bbq-33.png"
     category: "蔬菜"
     price: [3, 6]
     popularity: 0.72
     tags: [经典, 素, 辣]
     description: "烤青椒虎皮焦香，微辣解腻"
   - name: "烤四季豆"
-    image_url: "/img/dish/bbq-34.svg"
+    image_url: "/img/dish/bbq-34.png"
     category: "蔬菜"
     price: [4, 8]
     popularity: 0.68
     tags: [素, 经典, 脆]
     description: "烤四季豆焦香脆嫩"
   - name: "烤娃娃菜"
-    image_url: "/img/dish/bbq-35.svg"
+    image_url: "/img/dish/bbq-35.png"
     category: "蔬菜"
     price: [4, 8]
     popularity: 0.66
     tags: [素, 甜, 经典]
     description: "烤娃娃菜蒜蓉，清甜多汁"
   - name: "烤花菜"
-    image_url: "/img/dish/bbq-36.svg"
+    image_url: "/img/dish/bbq-36.png"
     category: "蔬菜"
     price: [4, 8]
     popularity: 0.7
     tags: [经典, 素, 焦]
     description: "烤花菜焦香边缘微糊味美"
   - name: "烤大蒜"
-    image_url: "/img/dish/bbq-37.svg"
+    image_url: "/img/dish/bbq-37.png"
     category: "蔬菜"
     price: [3, 6]
     popularity: 0.64
     tags: [特色, 素, 软糯]
     description: "烤大蒜外焦内软，甜香无冲味"
   - name: "烤尖椒"
-    image_url: "/img/dish/bbq-38.svg"
+    image_url: "/img/dish/bbq-38.png"
     category: "蔬菜"
     price: [3, 6]
     popularity: 0.66
     tags: [辣, 素, 经典]
     description: "烤尖椒虎皮，配皮蛋更佳"
   - name: "烤洋葱"
-    image_url: "/img/dish/bbq-39.svg"
+    image_url: "/img/dish/bbq-39.png"
     category: "蔬菜"
     price: [3, 6]
     popularity: 0.62
     tags: [素, 甜, 经典]
     description: "烤洋葱焦香甜软，解腻"
   - name: "烤红薯"
-    image_url: "/img/dish/bbq-40.svg"
+    image_url: "/img/dish/bbq-40.png"
     category: "蔬菜"
     price: [6, 12]
     popularity: 0.78
     tags: [甜, 经典, 暖]
     description: "烤红薯流蜜，甜香软糯冬季最爱"
   - name: "烤生蚝"
-    image_url: "/img/dish/bbq-41.svg"
+    image_url: "/img/dish/bbq-41.png"
     category: "海鲜"
     price: [8, 16]
     popularity: 0.92
     tags: [招牌, 经典, 鲜]
     description: "蒜蓉烤生蚝鲜嫩多汁，蒜香四溢"
   - name: "烤扇贝"
-    image_url: "/img/dish/bbq-42.svg"
+    image_url: "/img/dish/bbq-42.png"
     category: "海鲜"
     price: [8, 16]
     popularity: 0.86
     tags: [招牌, 经典, 鲜]
     description: "蒜蓉粉丝烤扇贝，鲜美多汁"
   - name: "烤大虾"
-    image_url: "/img/dish/bbq-43.svg"
+    image_url: "/img/dish/bbq-43.png"
     category: "海鲜"
     price: [10, 20]
     popularity: 0.84
     tags: [招牌, 鲜, 弹]
     description: "烤大虾盐焗或蒜蓉，虾肉弹牙"
   - name: "烤鱿鱼"
-    image_url: "/img/dish/bbq-44.svg"
+    image_url: "/img/dish/bbq-44.png"
     category: "海鲜"
     price: [8, 16]
     popularity: 0.82
     tags: [招牌, 经典, 鲜]
     description: "烤鱿鱼整只或切圈，酱香弹牙"
   - name: "烤鲳鱼"
-    image_url: "/img/dish/bbq-45.svg"
+    image_url: "/img/dish/bbq-45.png"
     category: "海鲜"
     price: [8, 16]
     popularity: 0.7
     tags: [鲜, 经典, 香]
     description: "烤鲳鱼鱼皮焦脆，鱼肉鲜嫩"
   - name: "烤秋刀鱼"
-    image_url: "/img/dish/bbq-46.svg"
+    image_url: "/img/dish/bbq-46.png"
     category: "海鲜"
     price: [8, 14]
     popularity: 0.72
     tags: [经典, 鲜, 盐烤]
     description: "烤秋刀鱼微苦回甘，柠檬解腻"
   - name: "烤鳕鱼"
-    image_url: "/img/dish/bbq-47.svg"
+    image_url: "/img/dish/bbq-47.png"
     category: "海鲜"
     price: [12, 24]
     popularity: 0.68
     tags: [鲜, 嫩, 高档]
     description: "烤鳕鱼肉质细嫩，柠檬黄油"
   - name: "烤黄花鱼"
-    image_url: "/img/dish/bbq-48.svg"
+    image_url: "/img/dish/bbq-48.png"
     category: "海鲜"
     price: [10, 20]
     popularity: 0.72
     tags: [鲜, 经典, 香]
     description: "烤黄花鱼肉质蒜瓣，鲜美"
   - name: "烤带鱼"
-    image_url: "/img/dish/bbq-49.svg"
+    image_url: "/img/dish/bbq-49.png"
     category: "海鲜"
     price: [8, 16]
     popularity: 0.66
     tags: [经典, 鲜, 香]
     description: "烤带鱼外酥里嫩，刺少肉鲜"
   - name: "烤多春鱼"
-    image_url: "/img/dish/bbq-50.svg"
+    image_url: "/img/dish/bbq-50.png"
     category: "海鲜"
     price: [6, 12]
     popularity: 0.64
     tags: [多籽, 香, 经典]
     description: "烤多春鱼满籽，香酥可口"
   - name: "烤鱿鱼须"
-    image_url: "/img/dish/bbq-51.svg"
+    image_url: "/img/dish/bbq-51.png"
     category: "海鲜"
     price: [6, 12]
     popularity: 0.78
     tags: [经典, 弹, 香]
     description: "烤鱿鱼须焦香弹牙，辣酱更佳"
   - name: "烤蛏子"
-    image_url: "/img/dish/bbq-52.svg"
+    image_url: "/img/dish/bbq-52.png"
     category: "海鲜"
     price: [8, 16]
     popularity: 0.68
     tags: [鲜, 嫩, 经典]
     description: "烤蛏子蒜蓉辣酱，鲜嫩多汁"
   - name: "烤海螺"
-    image_url: "/img/dish/bbq-53.svg"
+    image_url: "/img/dish/bbq-53.png"
     category: "海鲜"
     price: [10, 20]
     popularity: 0.66
     tags: [鲜, 特色, 弹]
     description: "烤海螺肉厚弹牙，蒜蓉酱"
   - name: "烤龙虾"
-    image_url: "/img/dish/bbq-54.svg"
+    image_url: "/img/dish/bbq-54.png"
     category: "海鲜"
     price: [28, 58]
     popularity: 0.64
     tags: [高档, 鲜, 招牌]
     description: "烤龙虾黄油蒜蓉，虾肉弹牙"
   - name: "烤面包片"
-    image_url: "/img/dish/bbq-55.svg"
+    image_url: "/img/dish/bbq-55.png"
     category: "主食"
     price: [3, 6]
     popularity: 0.78
     tags: [经典, 主食, 酥]
     description: "烤面包片蜂蜜炼乳，酥脆甜香"
   - name: "烤馒头片"
-    image_url: "/img/dish/bbq-56.svg"
+    image_url: "/img/dish/bbq-56.png"
     category: "主食"
     price: [3, 6]
     popularity: 0.76
     tags: [经典, 主食, 脆]
     description: "烤馒头片焦脆，孜然辣酱"
   - name: "烤年糕"
-    image_url: "/img/dish/bbq-57.svg"
+    image_url: "/img/dish/bbq-57.png"
     category: "主食"
     price: [4, 8]
     popularity: 0.7
     tags: [糯, 主食, 经典]
     description: "烤年糕外脆里糯，红糖或辣酱"
   - name: "烤烧饼"
-    image_url: "/img/dish/bbq-58.svg"
+    image_url: "/img/dish/bbq-58.png"
     category: "主食"
     price: [4, 8]
     popularity: 0.68
     tags: [酥, 主食, 经典]
     description: "烤烧饼层层酥脆，夹肉更佳"
   - name: "烤饭团"
-    image_url: "/img/dish/bbq-59.svg"
+    image_url: "/img/dish/bbq-59.png"
     category: "主食"
     price: [5, 10]
     popularity: 0.64
     tags: [经典, 主食, 日式]
     description: "烤饭团外层焦脆，酱油香"
   - name: "冷面"
-    image_url: "/img/dish/bbq-60.svg"
+    image_url: "/img/dish/bbq-60.png"
     category: "主食"
     price: [10, 18]
     popularity: 0.76
     tags: [经典, 主食, 解腻]
     description: "冷面冰爽酸甜，烧烤解腻绝配"
   - name: "炒方便面"
-    image_url: "/img/dish/bbq-61.svg"
+    image_url: "/img/dish/bbq-61.png"
     category: "主食"
     price: [8, 14]
     popularity: 0.72
     tags: [经典, 主食, 流行]
     description: "炒方便面加蛋加肠，烧烤主食"
   - name: "砂锅粥"
-    image_url: "/img/dish/bbq-62.svg"
+    image_url: "/img/dish/bbq-62.png"
     category: "主食"
     price: [14, 26]
     popularity: 0.7
     tags: [鲜, 暖, 主食]
     description: "砂锅粥现熬，鲜美暖胃烧烤搭档"
   - name: "疙瘩汤"
-    image_url: "/img/dish/bbq-63.svg"
+    image_url: "/img/dish/bbq-63.png"
     category: "主食"
     price: [8, 14]
     popularity: 0.64
     tags: [经典, 家常, 暖]
     description: "疙瘩汤番茄鸡蛋，暖心暖胃"
   - name: "紫菜蛋花汤"
-    image_url: "/img/dish/bbq-64.svg"
+    image_url: "/img/dish/bbq-64.png"
     category: "主食"
     price: [6, 10]
     popularity: 0.66
     tags: [经典, 清淡, 鲜]
     description: "紫菜蛋花汤清淡鲜美，烧烤伴侣"
   - name: "啤酒"
-    image_url: "/img/dish/bbq-65.svg"
+    image_url: "/img/dish/bbq-65.png"
     category: "饮品"
     price: [8, 16]
     popularity: 0.9
     tags: [招牌, 经典, 必备]
     description: "冰镇啤酒，烧烤最佳搭档"
   - name: "雪花啤酒"
-    image_url: "/img/dish/bbq-66.svg"
+    image_url: "/img/dish/bbq-66.png"
     category: "饮品"
     price: [6, 12]
     popularity: 0.86
     tags: [经典, 国产, 冰爽]
     description: "雪花啤酒清爽，畅饮不醉"
   - name: "青岛啤酒"
-    image_url: "/img/dish/bbq-67.svg"
+    image_url: "/img/dish/bbq-67.png"
     category: "饮品"
     price: [8, 14]
     popularity: 0.88
     tags: [经典, 国产, 招牌]
     description: "青岛啤酒百年经典，醇厚爽口"
   - name: "哈尔滨啤酒"
-    image_url: "/img/dish/bbq-68.svg"
+    image_url: "/img/dish/bbq-68.png"
     category: "饮品"
     price: [6, 12]
     popularity: 0.78
     tags: [经典, 国产, 冰爽]
     description: "哈尔滨啤酒冰爽，东北烧烤标配"
   - name: "扎啤"
-    image_url: "/img/dish/bbq-69.svg"
+    image_url: "/img/dish/bbq-69.png"
     category: "饮品"
     price: [10, 20]
     popularity: 0.8
     tags: [经典, 现打, 冰爽]
     description: "鲜扎啤泡沫丰富，口感醇厚"
   - name: "白酒"
-    image_url: "/img/dish/bbq-70.svg"
+    image_url: "/img/dish/bbq-70.png"
     category: "饮品"
     price: [12, 28]
     popularity: 0.72
     tags: [经典, 高度, 暖身]
     description: "二锅头白酒小酌，烧烤绝配"
   - name: "江小白"
-    image_url: "/img/dish/bbq-71.svg"
+    image_url: "/img/dish/bbq-71.png"
     category: "饮品"
     price: [10, 20]
     popularity: 0.68
     tags: [白酒, 年轻, 流行]
     description: "江小白小瓶白酒，轻松微醺"
   - name: "雪碧"
-    image_url: "/img/dish/bbq-72.svg"
+    image_url: "/img/dish/bbq-72.png"
     category: "饮品"
     price: [5, 10]
     popularity: 0.82
     tags: [经典, 碳酸, 冰爽]
     description: "雪碧冰爽柠檬味，烧烤解辣"
   - name: "可乐"
-    image_url: "/img/dish/bbq-73.svg"
+    image_url: "/img/dish/bbq-73.png"
     category: "饮品"
     price: [5, 10]
     popularity: 0.84
     tags: [经典, 碳酸, 冰爽]
     description: "冰镇可乐，烧烤畅饮"
   - name: "酸梅汤"
-    image_url: "/img/dish/bbq-74.svg"
+    image_url: "/img/dish/bbq-74.png"
     category: "饮品"
     price: [6, 12]
     popularity: 0.8
     tags: [解腻, 酸, 经典]
     description: "酸梅汤酸甜解腻，烧烤必备"
   - name: "凉茶"
-    image_url: "/img/dish/bbq-75.svg"
+    image_url: "/img/dish/bbq-75.png"
     category: "饮品"
     price: [6, 10]
     popularity: 0.74
     tags: [凉茶, 降火, 经典]
     description: "凉茶降火解腻，怕上火喝"
   - name: "椰汁"
-    image_url: "/img/dish/bbq-76.svg"
+    image_url: "/img/dish/bbq-76.png"
     category: "饮品"
     price: [8, 14]
     popularity: 0.7
     tags: [甜, 清爽, 健康]
     description: "椰汁清甜解腻，烧烤伴侣"
   - name: "柠檬水"
-    image_url: "/img/dish/bbq-77.svg"
+    image_url: "/img/dish/bbq-77.png"
     category: "饮品"
     price: [4, 8]
     popularity: 0.72
     tags: [清爽, 经典, 解渴]
     description: "柠檬水清爽解渴，烧烤必备"
   - name: "烤豆腐"
-    image_url: "/img/dish/bbq-78.svg"
+    image_url: "/img/dish/bbq-78.png"
     category: "蔬菜"
     price: [4, 8]
     popularity: 0.72
     tags: [经典, 素, 嫩]
     description: "烤豆腐外焦里嫩，酱香四溢"
   - name: "烤豆皮"
-    image_url: "/img/dish/bbq-79.svg"
+    image_url: "/img/dish/bbq-79.png"
     category: "蔬菜"
     price: [4, 8]
     popularity: 0.7
     tags: [经典, 素, 香]
     description: "烤豆皮焦香，卷葱丝更佳"
   - name: "烤面筋"
-    image_url: "/img/dish/bbq-80.svg"
+    image_url: "/img/dish/bbq-80.png"
     category: "蔬菜"
     price: [3, 6]
     popularity: 0.74
     tags: [经典, 弹, 素]
     description: "烤面筋弹牙入味，酱香浓郁"
   - name: "烤鱼豆腐"
-    image_url: "/img/dish/bbq-81.svg"
+    image_url: "/img/dish/bbq-81.png"
     category: "蔬菜"
     price: [4, 8]
     popularity: 0.72
     tags: [经典, Q弹, 素]
     description: "烤鱼豆腐Q弹，孜然辣酱"
   - name: "烤韭菜卷"
-    image_url: "/img/dish/bbq-82.svg"
+    image_url: "/img/dish/bbq-82.png"
     category: "蔬菜"
     price: [4, 8]
     popularity: 0.74
     tags: [招牌, 经典, 素]
     description: "烤韭菜卷干豆腐，鲜嫩"
   - name: "烤香菜"
-    image_url: "/img/dish/bbq-83.svg"
+    image_url: "/img/dish/bbq-83.png"
     category: "蔬菜"
     price: [3, 6]
     popularity: 0.56
     tags: [特色, 素, 香]
     description: "烤香菜独特香味，爱者极爱"
   - name: "烤金针菇卷"
-    image_url: "/img/dish/bbq-84.svg"
+    image_url: "/img/dish/bbq-84.png"
     category: "蔬菜"
     price: [5, 10]
     popularity: 0.78
     tags: [招牌, 经典, 鲜]
     description: "金针菇卷肥牛或培根，鲜嫩多汁"
   - name: "烤笋尖"
-    image_url: "/img/dish/bbq-85.svg"
+    image_url: "/img/dish/bbq-85.png"
     category: "蔬菜"
     price: [4, 8]
     popularity: 0.58
     tags: [鲜, 脆, 素]
     description: "烤笋尖脆嫩清爽"
   - name: "烤土豆"
-    image_url: "/img/dish/bbq-86.svg"
+    image_url: "/img/dish/bbq-86.png"
     category: "蔬菜"
     price: [4, 8]
     popularity: 0.76
     tags: [经典, 粉, 素]
     description: "烤土豆整个烤制，外皮焦香"
   - name: "烤山药"
-    image_url: "/img/dish/bbq-87.svg"
+    image_url: "/img/dish/bbq-87.png"
     category: "蔬菜"
     price: [5, 10]
     popularity: 0.58
     tags: [养生, 糯, 素]
     description: "烤山药软糯，蘸糖或辣酱"
   - name: "烤菠萝"
-    image_url: "/img/dish/bbq-88.svg"
+    image_url: "/img/dish/bbq-88.png"
     category: "蔬菜"
     price: [4, 8]
     popularity: 0.62
     tags: [甜, 水果, 解腻]
     description: "烤菠萝焦糖化，酸甜解腻"
   - name: "烤香蕉"
-    image_url: "/img/dish/bbq-89.svg"
+    image_url: "/img/dish/bbq-89.png"
     category: "蔬菜"
     price: [4, 8]
     popularity: 0.6
     tags: [甜, 水果, 暖]
     description: "烤香蕉温热甜蜜，加巧克力"
   - name: "烤棉花糖"
-    image_url: "/img/dish/bbq-90.svg"
+    image_url: "/img/dish/bbq-90.png"
     category: "蔬菜"
     price: [4, 8]
     popularity: 0.56
     tags: [甜, 网红, 趣味]
     description: "烤棉花糖外焦里软，拉丝甜蜜"
   - name: "烤奶香小馒头"
-    image_url: "/img/dish/bbq-91.svg"
+    image_url: "/img/dish/bbq-91.png"
     category: "主食"
     price: [3, 6]
     popularity: 0.72
     tags: [经典, 主食, 甜]
     description: "烤小馒头炼乳，外酥里软奶香"
   - name: "烤紫薯"
-    image_url: "/img/dish/bbq-92.svg"
+    image_url: "/img/dish/bbq-92.png"
     category: "主食"
     price: [6, 12]
     popularity: 0.64
     tags: [甜, 粗粮, 健康]
     description: "烤紫薯香甜软糯，花青素"
   - name: "烤玉米饼"
-    image_url: "/img/dish/bbq-93.svg"
+    image_url: "/img/dish/bbq-93.png"
     category: "主食"
     price: [4, 8]
     popularity: 0.6
     tags: [粗粮, 主食, 香]
     description: "烤玉米饼粗粮焦香"
   - name: "烤牛油"
-    image_url: "/img/dish/bbq-94.svg"
+    image_url: "/img/dish/bbq-94.png"
     category: "肉类"
     price: [4, 8]
     popularity: 0.68
     tags: [香, 特色, 油脂]
     description: "烤牛油油脂焦香，口齿留香"
   - name: "烤骨髓"
-    image_url: "/img/dish/bbq-95.svg"
+    image_url: "/img/dish/bbq-95.png"
     category: "肉类"
     price: [12, 22]
     popularity: 0.62
     tags: [高档, 特色, 香]
     description: "烤牛骨髓油润，配面包"
   - name: "烤牛鞭"
-    image_url: "/img/dish/bbq-96.svg"
+    image_url: "/img/dish/bbq-96.png"
     category: "肉类"
     price: [14, 26]
     popularity: 0.54
     tags: [特色, 滋补, 稀有]
     description: "烤牛鞭胶质丰富，男士滋补"
   - name: "烤鹌鹑蛋"
-    image_url: "/img/dish/bbq-97.svg"
+    image_url: "/img/dish/bbq-97.png"
     category: "肉类"
     price: [3, 6]
     popularity: 0.64
     tags: [经典, Q弹, 蛋]
     description: "烤鹌鹑蛋串，金黄焦香"
   - name: "烤田鸡"
-    image_url: "/img/dish/bbq-98.svg"
+    image_url: "/img/dish/bbq-98.png"
     category: "肉类"
     price: [8, 16]
     popularity: 0.62
     tags: [嫩, 特色, 鲜]
     description: "烤田鸡腿肉嫩滑，蒜香"
   - name: "烤蝉蛹"
-    image_url: "/img/dish/bbq-99.svg"
+    image_url: "/img/dish/bbq-99.png"
     category: "肉类"
     price: [6, 12]
     popularity: 0.48
     tags: [特色, 高蛋白, 挑战]
     description: "烤蚕蛹高蛋白，勇敢者的烧烤"
   - name: "烤羊宝"
-    image_url: "/img/dish/bbq-100.svg"
+    image_url: "/img/dish/bbq-100.png"
     category: "肉类"
     price: [12, 24]
     popularity: 0.52

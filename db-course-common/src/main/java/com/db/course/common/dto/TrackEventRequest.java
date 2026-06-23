@@ -53,4 +53,21 @@ public class TrackEventRequest {
     private LocalDateTime eventTime;
 
     private String ip;
+
+    @JsonProperty("user_agent")
+    private String userAgent;
+
+    @JsonProperty("session_id")
+    private String sessionId;
+
+    private String referrer;
+
+    @JsonProperty("utm_source")
+    private String utmSource;
+
+    @JsonProperty("utm_medium")
+    private String utmMedium;
+
+    @JsonProperty("utm_campaign")
+    private String utmCampaign;
 }

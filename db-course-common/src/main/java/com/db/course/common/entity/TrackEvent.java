@@ -71,6 +71,20 @@ public class TrackEvent {
     @JsonProperty("user_agent")
     private String userAgent;
 
+    @JsonProperty("session_id")
+    private String sessionId;
+
+    private String referrer;
+
+    @JsonProperty("utm_source")
+    private String utmSource;
+
+    @JsonProperty("utm_medium")
+    private String utmMedium;
+
+    @JsonProperty("utm_campaign")
+    private String utmCampaign;
+
     private static final ObjectMapper JSON_MAPPER = new ObjectMapper()
             .registerModule(new JavaTimeModule());
 

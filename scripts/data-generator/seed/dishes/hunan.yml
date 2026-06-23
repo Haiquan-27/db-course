@@ -3,7 +3,7 @@ cuisine: 湘菜
 dishes:
   # ===== 小炒（20道） =====
   - name: "辣椒炒肉"
-    image_url: "/img/dish/hunan-01.svg"
+    image_url: "/img/dish/hunan-01.png"
     category: "小炒"
     price: [28, 42]
     popularity: 0.96
@@ -11,7 +11,7 @@ dishes:
     description: "青椒配五花肉爆炒，鲜辣下饭湘菜之王"
 
   - name: "农家小炒肉"
-    image_url: "/img/dish/hunan-02.svg"
+    image_url: "/img/dish/hunan-02.png"
     category: "小炒"
     price: [30, 45]
     popularity: 0.93
@@ -19,7 +19,7 @@ dishes:
     description: "土猪肉配青辣椒，农家柴火灶翻炒出香"
 
   - name: "酸辣鸡杂"
-    image_url: "/img/dish/hunan-03.svg"
+    image_url: "/img/dish/hunan-03.png"
     category: "小炒"
     price: [26, 38]
     popularity: 0.85
@@ -27,7 +27,7 @@ dishes:
     description: "鸡杂配泡椒酸豆角，酸辣开胃爽脆过瘾"
 
   - name: "擂辣椒皮蛋"
-    image_url: "/img/dish/hunan-04.svg"
+    image_url: "/img/dish/hunan-04.png"
     category: "小炒"
     price: [22, 32]
     popularity: 0.89
@@ -35,7 +35,7 @@ dishes:
     description: "辣椒擂碎拌皮蛋，软糯鲜香回味无穷"
 
   - name: "外婆菜炒鸡蛋"
-    image_url: "/img/dish/hunan-05.svg"
+    image_url: "/img/dish/hunan-05.png"
     category: "小炒"
     price: [20, 30]
     popularity: 0.82
@@ -43,7 +43,7 @@ dishes:
     description: "外婆菜配土鸡蛋翻炒，咸香扑鼻乡野风味"
 
   - name: "剁椒炒蛋"
-    image_url: "/img/dish/hunan-06.svg"
+    image_url: "/img/dish/hunan-06.png"
     category: "小炒"
     price: [18, 28]
     popularity: 0.78
@@ -51,7 +51,7 @@ dishes:
     description: "鸡蛋配湖南剁辣椒，鲜辣嫩滑快手好菜"
 
   - name: "青辣椒炒肉"
-    image_url: "/img/dish/hunan-07.svg"
+    image_url: "/img/dish/hunan-07.png"
     category: "小炒"
     price: [26, 40]
     popularity: 0.80
@@ -59,7 +59,7 @@ dishes:
     description: "鲜青椒切圈爆炒肉丝，清辣鲜香原汁原味"
 
   - name: "香干炒肉"
-    image_url: "/img/dish/hunan-08.svg"
+    image_url: "/img/dish/hunan-08.png"
     category: "小炒"
     price: [22, 34]
     popularity: 0.77
@@ -67,7 +67,7 @@ dishes:
     description: "熏香干配五花肉片，咸香入味超级下饭"
 
   - name: "大蒜炒腊肉"
-    image_url: "/img/dish/hunan-09.svg"
+    image_url: "/img/dish/hunan-09.png"
     category: "小炒"
     price: [32, 48]
     popularity: 0.86
@@ -75,7 +75,7 @@ dishes:
     description: "湖南腊肉配青大蒜爆炒，烟熏咸香满屋飘香"
 
   - name: "芹菜炒牛肉"
-    image_url: "/img/dish/hunan-10.svg"
+    image_url: "/img/dish/hunan-10.png"
     category: "小炒"
     price: [34, 52]
     popularity: 0.81
@@ -83,7 +83,7 @@ dishes:
     description: "嫩牛肉配香芹快炒，滑嫩鲜辣满口生香"
 
   - name: "酸豆角炒肉沫"
-    image_url: "/img/dish/hunan-11.svg"
+    image_url: "/img/dish/hunan-11.png"
     category: "小炒"
     price: [22, 34]
     popularity: 0.84
@@ -91,7 +91,7 @@ dishes:
     description: "自制酸豆角配肉沫，酸辣爽口米饭杀手"
 
   - name: "蒜薹炒腊肉"
-    image_url: "/img/dish/hunan-12.svg"
+    image_url: "/img/dish/hunan-12.png"
     category: "小炒"
     price: [32, 48]
     popularity: 0.83
@@ -99,7 +99,7 @@ dishes:
     description: "嫩蒜薹配湘西腊肉，蒜香熏香交织诱人"
 
   - name: "田螺肉炒韭菜"
-    image_url: "/img/dish/hunan-13.svg"
+    image_url: "/img/dish/hunan-13.png"
     category: "小炒"
     price: [28, 42]
     popularity: 0.72
@@ -107,7 +107,7 @@ dishes:
     description: "田螺肉配韭菜旺火快炒，鲜香弹牙河鲜风味"
 
   - name: "卜豆角炒肉"
-    image_url: "/img/dish/hunan-14.svg"
+    image_url: "/img/dish/hunan-14.png"
     category: "小炒"
     price: [24, 36]
     popularity: 0.70
@@ -115,7 +115,7 @@ dishes:
     description: "晒干豆角泡发后炒肉丝，咸香有嚼劲"
 
   - name: "外婆菜炒四季豆"
-    image_url: "/img/dish/hunan-15.svg"
+    image_url: "/img/dish/hunan-15.png"
     category: "小炒"
     price: [20, 30]
     popularity: 0.73
@@ -123,7 +123,7 @@ dishes:
     description: "外婆菜配脆嫩四季豆，咸香爽脆家常好味"
 
   - name: "韭菜炒鸭血"
-    image_url: "/img/dish/hunan-16.svg"
+    image_url: "/img/dish/hunan-16.png"
     category: "小炒"
     price: [22, 34]
     popularity: 0.71
@@ -131,7 +131,7 @@ dishes:
     description: "嫩滑鸭血配韭菜，鲜香嫩滑营养滋补"
 
   - name: "辣椒炒鳝鱼"
-    image_url: "/img/dish/hunan-17.svg"
+    image_url: "/img/dish/hunan-17.png"
     category: "小炒"
     price: [48, 68]
     popularity: 0.87
@@ -139,7 +139,7 @@ dishes:
     description: "鲜活鳝鱼配紫苏辣椒爆炒，鲜辣嫩滑回味"
 
   - name: "芦笋炒腊肉"
-    image_url: "/img/dish/hunan-18.svg"
+    image_url: "/img/dish/hunan-18.png"
     category: "小炒"
     price: [34, 50]
     popularity: 0.76
@@ -147,7 +147,7 @@ dishes:
     description: "嫩芦笋配湖南腊肉，清脆咸香荤素搭配"
 
   - name: "竹笋炒肉"
-    image_url: "/img/dish/hunan-19.svg"
+    image_url: "/img/dish/hunan-19.png"
     category: "小炒"
     price: [28, 42]
     popularity: 0.74
@@ -155,7 +155,7 @@ dishes:
     description: "新鲜竹笋配五花肉，脆嫩鲜香山野珍味"
 
   - name: "野山椒炒牛肉"
-    image_url: "/img/dish/hunan-20.svg"
+    image_url: "/img/dish/hunan-20.png"
     category: "小炒"
     price: [38, 56]
     popularity: 0.83
@@ -164,7 +164,7 @@ dishes:
 
   # ===== 蒸菜（15道） =====
   - name: "剁椒鱼头"
-    image_url: "/img/dish/hunan-21.svg"
+    image_url: "/img/dish/hunan-21.png"
     category: "蒸菜"
     price: [58, 88]
     popularity: 0.97
@@ -172,7 +172,7 @@ dishes:
     description: "胖头鱼头铺满红剁椒，鲜辣蒸制霸气十足"
 
   - name: "粉蒸肉"
-    image_url: "/img/dish/hunan-22.svg"
+    image_url: "/img/dish/hunan-22.png"
     category: "蒸菜"
     price: [32, 48]
     popularity: 0.88
@@ -180,7 +180,7 @@ dishes:
     description: "五花肉裹米粉蒸至酥烂，软糯肥香入口即化"
 
   - name: "浏阳蒸菜"
-    image_url: "/img/dish/hunan-23.svg"
+    image_url: "/img/dish/hunan-23.png"
     category: "蒸菜"
     price: [28, 42]
     popularity: 0.85
@@ -188,7 +188,7 @@ dishes:
     description: "浏阳特色蒸菜拼盘，鲜香原味蒸出好滋味"
 
   - name: "腊味合蒸"
-    image_url: "/img/dish/hunan-24.svg"
+    image_url: "/img/dish/hunan-24.png"
     category: "蒸菜"
     price: [42, 62]
     popularity: 0.90
@@ -196,7 +196,7 @@ dishes:
     description: "腊肉腊鱼腊肠同蒸，三腊合一咸香交融"
 
   - name: "蒸排骨"
-    image_url: "/img/dish/hunan-25.svg"
+    image_url: "/img/dish/hunan-25.png"
     category: "蒸菜"
     price: [32, 48]
     popularity: 0.82
@@ -204,7 +204,7 @@ dishes:
     description: "剁椒铺面蒸小排，肉烂骨酥鲜辣入味"
 
   - name: "蒸芋头"
-    image_url: "/img/dish/hunan-26.svg"
+    image_url: "/img/dish/hunan-26.png"
     category: "蒸菜"
     price: [18, 28]
     popularity: 0.68
@@ -212,7 +212,7 @@ dishes:
     description: "荔浦芋头蒸熟撒白糖，粉糯绵甜入口绵软"
 
   - name: "蒸南瓜"
-    image_url: "/img/dish/hunan-27.svg"
+    image_url: "/img/dish/hunan-27.png"
     category: "蒸菜"
     price: [16, 24]
     popularity: 0.65
@@ -220,7 +220,7 @@ dishes:
     description: "老南瓜蒸制自然甜，绵软粉糯清甜健康"
 
   - name: "蒸腊鱼"
-    image_url: "/img/dish/hunan-28.svg"
+    image_url: "/img/dish/hunan-28.png"
     category: "蒸菜"
     price: [32, 48]
     popularity: 0.78
@@ -228,7 +228,7 @@ dishes:
     description: "烟熏腊鱼蒸制，肉质紧实熏香浓郁下饭"
 
   - name: "蒸鸡"
-    image_url: "/img/dish/hunan-29.svg"
+    image_url: "/img/dish/hunan-29.png"
     category: "蒸菜"
     price: [48, 68]
     popularity: 0.80
@@ -236,7 +236,7 @@ dishes:
     description: "土鸡剁块铺剁椒清蒸，鸡肉鲜嫩汤汁浓香"
 
   - name: "蒸鸭"
-    image_url: "/img/dish/hunan-30.svg"
+    image_url: "/img/dish/hunan-30.png"
     category: "蒸菜"
     price: [45, 65]
     popularity: 0.73
@@ -244,7 +244,7 @@ dishes:
     description: "老鸭切块蒸制，鸭肉酥烂汤鲜味醇滋补"
 
   - name: "蒸豆腐"
-    image_url: "/img/dish/hunan-31.svg"
+    image_url: "/img/dish/hunan-31.png"
     category: "蒸菜"
     price: [16, 24]
     popularity: 0.70
@@ -252,7 +252,7 @@ dishes:
     description: "嫩豆腐铺肉沫蒸制，滑嫩鲜香入口即化"
 
   - name: "蒸鸡蛋"
-    image_url: "/img/dish/hunan-32.svg"
+    image_url: "/img/dish/hunan-32.png"
     category: "蒸菜"
     price: [14, 22]
     popularity: 0.66
@@ -260,7 +260,7 @@ dishes:
     description: "鸡蛋打散蒸成蛋羹，嫩滑如布丁老少皆宜"
 
   - name: "粉蒸排骨"
-    image_url: "/img/dish/hunan-33.svg"
+    image_url: "/img/dish/hunan-33.png"
     category: "蒸菜"
     price: [34, 50]
     popularity: 0.84
@@ -268,7 +268,7 @@ dishes:
     description: "排骨裹五香米粉蒸制，骨肉分离香糯可口"
 
   - name: "粉蒸牛肉"
-    image_url: "/img/dish/hunan-34.svg"
+    image_url: "/img/dish/hunan-34.png"
     category: "蒸菜"
     price: [38, 56]
     popularity: 0.79
@@ -276,7 +276,7 @@ dishes:
     description: "牛肉片裹米粉蒸制，软糯鲜香嚼劲十足"
 
   - name: "蒸火焙鱼"
-    image_url: "/img/dish/hunan-35.svg"
+    image_url: "/img/dish/hunan-35.png"
     category: "蒸菜"
     price: [32, 48]
     popularity: 0.75
@@ -285,7 +285,7 @@ dishes:
 
   # ===== 腊味/熏制（10道） =====
   - name: "湖南腊肉"
-    image_url: "/img/dish/hunan-36.svg"
+    image_url: "/img/dish/hunan-36.png"
     category: "腊味/熏制"
     price: [38, 58]
     popularity: 0.91
@@ -293,7 +293,7 @@ dishes:
     description: "柴火熏制五花肉，肥瘦相间烟熏咸香诱人"
 
   - name: "腊鱼"
-    image_url: "/img/dish/hunan-37.svg"
+    image_url: "/img/dish/hunan-37.png"
     category: "腊味/熏制"
     price: [34, 52]
     popularity: 0.80
@@ -301,7 +301,7 @@ dishes:
     description: "草鱼腌制烟熏，肉质紧实咸香耐嚼越吃越香"
 
   - name: "腊鸡"
-    image_url: "/img/dish/hunan-38.svg"
+    image_url: "/img/dish/hunan-38.png"
     category: "腊味/熏制"
     price: [42, 62]
     popularity: 0.76
@@ -309,7 +309,7 @@ dishes:
     description: "整鸡烟熏风干，鸡皮油亮肉质紧实熏香浓"
 
   - name: "腊鸭"
-    image_url: "/img/dish/hunan-39.svg"
+    image_url: "/img/dish/hunan-39.png"
     category: "腊味/熏制"
     price: [40, 60]
     popularity: 0.74
@@ -317,7 +317,7 @@ dishes:
     description: "老鸭腌制熏干，鸭肉紧致咸香越嚼越有味"
 
   - name: "湘味腊肠"
-    image_url: "/img/dish/hunan-40.svg"
+    image_url: "/img/dish/hunan-40.png"
     category: "腊味/熏制"
     price: [32, 48]
     popularity: 0.83
@@ -325,7 +325,7 @@ dishes:
     description: "手工灌制柴火熏腊肠，麻辣咸香切片拼盘"
 
   - name: "烟熏猪血粑"
-    image_url: "/img/dish/hunan-41.svg"
+    image_url: "/img/dish/hunan-41.png"
     category: "腊味/熏制"
     price: [28, 42]
     popularity: 0.69
@@ -333,7 +333,7 @@ dishes:
     description: "猪血拌糯米熏制，切片煎至外焦里糯独特"
 
   - name: "湘乡烘肉"
-    image_url: "/img/dish/hunan-42.svg"
+    image_url: "/img/dish/hunan-42.png"
     category: "腊味/熏制"
     price: [36, 54]
     popularity: 0.67
@@ -341,7 +341,7 @@ dishes:
     description: "湘乡传统烘肉技法，肉质紧实咸香回甘"
 
   - name: "湘西腊肉"
-    image_url: "/img/dish/hunan-43.svg"
+    image_url: "/img/dish/hunan-43.png"
     category: "腊味/熏制"
     price: [42, 65]
     popularity: 0.88
@@ -349,7 +349,7 @@ dishes:
     description: "湘西高山土猪柏枝熏制，肥而不腻熏香醇厚"
 
   - name: "安化腊肉"
-    image_url: "/img/dish/hunan-44.svg"
+    image_url: "/img/dish/hunan-44.png"
     category: "腊味/熏制"
     price: [45, 68]
     popularity: 0.82
@@ -357,7 +357,7 @@ dishes:
     description: "安化黑猪茶壳熏制，肉质鲜美茶香独特"
 
   - name: "武冈卤豆腐"
-    image_url: "/img/dish/hunan-45.svg"
+    image_url: "/img/dish/hunan-45.png"
     category: "腊味/熏制"
     price: [18, 28]
     popularity: 0.72
@@ -366,7 +366,7 @@ dishes:
 
   # ===== 干锅/铁板（10道） =====
   - name: "干锅牛蛙"
-    image_url: "/img/dish/hunan-46.svg"
+    image_url: "/img/dish/hunan-46.png"
     category: "干锅/铁板"
     price: [48, 68]
     popularity: 0.90
@@ -374,7 +374,7 @@ dishes:
     description: "牛蛙配辣椒干锅翻炒，肉质细嫩香辣过瘾"
 
   - name: "干锅茶树菇"
-    image_url: "/img/dish/hunan-47.svg"
+    image_url: "/img/dish/hunan-47.png"
     category: "干锅/铁板"
     price: [28, 42]
     popularity: 0.78
@@ -382,7 +382,7 @@ dishes:
     description: "茶树菇配五花肉干锅，菌香浓郁嚼劲十足"
 
   - name: "干锅花菜"
-    image_url: "/img/dish/hunan-48.svg"
+    image_url: "/img/dish/hunan-48.png"
     category: "干锅/铁板"
     price: [22, 34]
     popularity: 0.81
@@ -390,7 +390,7 @@ dishes:
     description: "花菜干锅煸炒焦香，外焦里嫩香辣入味"
 
   - name: "干锅土豆片"
-    image_url: "/img/dish/hunan-49.svg"
+    image_url: "/img/dish/hunan-49.png"
     category: "干锅/铁板"
     price: [20, 30]
     popularity: 0.79
@@ -398,7 +398,7 @@ dishes:
     description: "土豆片干锅煎至焦黄，外脆里软香辣可口"
 
   - name: "干锅鸡"
-    image_url: "/img/dish/hunan-50.svg"
+    image_url: "/img/dish/hunan-50.png"
     category: "干锅/铁板"
     price: [42, 62]
     popularity: 0.85
@@ -406,7 +406,7 @@ dishes:
     description: "土鸡剁块干锅猛炒，焦香麻辣越吃越上瘾"
 
   - name: "干锅虾"
-    image_url: "/img/dish/hunan-51.svg"
+    image_url: "/img/dish/hunan-51.png"
     category: "干锅/铁板"
     price: [58, 82]
     popularity: 0.86
@@ -414,7 +414,7 @@ dishes:
     description: "大虾干锅配蒜蓉辣椒，虾壳焦脆肉质鲜甜"
 
   - name: "铁板鱿鱼"
-    image_url: "/img/dish/hunan-52.svg"
+    image_url: "/img/dish/hunan-52.png"
     category: "干锅/铁板"
     price: [32, 48]
     popularity: 0.83
@@ -422,7 +422,7 @@ dishes:
     description: "铁板滋滋烤鱿鱼须，焦香弹牙香辣扑鼻"
 
   - name: "铁板牛肉"
-    image_url: "/img/dish/hunan-53.svg"
+    image_url: "/img/dish/hunan-53.png"
     category: "干锅/铁板"
     price: [42, 62]
     popularity: 0.82
@@ -430,7 +430,7 @@ dishes:
     description: "嫩牛肉铁板滋滋煎烤，鲜嫩多汁配洋葱香"
 
   - name: "干锅千页豆腐"
-    image_url: "/img/dish/hunan-54.svg"
+    image_url: "/img/dish/hunan-54.png"
     category: "干锅/铁板"
     price: [22, 34]
     popularity: 0.76
@@ -438,7 +438,7 @@ dishes:
     description: "千页豆腐干锅煎至微焦，吸满汤汁香辣弹牙"
 
   - name: "干锅包菜"
-    image_url: "/img/dish/hunan-55.svg"
+    image_url: "/img/dish/hunan-55.png"
     category: "干锅/铁板"
     price: [18, 28]
     popularity: 0.74
@@ -447,7 +447,7 @@ dishes:
 
   # ===== 口味系列（15道） =====
   - name: "口味虾"
-    image_url: "/img/dish/hunan-56.svg"
+    image_url: "/img/dish/hunan-56.png"
     category: "口味系列"
     price: [68, 98]
     popularity: 0.95
@@ -455,7 +455,7 @@ dishes:
     description: "长沙夜宵霸主小龙虾，麻辣鲜香吮指回味"
 
   - name: "口味蟹"
-    image_url: "/img/dish/hunan-57.svg"
+    image_url: "/img/dish/hunan-57.png"
     category: "口味系列"
     price: [78, 118]
     popularity: 0.89
@@ -463,7 +463,7 @@ dishes:
     description: "河蟹口味虾同法烹制，蟹黄饱满麻辣入味"
 
   - name: "口味蛇"
-    image_url: "/img/dish/hunan-58.svg"
+    image_url: "/img/dish/hunan-58.png"
     category: "口味系列"
     price: [88, 128]
     popularity: 0.73
@@ -471,7 +471,7 @@ dishes:
     description: "大王蛇段口味烹制，肉质紧实鲜辣大胆挑战"
 
   - name: "口味牛蛙"
-    image_url: "/img/dish/hunan-59.svg"
+    image_url: "/img/dish/hunan-59.png"
     category: "口味系列"
     price: [52, 72]
     popularity: 0.86
@@ -479,7 +479,7 @@ dishes:
     description: "牛蛙口味爆炒，鲜嫩大腿肉麻辣过瘾够味"
 
   - name: "口味花甲"
-    image_url: "/img/dish/hunan-60.svg"
+    image_url: "/img/dish/hunan-60.png"
     category: "口味系列"
     price: [32, 48]
     popularity: 0.84
@@ -487,7 +487,7 @@ dishes:
     description: "花甲旺火爆炒，壳开肉鲜麻辣汤汁嗦不停"
 
   - name: "紫苏煎黄瓜"
-    image_url: "/img/dish/hunan-61.svg"
+    image_url: "/img/dish/hunan-61.png"
     category: "口味系列"
     price: [18, 28]
     popularity: 0.72
@@ -495,7 +495,7 @@ dishes:
     description: "老黄瓜煎至微黄配紫苏，清香解腻独特风味"
 
   - name: "酸辣鱼片"
-    image_url: "/img/dish/hunan-62.svg"
+    image_url: "/img/dish/hunan-62.png"
     category: "口味系列"
     price: [38, 56]
     popularity: 0.82
@@ -503,7 +503,7 @@ dishes:
     description: "黑鱼片配泡椒酸菜，酸辣鲜嫩开胃爽口"
 
   - name: "东安子鸡"
-    image_url: "/img/dish/hunan-63.svg"
+    image_url: "/img/dish/hunan-63.png"
     category: "口味系列"
     price: [48, 68]
     popularity: 0.88
@@ -511,7 +511,7 @@ dishes:
     description: "千年名菜东安鸡，酸辣鲜香嫩滑汁浓味美"
 
   - name: "左宗棠鸡"
-    image_url: "/img/dish/hunan-64.svg"
+    image_url: "/img/dish/hunan-64.png"
     category: "口味系列"
     price: [42, 62]
     popularity: 0.86
@@ -519,7 +519,7 @@ dishes:
     description: "鸡块炸至金黄浇酸辣酱，外酥里嫩酸甜微辣"
 
   - name: "毛氏红烧肉"
-    image_url: "/img/dish/hunan-65.svg"
+    image_url: "/img/dish/hunan-65.png"
     category: "口味系列"
     price: [48, 68]
     popularity: 0.94
@@ -527,7 +527,7 @@ dishes:
     description: "不加酱油的红烧肉，糖色挂霜肥而不腻经典"
 
   - name: "永州血鸭"
-    image_url: "/img/dish/hunan-66.svg"
+    image_url: "/img/dish/hunan-66.png"
     category: "口味系列"
     price: [48, 68]
     popularity: 0.87
@@ -535,7 +535,7 @@ dishes:
     description: "鸭血拌炒嫩鸭块，血色红亮鲜辣地道永州味"
 
   - name: "衡东土菜"
-    image_url: "/img/dish/hunan-67.svg"
+    image_url: "/img/dish/hunan-67.png"
     category: "口味系列"
     price: [38, 55]
     popularity: 0.77
@@ -543,7 +543,7 @@ dishes:
     description: "衡东黄椒配土鸡杂炒，鲜辣脆爽乡土本味"
 
   - name: "湘西酸肉"
-    image_url: "/img/dish/hunan-68.svg"
+    image_url: "/img/dish/hunan-68.png"
     category: "口味系列"
     price: [36, 52]
     popularity: 0.71
@@ -551,7 +551,7 @@ dishes:
     description: "湘西酸肉配辣椒炒制，酸香开胃苗族风味"
 
   - name: "湘味臭鳜鱼"
-    image_url: "/img/dish/hunan-69.svg"
+    image_url: "/img/dish/hunan-69.png"
     category: "口味系列"
     price: [68, 98]
     popularity: 0.83
@@ -559,7 +559,7 @@ dishes:
     description: "鳜鱼腌制发酵后烹制，闻着臭吃着鲜嫩入味"
 
   - name: "剁椒蒸豆腐"
-    image_url: "/img/dish/hunan-70.svg"
+    image_url: "/img/dish/hunan-70.png"
     category: "口味系列"
     price: [18, 28]
     popularity: 0.75
@@ -568,7 +568,7 @@ dishes:
 
   # ===== 汤羹（10道） =====
   - name: "酸辣汤"
-    image_url: "/img/dish/hunan-71.svg"
+    image_url: "/img/dish/hunan-71.png"
     category: "汤羹"
     price: [18, 28]
     popularity: 0.82
@@ -576,7 +576,7 @@ dishes:
     description: "蛋花豆腐丝木耳丝煮酸辣汤，酸辣暖胃开胃"
 
   - name: "鱼头豆腐汤"
-    image_url: "/img/dish/hunan-72.svg"
+    image_url: "/img/dish/hunan-72.png"
     category: "汤羹"
     price: [38, 56]
     popularity: 0.86
@@ -584,7 +584,7 @@ dishes:
     description: "胖头鱼煎黄加豆腐炖煮，汤白如玉鲜甜浓郁"
 
   - name: "剁椒鱼头汤"
-    image_url: "/img/dish/hunan-73.svg"
+    image_url: "/img/dish/hunan-73.png"
     category: "汤羹"
     price: [42, 62]
     popularity: 0.83
@@ -592,7 +592,7 @@ dishes:
     description: "剁椒鱼头的升级汤版，鱼头鲜美汤辣交融"
 
   - name: "湖藕排骨汤"
-    image_url: "/img/dish/hunan-74.svg"
+    image_url: "/img/dish/hunan-74.png"
     category: "汤羹"
     price: [36, 52]
     popularity: 0.85
@@ -600,7 +600,7 @@ dishes:
     description: "洪湖粉藕配排骨慢炖，藕粉汤甜滋补养人"
 
   - name: "银鱼汤"
-    image_url: "/img/dish/hunan-75.svg"
+    image_url: "/img/dish/hunan-75.png"
     category: "汤羹"
     price: [28, 42]
     popularity: 0.74
@@ -608,7 +608,7 @@ dishes:
     description: "洞庭银鱼煮蛋花汤，鲜美清淡营养丰富"
 
   - name: "三鲜汤"
-    image_url: "/img/dish/hunan-76.svg"
+    image_url: "/img/dish/hunan-76.png"
     category: "汤羹"
     price: [22, 34]
     popularity: 0.76
@@ -616,7 +616,7 @@ dishes:
     description: "肉片蛋饺虾丸煮三鲜汤，食材丰富汤鲜味美"
 
   - name: "酸菜鱼汤"
-    image_url: "/img/dish/hunan-77.svg"
+    image_url: "/img/dish/hunan-77.png"
     category: "汤羹"
     price: [38, 55]
     popularity: 0.80
@@ -624,7 +624,7 @@ dishes:
     description: "鱼片配酸菜煮汤，酸辣鲜美鱼肉嫩滑入味"
 
   - name: "老姜肉片汤"
-    image_url: "/img/dish/hunan-78.svg"
+    image_url: "/img/dish/hunan-78.png"
     category: "汤羹"
     price: [22, 34]
     popularity: 0.70
@@ -632,7 +632,7 @@ dishes:
     description: "老姜片配瘦肉片煮汤，姜味浓郁驱寒暖胃"
 
   - name: "泥鳅钻豆腐"
-    image_url: "/img/dish/hunan-79.svg"
+    image_url: "/img/dish/hunan-79.png"
     category: "汤羹"
     price: [32, 48]
     popularity: 0.73
@@ -640,7 +640,7 @@ dishes:
     description: "泥鳅与嫩豆腐同煮，鲜嫩滑口农家滋补汤"
 
   - name: "腊味合蒸汤"
-    image_url: "/img/dish/hunan-80.svg"
+    image_url: "/img/dish/hunan-80.png"
     category: "汤羹"
     price: [28, 42]
     popularity: 0.68
@@ -649,7 +649,7 @@ dishes:
 
   # ===== 小吃/主食（15道） =====
   - name: "长沙臭豆腐"
-    image_url: "/img/dish/hunan-81.svg"
+    image_url: "/img/dish/hunan-81.png"
     category: "小吃/主食"
     price: [10, 18]
     popularity: 0.95
@@ -657,7 +657,7 @@ dishes:
     description: "黑色豆腐炸酥浇辣酱，闻着臭吃着香长沙名片"
 
   - name: "糖油粑粑"
-    image_url: "/img/dish/hunan-82.svg"
+    image_url: "/img/dish/hunan-82.png"
     category: "小吃/主食"
     price: [8, 12]
     popularity: 0.89
@@ -665,7 +665,7 @@ dishes:
     description: "糯米粉团油炸挂糖汁，外酥里糯甜而不腻"
 
   - name: "葱油粑粑"
-    image_url: "/img/dish/hunan-83.svg"
+    image_url: "/img/dish/hunan-83.png"
     category: "小吃/主食"
     price: [6, 10]
     popularity: 0.82
@@ -673,7 +673,7 @@ dishes:
     description: "米浆加葱花炸成粑粑，外脆内软葱香扑鼻"
 
   - name: "口味嗦螺"
-    image_url: "/img/dish/hunan-84.svg"
+    image_url: "/img/dish/hunan-84.png"
     category: "小吃/主食"
     price: [22, 35]
     popularity: 0.83
@@ -681,7 +681,7 @@ dishes:
     description: "田螺配紫苏辣椒爆炒，嗦螺麻辣鲜香夜宵必点"
 
   - name: "刮凉粉"
-    image_url: "/img/dish/hunan-85.svg"
+    image_url: "/img/dish/hunan-85.png"
     category: "小吃/主食"
     price: [8, 12]
     popularity: 0.76
@@ -689,7 +689,7 @@ dishes:
     description: "绿豆凉粉刮条拌酸辣汁，爽滑酸辣消暑解馋"
 
   - name: "米粉"
-    image_url: "/img/dish/hunan-86.svg"
+    image_url: "/img/dish/hunan-86.png"
     category: "小吃/主食"
     price: [12, 22]
     popularity: 0.91
@@ -697,7 +697,7 @@ dishes:
     description: "湖南圆粉配码子浇汤，嗦一口满嘴鲜香地道"
 
   - name: "津市牛肉粉"
-    image_url: "/img/dish/hunan-87.svg"
+    image_url: "/img/dish/hunan-87.png"
     category: "小吃/主食"
     price: [15, 25]
     popularity: 0.87
@@ -705,7 +705,7 @@ dishes:
     description: "津市特色牛肉粉，牛肉炖烂汤头麻辣鲜香"
 
   - name: "常德米粉"
-    image_url: "/img/dish/hunan-88.svg"
+    image_url: "/img/dish/hunan-88.png"
     category: "小吃/主食"
     price: [14, 24]
     popularity: 0.85
@@ -713,7 +713,7 @@ dishes:
     description: "常德圆粉配浇头，汤鲜粉滑回味无穷经典"
 
   - name: "湘潭灯芯糕"
-    image_url: "/img/dish/hunan-89.svg"
+    image_url: "/img/dish/hunan-89.png"
     category: "小吃/主食"
     price: [10, 16]
     popularity: 0.62
@@ -721,7 +721,7 @@ dishes:
     description: "湘潭传统灯芯糕，洁白如玉绵甜柔软入口化"
 
   - name: "长沙烤饺"
-    image_url: "/img/dish/hunan-90.svg"
+    image_url: "/img/dish/hunan-90.png"
     category: "小吃/主食"
     price: [12, 20]
     popularity: 0.80
@@ -729,7 +729,7 @@ dishes:
     description: "手工水饺铁板烤至底壳焦脆，蘸辣酱夜宵首选"
 
   - name: "炸炸炸"
-    image_url: "/img/dish/hunan-91.svg"
+    image_url: "/img/dish/hunan-91.png"
     category: "小吃/主食"
     price: [15, 25]
     popularity: 0.84
@@ -737,7 +737,7 @@ dishes:
     description: "万物皆可炸的长沙炸串，酥脆香辣越吃越上头"
 
   - name: "姊妹团子"
-    image_url: "/img/dish/hunan-92.svg"
+    image_url: "/img/dish/hunan-92.png"
     category: "小吃/主食"
     price: [10, 16]
     popularity: 0.70
@@ -745,7 +745,7 @@ dishes:
     description: "一甜一咸两个糯米团子，软糯香甜长沙传统"
 
   - name: "白粒丸"
-    image_url: "/img/dish/hunan-93.svg"
+    image_url: "/img/dish/hunan-93.png"
     category: "小吃/主食"
     price: [8, 14]
     popularity: 0.65
@@ -753,7 +753,7 @@ dishes:
     description: "米豆腐做成小丸子煮汤，滑嫩咸香长沙早餐"
 
   - name: "刮凉皮"
-    image_url: "/img/dish/hunan-94.svg"
+    image_url: "/img/dish/hunan-94.png"
     category: "小吃/主食"
     price: [8, 14]
     popularity: 0.74
@@ -761,7 +761,7 @@ dishes:
     description: "米皮刮条拌酸辣调料，酸辣爽滑夏日消暑佳品"
 
   - name: "口味虾尾面"
-    image_url: "/img/dish/hunan-95.svg"
+    image_url: "/img/dish/hunan-95.png"
     category: "小吃/主食"
     price: [22, 35]
     popularity: 0.83
@@ -770,7 +770,7 @@ dishes:
 
   # ===== 蔬菜素菜（10道） =====
   - name: "手撕包菜"
-    image_url: "/img/dish/hunan-96.svg"
+    image_url: "/img/dish/hunan-96.png"
     category: "蔬菜素菜"
     price: [18, 28]
     popularity: 0.87
@@ -778,7 +778,7 @@ dishes:
     description: "包菜手撕旺火爆炒，焦香脆嫩干辣椒提味"
 
   - name: "擂辣椒茄子"
-    image_url: "/img/dish/hunan-97.svg"
+    image_url: "/img/dish/hunan-97.png"
     category: "蔬菜素菜"
     price: [18, 28]
     popularity: 0.80
@@ -786,7 +786,7 @@ dishes:
     description: "青椒茄子擂碎成泥，蒜香辣味交融绵软下饭"
 
   - name: "酸辣土豆丝"
-    image_url: "/img/dish/hunan-98.svg"
+    image_url: "/img/dish/hunan-98.png"
     category: "蔬菜素菜"
     price: [14, 22]
     popularity: 0.83
@@ -794,7 +794,7 @@ dishes:
     description: "土豆丝旺火快炒加醋，酸辣脆爽国民家常菜"
 
   - name: "辣椒炒空心菜"
-    image_url: "/img/dish/hunan-99.svg"
+    image_url: "/img/dish/hunan-99.png"
     category: "蔬菜素菜"
     price: [16, 24]
     popularity: 0.76
@@ -802,7 +802,7 @@ dishes:
     description: "空心菜配辣椒旺火爆炒，翠绿鲜辣清脆爽口"
 
   - name: "蒜蓉苋菜"
-    image_url: "/img/dish/hunan-100.svg"
+    image_url: "/img/dish/hunan-100.png"
     category: "蔬菜素菜"
     price: [16, 24]
     popularity: 0.72
@@ -810,7 +810,7 @@ dishes:
     description: "红苋菜配蒜蓉旺火快炒，汤汁红润蒜香诱人"
 
   - name: "油焖春笋"
-    image_url: "/img/dish/hunan-101.svg"
+    image_url: "/img/dish/hunan-101.png"
     category: "蔬菜素菜"
     price: [22, 34]
     popularity: 0.78
@@ -818,7 +818,7 @@ dishes:
     description: "春季嫩笋油焖至入味，鲜嫩清甜满口春天气息"
 
   - name: "炒豆角"
-    image_url: "/img/dish/hunan-102.svg"
+    image_url: "/img/dish/hunan-102.png"
     category: "蔬菜素菜"
     price: [16, 24]
     popularity: 0.71
@@ -826,7 +826,7 @@ dishes:
     description: "四季豆切段配蒜末旺炒，翠绿鲜香清脆可口"
 
   - name: "豆豉苦瓜"
-    image_url: "/img/dish/hunan-103.svg"
+    image_url: "/img/dish/hunan-103.png"
     category: "蔬菜素菜"
     price: [16, 26]
     popularity: 0.68
@@ -834,7 +834,7 @@ dishes:
     description: "苦瓜配湖南豆豉翻炒，苦后回甘清火降燥"
 
   - name: "酸辣白菜"
-    image_url: "/img/dish/hunan-104.svg"
+    image_url: "/img/dish/hunan-104.png"
     category: "蔬菜素菜"
     price: [14, 22]
     popularity: 0.74
@@ -842,7 +842,7 @@ dishes:
     description: "大白菜配醋和辣椒快炒，酸辣爽脆开胃解腻"
 
   - name: "剁椒蒸金针菇"
-    image_url: "/img/dish/hunan-105.svg"
+    image_url: "/img/dish/hunan-105.png"
     category: "蔬菜素菜"
     price: [16, 26]
     popularity: 0.77
@@ -851,7 +851,7 @@ dishes:
 
   # ===== 饮品（5道） =====
   - name: "冰镇酸梅汤"
-    image_url: "/img/dish/hunan-106.svg"
+    image_url: "/img/dish/hunan-106.png"
     category: "饮品"
     price: [8, 15]
     popularity: 0.86
@@ -859,7 +859,7 @@ dishes:
     description: "乌梅山楂熬制冰镇，酸甜解辣解腻消暑必备"
 
   - name: "鲜榨橙汁"
-    image_url: "/img/dish/hunan-107.svg"
+    image_url: "/img/dish/hunan-107.png"
     category: "饮品"
     price: [12, 20]
     popularity: 0.78
@@ -867,7 +867,7 @@ dishes:
     description: "新鲜橙子现榨，浓郁果香酸甜可口营养健康"
 
   - name: "桂花酸梅汤"
-    image_url: "/img/dish/hunan-108.svg"
+    image_url: "/img/dish/hunan-108.png"
     category: "饮品"
     price: [10, 18]
     popularity: 0.82
@@ -875,7 +875,7 @@ dishes:
     description: "酸梅汤撒桂花，酸甜中透出淡淡桂花香沁人"
 
   - name: "米酒"
-    image_url: "/img/dish/hunan-109.svg"
+    image_url: "/img/dish/hunan-109.png"
     category: "饮品"
     price: [10, 18]
     popularity: 0.80
@@ -883,7 +883,7 @@ dishes:
     description: "湖南农家自酿甜米酒，清甜微醺暖胃舒心"
 
   - name: "自制柠檬茶"
-    image_url: "/img/dish/hunan-110.svg"
+    image_url: "/img/dish/hunan-110.png"
     category: "饮品"
     price: [10, 18]
     popularity: 0.84
@@ -892,7 +892,7 @@ dishes:
 
   # ===== 补充菜品（10道） =====
   - name: "小炒黄牛肉"
-    image_url: "/img/dish/hunan-111.svg"
+    image_url: "/img/dish/hunan-111.png"
     category: "小炒"
     price: [42, 62]
     popularity: 0.91
@@ -900,7 +900,7 @@ dishes:
     description: "黄牛肉配小米辣爆炒，鲜辣嫩滑肉香四溢"
 
   - name: "攸县香干炒肉"
-    image_url: "/img/dish/hunan-112.svg"
+    image_url: "/img/dish/hunan-112.png"
     category: "小炒"
     price: [24, 36]
     popularity: 0.79
@@ -908,7 +908,7 @@ dishes:
     description: "攸县特产香干配肉炒，豆香肉香完美融合"
 
   - name: "梅菜扣肉"
-    image_url: "/img/dish/hunan-113.svg"
+    image_url: "/img/dish/hunan-113.png"
     category: "蒸菜"
     price: [36, 52]
     popularity: 0.84
@@ -916,7 +916,7 @@ dishes:
     description: "五花肉扣蒸梅干菜，肥肉化渣梅菜吸满肉汁"
 
   - name: "蒸南瓜粑粑"
-    image_url: "/img/dish/hunan-114.svg"
+    image_url: "/img/dish/hunan-114.png"
     category: "蒸菜"
     price: [14, 22]
     popularity: 0.66
@@ -924,7 +924,7 @@ dishes:
     description: "糯米粉拌南瓜泥蒸制，金黄软糯甜香可口"
 
   - name: "干锅茶香鸡"
-    image_url: "/img/dish/hunan-115.svg"
+    image_url: "/img/dish/hunan-115.png"
     category: "干锅/铁板"
     price: [48, 68]
     popularity: 0.81
@@ -932,7 +932,7 @@ dishes:
     description: "茶叶配鸡块干锅翻炒，茶香鸡嫩别具风味"
 
   - name: "铁板孜然牛肉"
-    image_url: "/img/dish/hunan-116.svg"
+    image_url: "/img/dish/hunan-116.png"
     category: "干锅/铁板"
     price: [38, 56]
     popularity: 0.80
@@ -940,7 +940,7 @@ dishes:
     description: "牛肉铁板煎烤撒孜然辣椒面，焦香麻辣过瘾"
 
   - name: "湘西外婆鱼"
-    image_url: "/img/dish/hunan-117.svg"
+    image_url: "/img/dish/hunan-117.png"
     category: "口味系列"
     price: [58, 82]
     popularity: 0.85
@@ -948,7 +948,7 @@ dishes:
     description: "湘西特色鱼做法，鱼肉鲜嫩汤汁酸辣入味"
 
   - name: "组庵豆腐"
-    image_url: "/img/dish/hunan-118.svg"
+    image_url: "/img/dish/hunan-118.png"
     category: "口味系列"
     price: [28, 42]
     popularity: 0.72
@@ -956,7 +956,7 @@ dishes:
     description: "谭延闿家传名菜，豆腐挖空填馅鲜香入味"
 
   - name: "胡椒猪肚汤"
-    image_url: "/img/dish/hunan-119.svg"
+    image_url: "/img/dish/hunan-119.png"
     category: "汤羹"
     price: [38, 55]
     popularity: 0.79
@@ -964,7 +964,7 @@ dishes:
     description: "白胡椒粒炖猪肚，胡椒辛辣暖胃驱寒养人"
 
   - name: "玉米排骨汤"
-    image_url: "/img/dish/hunan-120.svg"
+    image_url: "/img/dish/hunan-120.png"
     category: "汤羹"
     price: [28, 42]
     popularity: 0.77
