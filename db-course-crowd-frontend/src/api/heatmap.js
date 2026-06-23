@@ -1,31 +1,43 @@
-import request from './request'
+import axios from 'axios'
 
-const DINING_API_BASE = '/dining-api'
+const diningRequest = axios.create({
+  baseURL: '',
+  timeout: 30000,
+  headers: { 'Content-Type': 'application/json' }
+})
+
+diningRequest.interceptors.response.use(
+  (response) => response.data,
+  (error) => {
+    console.error('Heatmap API error:', error)
+    return Promise.reject(error)
+  }
+)
 
 /**
  * Get heatmap data for a page URL and date range.
  */
 export function getHeatmapData(params) {
-  return request.get(`${DINING_API_BASE}/api/v1/track/heatmap`, { params })
+  return diningRequest.get('/dining-api/api/v1/track/heatmap', { params })
 }
 
 /**
  * Get overview statistics (PV, UV, clicks, avg duration).
  */
 export function getOverviewStats(params) {
-  return request.get(`${DINING_API_BASE}/api/v1/track/stats/overview`, { params })
+  return diningRequest.get('/dining-api/api/v1/track/stats/overview', { params })
 }
 
 /**
  * Get page-level statistics ranked by total events.
  */
 export function getPageStats(params) {
-  return request.get(`${DINING_API_BASE}/api/v1/track/stats/pages`, { params })
+  return diningRequest.get('/dining-api/api/v1/track/stats/pages', { params })
 }
 
 /**
  * Get distinct page URLs that have click events.
  */
 export function getPageUrls(params) {
-  return request.get(`${DINING_API_BASE}/api/v1/track/stats/pages/urls`, { params })
+  return diningRequest.get('/dining-api/api/v1/track/stats/pages/urls', { params })
 }
