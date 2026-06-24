@@ -8,13 +8,24 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.data.redis.connection.RedisConnectionFactory;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.ValueOperations;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
 
 import static org.hamcrest.Matchers.*;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
@@ -186,5 +197,54 @@ class AuthApiIntegrationTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(invalidRequest)))
                 .andExpect(status().isBadRequest());
+    }
+
+    /**
+     * Regression test for the "Unauthorized after pod restart" bug: a token issued while Redis
+     * was briefly unreachable lands only in the in-memory fallback. Once Redis recovers, the next
+     * authenticated request must self-heal by promoting that token back to Redis, so it survives
+     * pod restarts and works across pods — instead of silently disappearing (Unauthorized).
+     */
+    @Test
+    void tokenIssuedWhileRedisDown_selfHealsToRedisOnNextRequest() throws Exception {
+        // Phase 1 — Redis down: SET throws, so the token is stored only in the in-memory fallback.
+        @SuppressWarnings("unchecked")
+        ValueOperations<String, String> downOps = mock(ValueOperations.class);
+        doThrow(new RuntimeException("redis down"))
+                .when(downOps).set(anyString(), anyString(), anyLong(), eq(TimeUnit.SECONDS));
+        when(stringRedisTemplate.opsForValue()).thenReturn(downOps);
+
+        Map<String, String> registerRequest = Map.of(
+                "phone", "13900006666",
+                "password", "testPass123",
+                "nickname", "SelfHealUser"
+        );
+        String body = mockMvc.perform(post("/api/v1/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(registerRequest)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(0))
+                .andReturn().getResponse().getContentAsString();
+        String token = objectMapper.readTree(body).at("/data/token").asText();
+        String userId = objectMapper.readTree(body).at("/data/user_id").asText();
+        assertFalse(token.isBlank(), "register should return a token even when Redis is down");
+
+        // Phase 2 — Redis recovers: GET misses (key absent), SET succeeds.
+        @SuppressWarnings("unchecked")
+        ValueOperations<String, String> upOps = mock(ValueOperations.class);
+        when(upOps.get("db-course:token:" + token)).thenReturn(null);
+        when(stringRedisTemplate.opsForValue()).thenReturn(upOps);
+
+        // Any authenticated endpoint resolves the user via validateToken. With the self-heal,
+        // the fallback token is accepted AND promoted to Redis, so the call succeeds instead of
+        // returning {code:-1, message:"Unauthorized"}.
+        mockMvc.perform(get("/api/v1/users/me")
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(0))
+                .andExpect(jsonPath("$.data.user_id").value(userId));
+
+        // The discriminating assertion: validateToken must have written the token back to Redis.
+        verify(upOps).set(eq("db-course:token:" + token), eq(userId), anyLong(), eq(TimeUnit.SECONDS));
     }
 }
