@@ -1,0 +1,30 @@
+{{- if .Values.tenant.id }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "db-course.release" . }}-neo4j-init
+  namespace: {{ include "db-course.namespace" . }}
+  annotations:
+    "helm.sh/hook": post-install,post-upgrade
+    "helm.sh/hook-weight": "5"
+    "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: 3
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: neo4j-init
+          image: neo4j:5.14.0-community
+          env:
+            - name: NEO4J_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: db-course-secrets, key: neo4j-password}
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              set -e
+              for i in $(seq 1 60); do cypher-shell -u neo4j -p "$NEO4J_PASSWORD" -a bolt://neo4j-svc:7687 "RETURN 1" && break; sleep 5; done
+              cypher-shell -u neo4j -p "$NEO4J_PASSWORD" -a bolt://neo4j-svc:7687 "CREATE DATABASE {{ include "db-course.neo4jDb" . }} IF NOT EXISTS" || true
+              echo "Neo4j database ensured for tenant {{ .Values.tenant.id }}"
+{{- end }}

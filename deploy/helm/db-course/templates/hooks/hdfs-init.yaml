@@ -1,0 +1,32 @@
+{{- if .Values.tenant.id }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "db-course.release" . }}-hdfs-init
+  namespace: {{ include "db-course.namespace" . }}
+  annotations:
+    "helm.sh/hook": post-install,post-upgrade
+    "helm.sh/hook-weight": "1"
+    "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: 3
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: hdfs-init
+          image: apache/hadoop:3.3.6
+          env:
+            - name: HADOOP_USER_NAME
+              value: hdfs
+          command: ["/bin/bash", "-c"]
+          args:
+            - |
+              set -e
+              HDFS="hdfs://{{ .Values.hdfs.nnHost }}:{{ .Values.hdfs.nnPort }}"
+              for d in warehouse hive-warehouse jars flink-checkpoint; do
+                hdfs dfs -mkdir -p ${HDFS}/db-course/{{ .Values.tenant.id }}/${d}
+              done
+              hdfs dfs -chmod -R 777 ${HDFS}/db-course/{{ .Values.tenant.id }}
+              echo "HDFS dirs created for tenant {{ .Values.tenant.id }}"
+{{- end }}

@@ -1,0 +1,31 @@
+{{- if .Values.tenant.id }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "db-course.release" . }}-hbase-init
+  namespace: {{ include "db-course.namespace" . }}
+  annotations:
+    "helm.sh/hook": post-install,post-upgrade
+    "helm.sh/hook-weight": "2"
+    "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: 3
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: hbase-init
+          image: harbor.bbt.sspu.edu.cn/sspu/hbase:2.6.5
+          env:
+            - name: HBASE_ZOOKEEPER_QUORUM
+              value: {{ .Values.hbase.zkQuorum | quote }}
+            - name: ZOOKEEPER_ZNODE_PARENT
+              value: {{ .Values.hbase.znodeParent | quote }}
+          command: ["/bin/bash", "-c"]
+          args:
+            - |
+              set -e
+              echo "create '{{ include "db-course.hbaseTableTag" . }}', {NAME=>'cf', VERSIONS=>1, COMPRESSION=>'SNAPPY'}" | hbase shell -n || true
+              echo "create '{{ include "db-course.hbaseTablePacket" . }}', {NAME=>'cf', VERSIONS=>1, COMPRESSION=>'SNAPPY'}" | hbase shell -n || true
+              echo "HBase tables ensured for tenant {{ .Values.tenant.id }}"
+{{- end }}

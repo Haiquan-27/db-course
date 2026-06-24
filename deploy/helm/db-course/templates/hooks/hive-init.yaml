@@ -1,0 +1,41 @@
+{{- if .Values.tenant.id }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "db-course.release" . }}-hive-init
+  namespace: {{ include "db-course.namespace" . }}
+  annotations:
+    "helm.sh/hook": post-install,post-upgrade
+    "helm.sh/hook-weight": "4"
+    "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: 2
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: hive-init
+          image: "{{ .Values.image.spark }}"
+          env:
+            - name: JAVA_HOME
+              value: /opt/java/openjdk
+          command: ["/bin/bash", "-c"]
+          args:
+            - |
+              set -e
+              HDFS="hdfs://{{ .Values.hdfs.nnHost }}:{{ .Values.hdfs.nnPort }}"
+              HMS="thrift://hive-metastore-svc:9083"
+              WH="${HDFS}{{ include "db-course.hdfsRoot" . }}/hive-warehouse"
+              for i in $(seq 1 60); do nc -z hive-metastore-svc 9083 && break; sleep 5; done
+              /opt/spark/bin/spark-sql --master local[2] \
+                --conf spark.hadoop.fs.defaultFS=$HDFS \
+                --conf spark.hadoop.hive.metastore.uris=$HMS \
+                --conf spark.sql.warehouse.dir=$WH \
+                --conf spark.sql.catalogImplementation=hive \
+                -e "
+                CREATE DATABASE IF NOT EXISTS ods LOCATION '$WH/ods.db';
+                CREATE DATABASE IF NOT EXISTS dws LOCATION '$WH/dws.db';
+                CREATE DATABASE IF NOT EXISTS ads LOCATION '$WH/ads.db';
+                "
+              echo "Hive databases ensured for tenant {{ .Values.tenant.id }}"
+{{- end }}
