@@ -40,6 +40,7 @@ public class HomePageServiceImpl implements HomePageService {
             vo.setBrand(brand);
             vo.setContentType((String) row.get("content_type"));
             vo.setAdvertiserId((String) row.get("advertiser_id"));
+            vo.setRestaurantId((String) row.get("restaurant_id"));
             return vo;
         }).collect(Collectors.toList());
     }

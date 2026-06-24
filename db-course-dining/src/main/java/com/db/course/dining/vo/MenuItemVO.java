@@ -46,4 +46,7 @@ public class MenuItemVO {
 
     @JsonProperty("category_name")
     private String categoryName;
+
+    @JsonProperty("restaurant_id")
+    private String restaurantId;
 }

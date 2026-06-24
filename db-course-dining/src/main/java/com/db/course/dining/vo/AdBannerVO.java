@@ -33,4 +33,7 @@ public class AdBannerVO {
 
     @JsonProperty("advertiser_id")
     private String advertiserId;
+
+    @JsonProperty("restaurant_id")
+    private String restaurantId;
 }

@@ -29,18 +29,25 @@
 
 <script setup>
 import { inject } from 'vue'
+import { useRouter } from 'vue-router'
 
 const props = defineProps({
   adData: { type: Object, default: null }
 })
 
 const tracker = inject('$tracker')
+const router = useRouter()
 
 function handleClick() {
   tracker?.track('click', {
     element_id: props.adData?.ad_id || 'ad_banner',
-    extra_data: { title: props.adData?.title }
+    restaurant_id: props.adData?.restaurant_id || '',
+    extra_data: { title: props.adData?.title, ad_id: props.adData?.ad_id }
   })
+  const rid = props.adData?.restaurant_id
+  if (rid) {
+    router.push(`/restaurant/${rid}`)
+  }
 }
 </script>
 
