@@ -1,0 +1,15 @@
+# 学生层: 启用全部 tenant 组件
+tenant:
+  mysql:          {enabled: true}
+  redis:          {enabled: true}
+  mongo:          {enabled: true}
+  neo4j:          {enabled: true}
+  hiveMetastore:  {enabled: true}
+  flink:          {enabled: true}
+  diningApi:      {enabled: true}
+  diningFrontend: {enabled: true}
+  crowdApi:       {enabled: true}
+  crowdFrontend:  {enabled: true}
+  assetsServer:   {enabled: true}
+  dataGenerator:  {enabled: false}
+infra: {}

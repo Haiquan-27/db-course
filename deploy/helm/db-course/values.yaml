@@ -1,0 +1,77 @@
+# ===== 全局 =====
+tenant:
+  id: ""                            # 空=公用层; 非空=学生层
+infraNamespace: bigdata-infra-mxk
+clusterDomain: sspu.local
+
+# ===== 公用层地址 =====
+hdfs:
+  nnHost: hdfs-namenode-svc.bigdata-infra-mxk.svc.sspu.local
+  nnPort: 9000
+yarn:
+  rmAddress: 10.100.1.114:8032
+kafka:
+  bootstrap: kafka-svc.bigdata-infra-mxk.svc.sspu.local:9092
+hbase:
+  zkQuorum: zookeeper-svc.bigdata-infra-mxk.svc.sspu.local:2181
+  znodeParent: /hbase
+dolphinscheduler:
+  url: http://dolphinscheduler.bbt.sspu.edu.cn/dolphinscheduler
+  apiTokenSecretRef: dolphinscheduler-token
+  projectNamePrefix: db-course
+
+# ===== 镜像 =====
+image:
+  registry: harbor.bbt.sspu.edu.cn/sspu
+  pullPolicy: Always
+  tag: latest
+  diningApi: dining-api
+  crowdApi: crowd-api
+  diningFrontend: dining-frontend
+  crowdFrontend: crowd-frontend
+  dataGenerator: data-generator
+  spark: apache/spark:3.5.0
+  flink: harbor.bbt.sspu.edu.cn/sspu/flink-hadoop:1.12.7
+
+# ===== 公用层组件 (profiles/infra.yaml 启用) =====
+infra:
+  hdfs:             {enabled: false}
+  yarn:             {enabled: false}
+  dolphinscheduler: {enabled: false}
+  kafka:            {enabled: false, brokers: 1}
+  hbase:            {enabled: false}
+  zookeeper:        {enabled: false}
+
+# ===== 学生层组件 (profiles/tenant.yaml 启用, 最小规模) =====
+tenant:
+  mysql:          {enabled: false, replicas: 1, storage: 10Gi,  resources: {requests: {cpu: 250m, memory: 512Mi}}}
+  redis:          {enabled: false, replicas: 1, resources: {requests: {cpu: 100m, memory: 128Mi}}}
+  mongo:          {enabled: false, replicas: 1, storage: 10Gi,  resources: {requests: {cpu: 250m, memory: 512Mi}}}
+  neo4j:          {enabled: false, replicas: 1, storage: 10Gi,  resources: {requests: {cpu: 500m, memory: 1Gi}}}
+  hiveMetastore:  {enabled: false, replicas: 1, resources: {requests: {cpu: 250m, memory: 512Mi}}}
+  flink:          {enabled: false, jm: 1, tm: 1, resources: {jm: {memory: 1024Mi}, tm: {memory: 2048Mi}}}
+  diningApi:      {enabled: false, replicas: 1, resources: {requests: {cpu: 500m, memory: 512Mi}}}
+  diningFrontend: {enabled: false, replicas: 1}
+  crowdApi:       {enabled: false, replicas: 1, resources: {requests: {cpu: 500m, memory: 512Mi}}}
+  crowdFrontend:  {enabled: false, replicas: 1}
+  assetsServer:   {enabled: false, replicas: 1}
+  dataGenerator:  {enabled: false}
+
+# ===== 监控 =====
+monitoring:
+  annotations: true
+  exporters:
+    mysql: {enabled: false}
+    redis: {enabled: false}
+    jmx:   {enabled: false}
+
+# ===== Ingress =====
+ingress:
+  enabled: true
+  className: nginx
+  baseDomain: cdp.bbt.sspu.edu.cn
+  tlsSecret: ""
+
+# ===== 存储 =====
+storage:
+  storageClass: nfs-client
