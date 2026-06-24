@@ -11,13 +11,11 @@ import java.util.*;
 import java.util.concurrent.TimeUnit;
 
 /**
- * Heatmap service implementation reading from pre-aggregated MySQL tables.
+ * Heatmap service implementation with fallback from pre-aggregated tables to raw events.
  *
- * Data flow: Flink → Kafka → HeatmapAggregator → t_heatmap_grid / t_heatmap_element
- *                                                 TrackStatsAggregator → t_track_stats_daily
- *
- * This service queries the pre-aggregated tables with Redis caching (5 min TTL).
- * No JSON_EXTRACT on raw t_track_event — all heavy lifting done by Flink.
+ * Primary: queries pre-aggregated tables (t_heatmap_grid, t_heatmap_element, t_track_stats_daily)
+ * populated by Flink pipeline.
+ * Fallback: when pre-aggregated tables return no data, queries t_track_event directly.
  */
 @Slf4j
 @Service
@@ -47,6 +45,12 @@ public class HeatmapServiceImpl implements HeatmapService {
         // Query pre-aggregated grid data
         List<Map<String, Object>> gridRows = heatmapMapper.selectHeatmapGrid(pageUrl, startDate, endDate);
         List<Map<String, Object>> elementRows = heatmapMapper.selectElementRanking(pageUrl, startDate, endDate);
+
+        // Fallback to raw events when pre-aggregated tables are empty
+        if (gridRows.isEmpty() && elementRows.isEmpty()) {
+            log.info("Pre-aggregated tables empty, falling back to t_track_event for heatmap data");
+            elementRows = heatmapMapper.selectElementRankingFromEvents(pageUrl, startDate, endDate);
+        }
 
         // Build grid data for ECharts
         List<Map<String, Object>> gridData = new ArrayList<>();
@@ -113,6 +117,12 @@ public class HeatmapServiceImpl implements HeatmapService {
         }
 
         List<Map<String, Object>> rows = heatmapMapper.selectOverviewStatsDaily(startDate, endDate);
+
+        // Fallback to raw events
+        if (rows.isEmpty()) {
+            log.info("Pre-aggregated tables empty, falling back to t_track_event for overview stats");
+            rows = heatmapMapper.selectOverviewStatsFromEvents(startDate, endDate);
+        }
 
         long totalEvents = 0;
         long totalPv = 0;
@@ -184,6 +194,12 @@ public class HeatmapServiceImpl implements HeatmapService {
 
         List<Map<String, Object>> result = heatmapMapper.selectPageStatsDaily(startDate, endDate);
 
+        // Fallback to raw events
+        if (result.isEmpty()) {
+            log.info("Pre-aggregated tables empty, falling back to t_track_event for page stats");
+            result = heatmapMapper.selectPageStatsFromEvents(startDate, endDate);
+        }
+
         try {
             String json = com.db.course.common.utils.JsonUtils.toJson(result);
             if (json != null) {
@@ -198,6 +214,14 @@ public class HeatmapServiceImpl implements HeatmapService {
 
     @Override
     public List<String> getPageUrls(String startDate, String endDate) {
-        return heatmapMapper.selectDistinctPageUrls(startDate, endDate);
+        List<String> urls = heatmapMapper.selectDistinctPageUrls(startDate, endDate);
+
+        // Fallback to raw events
+        if (urls.isEmpty()) {
+            log.info("Pre-aggregated tables empty, falling back to t_track_event for page URLs");
+            urls = heatmapMapper.selectDistinctPageUrlsFromEvents(startDate, endDate);
+        }
+
+        return urls;
     }
 }

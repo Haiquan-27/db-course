@@ -155,13 +155,13 @@ const statsLoading = ref(false)
 const pageStats = ref([])
 const overviewStats = ref({})
 
-// Init default date range: today
-const today = new Date()
-const todayStr = today.toISOString().slice(0, 10)
-const tomorrow = new Date(today)
-tomorrow.setDate(tomorrow.getDate() + 1)
-const tomorrowStr = tomorrow.toISOString().slice(0, 10)
-dateRange.value = [todayStr, tomorrowStr]
+// Init default date range: last 30 days (covers typical data availability)
+const now = new Date()
+const endDate = new Date(now)
+endDate.setDate(endDate.getDate() + 1)
+const startDate = new Date(now)
+startDate.setDate(startDate.getDate() - 30)
+dateRange.value = [startDate.toISOString().slice(0, 10), endDate.toISOString().slice(0, 10)]
 
 const statCards = computed(() => {
   const o = overviewStats.value
@@ -263,7 +263,12 @@ function formatNumber(n) {
 }
 
 function getParams() {
-  const [start, end] = dateRange.value.length === 2 ? dateRange.value : [todayStr, tomorrowStr]
+  const now = new Date()
+  const fallbackEnd = new Date(now)
+  fallbackEnd.setDate(fallbackEnd.getDate() + 1)
+  const fallbackStart = new Date(now)
+  fallbackStart.setDate(fallbackStart.getDate() - 30)
+  const [start, end] = dateRange.value.length === 2 ? dateRange.value : [fallbackStart.toISOString().slice(0, 10), fallbackEnd.toISOString().slice(0, 10)]
   return { startDate: start, endDate: end }
 }
 

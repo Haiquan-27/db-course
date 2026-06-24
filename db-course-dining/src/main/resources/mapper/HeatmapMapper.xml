@@ -57,4 +57,50 @@
         GROUP BY event_type
     </select>
 
+    <!-- ===== Fallback queries from t_track_event (used when pre-aggregated tables are empty) ===== -->
+
+    <select id="selectPageStatsFromEvents" resultType="java.util.Map">
+        SELECT
+            page_url,
+            COUNT(*) AS total_events,
+            SUM(CASE WHEN event_type = 'page_view' THEN 1 ELSE 0 END) AS page_views,
+            SUM(CASE WHEN event_type = 'click' THEN 1 ELSE 0 END) AS clicks,
+            SUM(CASE WHEN event_type = 'search' THEN 1 ELSE 0 END) AS searches,
+            COUNT(DISTINCT device_id) AS unique_devices,
+            AVG(CASE WHEN event_type = 'page_view' AND duration_ms > 0 THEN duration_ms ELSE NULL END) AS avg_duration_ms
+        FROM t_track_event
+        WHERE event_time >= #{startDate} AND event_time &lt; #{endDate}
+          AND page_url IS NOT NULL
+        GROUP BY page_url
+        ORDER BY total_events DESC
+        LIMIT 100
+    </select>
+
+    <select id="selectOverviewStatsFromEvents" resultType="java.util.Map">
+        SELECT
+            event_type,
+            COUNT(*) AS event_count,
+            COUNT(DISTINCT device_id) AS unique_devices,
+            AVG(CASE WHEN duration_ms > 0 THEN duration_ms ELSE NULL END) AS avg_duration_ms
+        FROM t_track_event
+        WHERE event_time >= #{startDate} AND event_time &lt; #{endDate}
+        GROUP BY event_type
+    </select>
+
+    <select id="selectElementRankingFromEvents" resultType="java.util.Map">
+        SELECT
+            element_id,
+            NULL AS element_xpath,
+            COUNT(*) AS click_count
+        FROM t_track_event
+        WHERE event_type = 'click'
+          AND event_time >= #{startDate} AND event_time &lt; #{endDate}
+        <if test="pageUrl != null and pageUrl != ''">
+            AND page_url = #{pageUrl}
+        </if>
+        GROUP BY element_id
+        ORDER BY click_count DESC
+        LIMIT 20
+    </select>
+
 </mapper>
