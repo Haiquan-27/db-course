@@ -12,7 +12,18 @@
           <el-button type="warning" size="small" round>立即查看</el-button>
         </div>
         <div class="ad-image">
+          <video
+            v-if="adData?.content_type === 'video'"
+            :src="adData?.video_url"
+            class="ad-img"
+            muted
+            autoplay
+            loop
+            playsinline
+            preload="metadata"
+          />
           <el-image
+            v-else
             :src="adData?.image_url || '/img/ad/default.svg'"
             fit="cover"
             class="ad-img"
@@ -96,6 +107,13 @@ function handleClick() {
 .ad-img {
   width: 100%;
   height: 100%;
+  border-radius: 8px;
+}
+
+.ad-image video.ad-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
   border-radius: 8px;
 }
 

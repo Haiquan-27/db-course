@@ -55,12 +55,15 @@ if (typeof props.icon === 'string' && ElementPlusIconsVue[props.icon]) {
 
 const formattedValue = computed(() => {
   const v = displayValue.value
+  if (!Number.isFinite(v)) return '0'
   if (v >= 1e8) return (v / 1e8).toFixed(1) + '亿'
   if (v >= 1e4) return (v / 1e4).toFixed(1) + '万'
   return v.toLocaleString()
 })
 
 function animateTo(target) {
+  const numTarget = typeof target === 'number' && Number.isFinite(target) ? target : 0
+  if (!Number.isFinite(displayValue.value)) displayValue.value = 0
   const duration = 1600
   const start = performance.now()
   const from = displayValue.value
@@ -68,7 +71,7 @@ function animateTo(target) {
   function frame(now) {
     const t = Math.min((now - start) / duration, 1)
     const ease = 1 - Math.pow(1 - t, 3)
-    displayValue.value = Math.round(from + (target - from) * ease)
+    displayValue.value = Math.round(from + (numTarget - from) * ease)
     if (t < 1) requestAnimationFrame(frame)
   }
   requestAnimationFrame(frame)

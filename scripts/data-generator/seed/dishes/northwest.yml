@@ -5,105 +5,105 @@ cuisine: 西北菜
 dishes:
   # ===== 凉菜（15道） =====
   - name: "手抓羊肉凉片"
-    image_url: "/img/dish/northwest-01.png"
+    image_url: "/img/dish/northwest-01.jpg"
     category: "凉菜"
     price: [38, 58]
     popularity: 0.88
     tags: [招牌, 鲜, 必点]
     description: "精选羔羊后腿肉，白煮凉切蘸蒜醋汁"
   - name: "凉拌沙葱"
-    image_url: "/img/dish/northwest-02.png"
+    image_url: "/img/dish/northwest-02.jpg"
     category: "凉菜"
     price: [16, 24]
     popularity: 0.72
     tags: [特色, 鲜, 爽口]
     description: "戈壁滩野生沙葱，清脆爽口蒜香扑鼻"
   - name: "酸辣羊杂"
-    image_url: "/img/dish/northwest-03.png"
+    image_url: "/img/dish/northwest-03.jpg"
     category: "凉菜"
     price: [22, 32]
     popularity: 0.75
     tags: [酸辣, 香, 开胃]
     description: "新鲜羊杂拌制，酸辣爽脆开胃解腻"
   - name: "蒜泥羊头肉"
-    image_url: "/img/dish/northwest-04.png"
+    image_url: "/img/dish/northwest-04.jpg"
     category: "凉菜"
     price: [28, 42]
     popularity: 0.65
     tags: [蒜香, 软糯, 经典]
     description: "卤煮羊头肉配蒜泥，软糯弹牙蒜香浓郁"
   - name: "西北大拌菜"
-    image_url: "/img/dish/northwest-05.png"
+    image_url: "/img/dish/northwest-05.jpg"
     category: "凉菜"
     price: [14, 22]
     popularity: 0.78
     tags: [清爽, 鲜, 解腻]
     description: "多种时蔬大拌，酸甜爽脆清新解腻"
   - name: "凉拌皮芽子"
-    image_url: "/img/dish/northwest-06.png"
+    image_url: "/img/dish/northwest-06.jpg"
     category: "凉菜"
     price: [12, 18]
     popularity: 0.55
     tags: [特色, 脆, 家常]
     description: "新疆洋葱凉拌，脆甜爽口去膻提鲜"
   - name: "凉皮子"
-    image_url: "/img/dish/northwest-07.png"
+    image_url: "/img/dish/northwest-07.jpg"
     category: "凉菜"
     price: [10, 18]
     popularity: 0.85
     tags: [招牌, 酸辣, 必点]
     description: "手工蒸制凉皮，筋道爽滑辣油飘香"
   - name: "酿皮"
-    image_url: "/img/dish/northwest-08.png"
+    image_url: "/img/dish/northwest-08.jpg"
     category: "凉菜"
     price: [12, 20]
     popularity: 0.8
     tags: [经典, 酸辣, 筋道]
     description: "西北传统酿皮，厚实筋道酸辣够味"
   - name: "沙葱拌豆腐"
-    image_url: "/img/dish/northwest-09.png"
+    image_url: "/img/dish/northwest-09.jpg"
     category: "凉菜"
     price: [14, 22]
     popularity: 0.58
     tags: [鲜, 清淡, 特色]
     description: "沙葱配嫩豆腐，清新淡雅别有风味"
   - name: "凉拌苦菜"
-    image_url: "/img/dish/northwest-10.png"
+    image_url: "/img/dish/northwest-10.jpg"
     category: "凉菜"
     price: [12, 18]
     popularity: 0.48
     tags: [养生, 苦甘, 野菜]
     description: "野生苦菜凉拌，入口微苦回味甘甜"
   - name: "蒜泥白肉"
-    image_url: "/img/dish/northwest-11.png"
+    image_url: "/img/dish/northwest-11.jpg"
     category: "凉菜"
     price: [22, 32]
     popularity: 0.7
     tags: [蒜香, 鲜, 经典]
     description: "薄切五花肉蘸蒜泥酱，肥而不腻蒜香满口"
   - name: "凉拌蕨根粉"
-    image_url: "/img/dish/northwest-12.png"
+    image_url: "/img/dish/northwest-12.jpg"
     category: "凉菜"
     price: [12, 20]
     popularity: 0.62
     tags: [酸辣, Q弹, 爽口]
     description: "蕨根粉条拌酸辣汁，Q弹爽滑酸辣开胃"
   - name: "手撕鸡"
-    image_url: "/img/dish/northwest-13.png"
+    image_url: "/img/dish/northwest-13.jpg"
     category: "凉菜"
     price: [28, 42]
     popularity: 0.68
     tags: [鲜, 香, 家常]
     description: "白斩鸡手撕浇葱油，皮脆肉嫩葱香四溢"
   - name: "炝拌萝卜皮"
-    image_url: "/img/dish/northwest-14.png"
+    image_url: "/img/dish/northwest-14.jpg"
     category: "凉菜"
     price: [10, 16]
     popularity: 0.52
     tags: [脆, 酸辣, 开胃]
     description: "青萝卜皮炝拌，脆爽酸辣开胃小菜"
   - name: "老醋花生"
-    image_url: "/img/dish/northwest-15.png"
+    image_url: "/img/dish/northwest-15.jpg"
     category: "凉菜"
     price: [12, 18]
     popularity: 0.6
@@ -111,175 +111,175 @@ dishes:
     description: "老醋泡花生，酥脆酸甜佐酒佳品"
   # ===== 牛羊肉/硬菜（25道） =====
   - name: "手抓羊肉"
-    image_url: "/img/dish/northwest-16.png"
+    image_url: "/img/dish/northwest-16.jpg"
     category: "牛羊肉"
     price: [58, 88]
     popularity: 0.95
     tags: [招牌, 鲜, 必点]
     description: "宁夏盐池滩羊肋条，原汁原味鲜嫩无膻"
   - name: "烤全羊"
-    image_url: "/img/dish/northwest-17.png"
+    image_url: "/img/dish/northwest-17.jpg"
     category: "牛羊肉"
     price: [288, 588]
     popularity: 0.92
     tags: [招牌, 豪迈, 必点]
     description: "整只羔羊慢烤四小时，皮脆肉嫩香气四溢"
   - name: "清炖羊肉"
-    image_url: "/img/dish/northwest-18.png"
+    image_url: "/img/dish/northwest-18.jpg"
     category: "牛羊肉"
     price: [48, 78]
     popularity: 0.82
     tags: [鲜, 炖, 滋补]
     description: "带骨羊肉小火慢炖，汤鲜肉烂原汤原味"
   - name: "黄焖羊肉"
-    image_url: "/img/dish/northwest-19.png"
+    image_url: "/img/dish/northwest-19.jpg"
     category: "牛羊肉"
     price: [48, 72]
     popularity: 0.78
     tags: [酱香, 焖, 浓郁]
     description: "羊排黄焖至酥烂，酱香浓郁肉质软糯"
   - name: "大盘鸡"
-    image_url: "/img/dish/northwest-20.png"
+    image_url: "/img/dish/northwest-20.jpg"
     category: "牛羊肉"
     price: [58, 88]
     popularity: 0.93
     tags: [招牌, 辣, 必点]
     description: "新疆大盘鸡配皮带面，辣香浓郁大盘端上"
   - name: "新疆烤羊腿"
-    image_url: "/img/dish/northwest-21.png"
+    image_url: "/img/dish/northwest-21.jpg"
     category: "牛羊肉"
     price: [68, 108]
     popularity: 0.85
     tags: [招牌, 烤, 香]
     description: "整只羊腿炭火慢烤，外焦里嫩肉汁丰盈"
   - name: "炕锅羊肉"
-    image_url: "/img/dish/northwest-22.png"
+    image_url: "/img/dish/northwest-22.jpg"
     category: "牛羊肉"
     price: [48, 72]
     popularity: 0.72
     tags: [香, 锅气, 特色]
     description: "铁锅炕制羊肉配土豆，焦香四溢锅气十足"
   - name: "烤羊蹄"
-    image_url: "/img/dish/northwest-23.png"
+    image_url: "/img/dish/northwest-23.jpg"
     category: "牛羊肉"
     price: [28, 42]
     popularity: 0.6
     tags: [香, 烤, 软糯]
     description: "羊蹄炭火烤至软糯，胶质满满香辣过瘾"
   - name: "馕坑肉"
-    image_url: "/img/dish/northwest-24.png"
+    image_url: "/img/dish/northwest-24.jpg"
     category: "牛羊肉"
     price: [48, 78]
     popularity: 0.8
     tags: [烤, 特色, 鲜]
     description: "整块羊排挂馕坑焖烤，外酥里嫩肉香扑鼻"
   - name: "手撕烤羊排"
-    image_url: "/img/dish/northwest-25.png"
+    image_url: "/img/dish/northwest-25.jpg"
     category: "牛羊肉"
     price: [58, 88]
     popularity: 0.87
     tags: [招牌, 烤, 必点]
     description: "烤羊排手撕食用，外酥里嫩满口脂香"
   - name: "红烧牛尾"
-    image_url: "/img/dish/northwest-26.png"
+    image_url: "/img/dish/northwest-26.jpg"
     category: "牛羊肉"
     price: [58, 88]
     popularity: 0.7
     tags: [酱香, 焖, 软糯]
     description: "牛尾红烧慢炖，骨肉分离胶质丰厚"
   - name: "牛腩煲"
-    image_url: "/img/dish/northwest-27.png"
+    image_url: "/img/dish/northwest-27.jpg"
     category: "牛羊肉"
     price: [42, 68]
     popularity: 0.68
     tags: [鲜, 炖, 暖胃]
     description: "牛腩萝卜砂锅慢炖，汤浓肉烂萝卜甘甜"
   - name: "铁锅炖羊肉"
-    image_url: "/img/dish/northwest-28.png"
+    image_url: "/img/dish/northwest-28.jpg"
     category: "牛羊肉"
     price: [58, 88]
     popularity: 0.75
     tags: [炖, 鲜, 豪放]
     description: "铁锅柴火慢炖羊肉，粗犷豪放原汁原味"
   - name: "羊肉泡馍"
-    image_url: "/img/dish/northwest-29.png"
+    image_url: "/img/dish/northwest-29.jpg"
     category: "牛羊肉"
     price: [28, 42]
     popularity: 0.9
     tags: [招牌, 鲜, 经典]
     description: "陕西羊肉泡馍，馍筋肉烂汤浓味醇"
   - name: "水盆羊肉"
-    image_url: "/img/dish/northwest-30.png"
+    image_url: "/img/dish/northwest-30.jpg"
     category: "牛羊肉"
     price: [32, 48]
     popularity: 0.76
     tags: [鲜, 清炖, 经典]
     description: "澄城水盆羊肉，清汤鲜香肉嫩馍酥"
   - name: "腊羊肉"
-    image_url: "/img/dish/northwest-31.png"
+    image_url: "/img/dish/northwest-31.jpg"
     category: "牛羊肉"
     price: [38, 58]
     popularity: 0.62
     tags: [腊味, 香, 传统]
     description: "陕西老腊羊肉，色泽红亮咸香醇厚"
   - name: "酸汤肥牛"
-    image_url: "/img/dish/northwest-32.png"
+    image_url: "/img/dish/northwest-32.jpg"
     category: "牛羊肉"
     price: [38, 58]
     popularity: 0.8
     tags: [酸辣, 鲜, 开胃]
     description: "肥牛卷配酸汤金针菇，酸辣鲜嫩开胃解馋"
   - name: "孜然羊肉"
-    image_url: "/img/dish/northwest-33.png"
+    image_url: "/img/dish/northwest-33.jpg"
     category: "牛羊肉"
     price: [38, 58]
     popularity: 0.83
     tags: [香, 孜然, 经典]
     description: "孜然爆炒羊肉，粒粒分明孜然飘香"
   - name: "葱爆羊肉"
-    image_url: "/img/dish/northwest-34.png"
+    image_url: "/img/dish/northwest-34.jpg"
     category: "牛羊肉"
     price: [36, 56]
     popularity: 0.78
     tags: [鲜, 爆炒, 葱香]
     description: "大葱爆炒羊后腿肉，葱香肉嫩大火锅气"
   - name: "羊排"
-    image_url: "/img/dish/northwest-35.png"
+    image_url: "/img/dish/northwest-35.jpg"
     category: "牛羊肉"
     price: [58, 98]
     popularity: 0.86
     tags: [招牌, 烤, 必点]
     description: "法式羊排香煎至金黄，外焦里嫩骨香四溢"
   - name: "辣子鸡"
-    image_url: "/img/dish/northwest-36.png"
+    image_url: "/img/dish/northwest-36.jpg"
     category: "牛羊肉"
     price: [38, 58]
     popularity: 0.74
     tags: [辣, 酥, 过瘾]
     description: "西北辣子鸡块，干辣椒爆炒麻辣酥香"
   - name: "爆炒羊肚"
-    image_url: "/img/dish/northwest-37.png"
+    image_url: "/img/dish/northwest-37.jpg"
     category: "牛羊肉"
     price: [32, 48]
     popularity: 0.58
     tags: [脆, 爆炒, 下酒]
     description: "鲜羊肚大火爆炒，脆嫩爽口镬气十足"
   - name: "羊蝎子"
-    image_url: "/img/dish/northwest-38.png"
+    image_url: "/img/dish/northwest-38.jpg"
     category: "牛羊肉"
     price: [48, 78]
     popularity: 0.72
     tags: [炖, 鲜, 滋补]
     description: "羊脊骨慢炖入味，骨髓饱满汤鲜味浓"
   - name: "红烧牛肉"
-    image_url: "/img/dish/northwest-39.png"
+    image_url: "/img/dish/northwest-39.jpg"
     category: "牛羊肉"
     price: [42, 68]
     popularity: 0.66
     tags: [酱香, 炖, 经典]
     description: "牛腩红烧慢炖，酥烂入味酱香浓郁"
   - name: "新疆架子肉"
-    image_url: "/img/dish/northwest-40.png"
+    image_url: "/img/dish/northwest-40.jpg"
     category: "牛羊肉"
     price: [58, 88]
     popularity: 0.7
@@ -287,140 +287,140 @@ dishes:
     description: "羊排挂铁架入馕坑烤，豪放粗犷肉香四溢"
   # ===== 面食/主食（20道） =====
   - name: "兰州拉面"
-    image_url: "/img/dish/northwest-41.png"
+    image_url: "/img/dish/northwest-41.jpg"
     category: "面食主食"
     price: [12, 22]
     popularity: 0.92
     tags: [招牌, 鲜, 经典]
     description: "一清二白三红四绿五黄，兰州牛肉拉面"
   - name: "biangbiang面"
-    image_url: "/img/dish/northwest-42.png"
+    image_url: "/img/dish/northwest-42.jpg"
     category: "面食主食"
     price: [16, 26]
     popularity: 0.88
     tags: [招牌, 辣, 必点]
     description: "关中八大怪之一，宽如裤带辣子浇头"
   - name: "油泼面"
-    image_url: "/img/dish/northwest-43.png"
+    image_url: "/img/dish/northwest-43.jpg"
     category: "面食主食"
     price: [14, 22]
     popularity: 0.85
     tags: [香, 经典, 辣]
     description: "宽面条泼热油滋啦作响，蒜香辣子油香扑鼻"
   - name: "岐山臊子面"
-    image_url: "/img/dish/northwest-44.png"
+    image_url: "/img/dish/northwest-44.jpg"
     category: "面食主食"
     price: [14, 22]
     popularity: 0.8
     tags: [酸辣, 经典, 筋道]
     description: "岐山风味臊子面，酸辣爽口薄筋光煎稀汪"
   - name: "新疆拌面"
-    image_url: "/img/dish/northwest-45.png"
+    image_url: "/img/dish/northwest-45.jpg"
     category: "面食主食"
     price: [16, 26]
     popularity: 0.82
     tags: [鲜, 筋道, 特色]
     description: "手工拉条子拌过油肉，筋道弹牙鲜香入味"
   - name: "炒面片"
-    image_url: "/img/dish/northwest-46.png"
+    image_url: "/img/dish/northwest-46.jpg"
     category: "面食主食"
     price: [14, 22]
     popularity: 0.72
     tags: [炒, 鲜, 家常]
     description: "指甲盖面片炒制，配牛羊肉蔬菜鲜香可口"
   - name: "浆水面"
-    image_url: "/img/dish/northwest-47.png"
+    image_url: "/img/dish/northwest-47.jpg"
     category: "面食主食"
     price: [12, 18]
     popularity: 0.65
     tags: [酸, 清爽, 特色]
     description: "甘肃浆水面，酸爽清淡夏日消暑必备"
   - name: "裤带面"
-    image_url: "/img/dish/northwest-48.png"
+    image_url: "/img/dish/northwest-48.jpg"
     category: "面食主食"
     price: [14, 22]
     popularity: 0.76
     tags: [筋道, 经典, 豪放]
     description: "一根面条宽如裤带，蘸汁食用豪迈过瘾"
   - name: "蒜蘸面"
-    image_url: "/img/dish/northwest-49.png"
+    image_url: "/img/dish/northwest-49.jpg"
     category: "面食主食"
     price: [14, 22]
     popularity: 0.7
     tags: [蒜香, 筋道, 特色]
     description: "手擀宽面蘸蒜泥辣子醋，蒜香扑鼻筋道爽"
   - name: "羊肉烩面"
-    image_url: "/img/dish/northwest-50.png"
+    image_url: "/img/dish/northwest-50.jpg"
     category: "面食主食"
     price: [18, 28]
     popularity: 0.78
     tags: [鲜, 炖, 暖胃]
     description: "河南风味羊肉烩面，汤浓面筋羊肉酥烂"
   - name: "糊饽"
-    image_url: "/img/dish/northwest-51.png"
+    image_url: "/img/dish/northwest-51.jpg"
     category: "面食主食"
     price: [12, 20]
     popularity: 0.52
     tags: [家常, 软糯, 传统]
     description: "西北传统糊饽，面饼烩煮软糯入味"
   - name: "肉夹馍"
-    image_url: "/img/dish/northwest-52.png"
+    image_url: "/img/dish/northwest-52.jpg"
     category: "面食主食"
     price: [10, 18]
     popularity: 0.9
     tags: [招牌, 香, 必点]
     description: "陕西白吉馍夹腊汁肉，外酥里嫩肉香四溢"
   - name: "锅盔"
-    image_url: "/img/dish/northwest-53.png"
+    image_url: "/img/dish/northwest-53.jpg"
     category: "面食主食"
     price: [8, 14]
     popularity: 0.65
     tags: [酥, 传统, 经典]
     description: "陕西大锅盔，外酥里软麦香浓郁耐储存"
   - name: "馕"
-    image_url: "/img/dish/northwest-54.png"
+    image_url: "/img/dish/northwest-54.jpg"
     category: "面食主食"
     price: [6, 12]
     popularity: 0.72
     tags: [烤, 传统, 特色]
     description: "新疆烤馕，外酥里韧芝麻飘香百搭主食"
   - name: "炒拉条子"
-    image_url: "/img/dish/northwest-55.png"
+    image_url: "/img/dish/northwest-55.jpg"
     category: "面食主食"
     price: [14, 22]
     popularity: 0.75
     tags: [炒, 筋道, 鲜]
     description: "手工拉面炒制，配牛羊肉蔬菜鲜香入味"
   - name: "丁丁炒面"
-    image_url: "/img/dish/northwest-56.png"
+    image_url: "/img/dish/northwest-56.jpg"
     category: "面食主食"
     price: [14, 22]
     popularity: 0.68
     tags: [炒, 鲜, 特色]
     description: "面条切成丁炒制，粒粒入味配菜丰富"
   - name: "烤包子"
-    image_url: "/img/dish/northwest-57.png"
+    image_url: "/img/dish/northwest-57.jpg"
     category: "面食主食"
     price: [12, 20]
     popularity: 0.82
     tags: [烤, 鲜, 特色]
     description: "新疆烤包子，薄皮大馅羊肉洋葱香溢满口"
   - name: "泡馍"
-    image_url: "/img/dish/northwest-58.png"
+    image_url: "/img/dish/northwest-58.jpg"
     category: "面食主食"
     price: [22, 36]
     popularity: 0.84
     tags: [鲜, 经典, 暖胃]
     description: "掰馍泡浓汤，粉丝木耳黄花配牛羊肉"
   - name: "牛肉面"
-    image_url: "/img/dish/northwest-59.png"
+    image_url: "/img/dish/northwest-59.jpg"
     category: "面食主食"
     price: [14, 22]
     popularity: 0.8
     tags: [鲜, 经典, 筋道]
     description: "大块牛肉配手擀面，汤浓面筋牛肉酥烂"
   - name: "馕包肉"
-    image_url: "/img/dish/northwest-60.png"
+    image_url: "/img/dish/northwest-60.jpg"
     category: "面食主食"
     price: [28, 42]
     popularity: 0.7
@@ -428,105 +428,105 @@ dishes:
     description: "馕饼铺底浇炖羊肉，馕吸汤汁肉烂鲜香"
   # ===== 烤制（15道） =====
   - name: "羊肉串"
-    image_url: "/img/dish/northwest-61.png"
+    image_url: "/img/dish/northwest-61.jpg"
     category: "烤制"
     price: [18, 32]
     popularity: 0.95
     tags: [招牌, 烤, 必点]
     description: "红柳枝穿新鲜羊肉炭火烤，外焦里嫩孜然香"
   - name: "烤馕"
-    image_url: "/img/dish/northwest-62.png"
+    image_url: "/img/dish/northwest-62.jpg"
     category: "烤制"
     price: [6, 12]
     popularity: 0.75
     tags: [烤, 传统, 百搭]
     description: "馕坑贴壁烤制，外酥里韧芝麻洋葱香"
   - name: "烤羊排"
-    image_url: "/img/dish/northwest-63.png"
+    image_url: "/img/dish/northwest-63.jpg"
     category: "烤制"
     price: [48, 78]
     popularity: 0.88
     tags: [招牌, 烤, 必点]
     description: "整扇羊排炭火慢烤，焦香酥脆肉嫩多汁"
   - name: "红柳烤肉"
-    image_url: "/img/dish/northwest-64.png"
+    image_url: "/img/dish/northwest-64.jpg"
     category: "烤制"
     price: [22, 38]
     popularity: 0.83
     tags: [烤, 特色, 鲜]
     description: "红柳枝穿大块羊肉烤，带木质清香肉嫩多汁"
   - name: "烤羊肝"
-    image_url: "/img/dish/northwest-65.png"
+    image_url: "/img/dish/northwest-65.jpg"
     category: "烤制"
     price: [18, 28]
     popularity: 0.55
     tags: [烤, 特色, 鲜]
     description: "鲜嫩羊肝炭火烤制，外焦里嫩口感绵密"
   - name: "烤馕坑肉"
-    image_url: "/img/dish/northwest-66.png"
+    image_url: "/img/dish/northwest-66.jpg"
     category: "烤制"
     price: [38, 58]
     popularity: 0.78
     tags: [烤, 特色, 香]
     description: "整块羊排挂馕坑焖烤，肉汁锁住外酥里嫩"
   - name: "架子肉"
-    image_url: "/img/dish/northwest-67.png"
+    image_url: "/img/dish/northwest-67.jpg"
     category: "烤制"
     price: [48, 78]
     popularity: 0.72
     tags: [烤, 豪放, 香]
     description: "铁架挂肉入坑焖烤，焦香四溢豪迈过瘾"
   - name: "烤鸡翅"
-    image_url: "/img/dish/northwest-68.png"
+    image_url: "/img/dish/northwest-68.jpg"
     category: "烤制"
     price: [18, 28]
     popularity: 0.7
     tags: [烤, 香, 经典]
     description: "鸡翅腌制后炭火慢烤，皮脆肉嫩蜜汁飘香"
   - name: "烤羊腰"
-    image_url: "/img/dish/northwest-69.png"
+    image_url: "/img/dish/northwest-69.jpg"
     category: "烤制"
     price: [22, 36]
     popularity: 0.62
     tags: [烤, 滋补, 特色]
     description: "新鲜羊腰对半烤，外焦里嫩滋补养身"
   - name: "烤板筋"
-    image_url: "/img/dish/northwest-70.png"
+    image_url: "/img/dish/northwest-70.jpg"
     category: "烤制"
     price: [16, 26]
     popularity: 0.68
     tags: [烤, 筋道, 鲜]
     description: "牛板筋炭火慢烤，嚼劲十足孜然飘香"
   - name: "烤羊腿骨"
-    image_url: "/img/dish/northwest-71.png"
+    image_url: "/img/dish/northwest-71.jpg"
     category: "烤制"
     price: [28, 42]
     popularity: 0.56
     tags: [烤, 鲜, 豪放]
     description: "带骨髓羊腿骨烤制，啃骨吸髓大快朵颐"
   - name: "烤五花肉"
-    image_url: "/img/dish/northwest-72.png"
+    image_url: "/img/dish/northwest-72.jpg"
     category: "烤制"
     price: [22, 36]
     popularity: 0.76
     tags: [烤, 香, 经典]
     description: "五花肉炭火烤至微焦，肥瘦相间外脆里嫩"
   - name: "烤鱼"
-    image_url: "/img/dish/northwest-73.png"
+    image_url: "/img/dish/northwest-73.jpg"
     category: "烤制"
     price: [38, 58]
     popularity: 0.72
     tags: [烤, 鲜, 特色]
     description: "整条鱼炭火慢烤，撒孜然辣椒外焦里嫩"
   - name: "烤土豆"
-    image_url: "/img/dish/northwest-74.png"
+    image_url: "/img/dish/northwest-74.jpg"
     category: "烤制"
     price: [8, 14]
     popularity: 0.58
     tags: [烤, 香糯, 朴实]
     description: "整颗土豆炭火烤至酥软，掰开撒盐绵密香甜"
   - name: "烤玉米"
-    image_url: "/img/dish/northwest-75.png"
+    image_url: "/img/dish/northwest-75.jpg"
     category: "烤制"
     price: [8, 14]
     popularity: 0.65
@@ -534,70 +534,70 @@ dishes:
     description: "整根玉米炭火烤制，焦香微甜颗粒饱满"
   # ===== 汤羹（10道） =====
   - name: "羊肉汤"
-    image_url: "/img/dish/northwest-76.png"
+    image_url: "/img/dish/northwest-76.jpg"
     category: "汤羹"
     price: [22, 36]
     popularity: 0.85
     tags: [鲜, 暖胃, 经典]
     description: "羊骨羊肉慢熬白汤，汤色奶白鲜香暖胃"
   - name: "酸汤水饺"
-    image_url: "/img/dish/northwest-77.png"
+    image_url: "/img/dish/northwest-77.jpg"
     category: "汤羹"
     price: [18, 28]
     popularity: 0.78
     tags: [酸辣, 鲜, 经典]
     description: "手工水饺配酸汤，酸辣爽口饺嫩汤鲜"
   - name: "羊杂汤"
-    image_url: "/img/dish/northwest-78.png"
+    image_url: "/img/dish/northwest-78.jpg"
     category: "汤羹"
     price: [22, 36]
     popularity: 0.75
     tags: [鲜, 暖胃, 特色]
     description: "新鲜羊杂熬制浓汤，杂碎鲜嫩汤底醇厚"
   - name: "胡辣汤"
-    image_url: "/img/dish/northwest-79.png"
+    image_url: "/img/dish/northwest-79.jpg"
     category: "汤羹"
     price: [10, 18]
     popularity: 0.82
     tags: [辣, 经典, 暖胃]
     description: "河南胡辣汤正宗风味，浓稠麻辣暖胃醒神"
   - name: "三鲜汤"
-    image_url: "/img/dish/northwest-80.png"
+    image_url: "/img/dish/northwest-80.jpg"
     category: "汤羹"
     price: [18, 28]
     popularity: 0.65
     tags: [鲜, 清淡, 养生]
     description: "鸡蛋木耳虾皮三鲜，清淡鲜美营养丰富"
   - name: "排骨汤"
-    image_url: "/img/dish/northwest-81.png"
+    image_url: "/img/dish/northwest-81.jpg"
     category: "汤羹"
     price: [22, 36]
     popularity: 0.7
     tags: [鲜, 滋补, 暖胃]
     description: "猪排骨配山药枸杞炖汤，骨酥肉烂汤鲜味醇"
   - name: "西红柿鸡蛋汤"
-    image_url: "/img/dish/northwest-82.png"
+    image_url: "/img/dish/northwest-82.jpg"
     category: "汤羹"
     price: [12, 18]
     popularity: 0.72
     tags: [鲜, 家常, 酸甜]
     description: "西红柿蛋花汤，酸甜爽滑蛋花蓬松汤色红亮"
   - name: "酸辣肚丝汤"
-    image_url: "/img/dish/northwest-83.png"
+    image_url: "/img/dish/northwest-83.jpg"
     category: "汤羹"
     price: [18, 28]
     popularity: 0.62
     tags: [酸辣, 鲜, 开胃]
     description: "羊肚切丝煮酸辣汤，肚丝脆嫩酸辣开胃"
   - name: "疙瘩汤"
-    image_url: "/img/dish/northwest-84.png"
+    image_url: "/img/dish/northwest-84.jpg"
     category: "汤羹"
     price: [10, 16]
     popularity: 0.6
     tags: [家常, 暖胃, 朴实]
     description: "面疙瘩煮蛋花番茄汤，简单朴实时令暖胃"
   - name: "醪糟汤圆"
-    image_url: "/img/dish/northwest-85.png"
+    image_url: "/img/dish/northwest-85.jpg"
     category: "汤羹"
     price: [10, 16]
     popularity: 0.68
@@ -605,105 +605,105 @@ dishes:
     description: "酒酿煮小汤圆，甜润软糯酒香暖人"
   # ===== 小吃/甜品（15道） =====
   - name: "甑糕"
-    image_url: "/img/dish/northwest-86.png"
+    image_url: "/img/dish/northwest-86.jpg"
     category: "小吃甜品"
     price: [8, 14]
     popularity: 0.8
     tags: [甜, 传统, 经典]
     description: "陕西甑糕糯米红枣蒸制，软糯香甜枣香浓郁"
   - name: "镜糕"
-    image_url: "/img/dish/northwest-87.png"
+    image_url: "/img/dish/northwest-87.jpg"
     category: "小吃甜品"
     price: [6, 10]
     popularity: 0.68
     tags: [甜, 传统, 精致]
     description: "西安回民街镜糕，小巧精致绵软香甜"
   - name: "麻花"
-    image_url: "/img/dish/northwest-88.png"
+    image_url: "/img/dish/northwest-88.jpg"
     category: "小吃甜品"
     price: [6, 12]
     popularity: 0.65
     tags: [酥, 香, 传统]
     description: "西北大麻花，金黄酥脆扭纹漂亮越嚼越香"
   - name: "馓子"
-    image_url: "/img/dish/northwest-89.png"
+    image_url: "/img/dish/northwest-89.jpg"
     category: "小吃甜品"
     price: [8, 14]
     popularity: 0.62
     tags: [酥, 香, 传统]
     description: "回族炸馓子，金黄酥脆层层盘绕入口即碎"
   - name: "切糕"
-    image_url: "/img/dish/northwest-90.png"
+    image_url: "/img/dish/northwest-90.jpg"
     category: "小吃甜品"
     price: [10, 18]
     popularity: 0.7
     tags: [甜, 坚果, 特色]
     description: "新疆核桃切糕，坚果满满香甜扎实能量满满"
   - name: "灰豆子"
-    image_url: "/img/dish/northwest-91.png"
+    image_url: "/img/dish/northwest-91.jpg"
     category: "小吃甜品"
     price: [8, 14]
     popularity: 0.58
     tags: [甜, 养生, 传统]
     description: "兰州灰豆子甜品，麻色豌豆煮至绵密甜润"
   - name: "甜醅子"
-    image_url: "/img/dish/northwest-92.png"
+    image_url: "/img/dish/northwest-92.jpg"
     category: "小吃甜品"
     price: [8, 14]
     popularity: 0.62
     tags: [甜, 发酵, 特色]
     description: "西北甜醅子，燕麦发酵甜醇清凉消暑"
   - name: "杏皮水"
-    image_url: "/img/dish/northwest-93.png"
+    image_url: "/img/dish/northwest-93.jpg"
     category: "小吃甜品"
     price: [6, 12]
     popularity: 0.75
     tags: [酸甜, 解渴, 传统]
     description: "敦煌杏皮水，酸甜生津冰镇消暑解腻"
   - name: "牛奶鸡蛋醪糟"
-    image_url: "/img/dish/northwest-94.png"
+    image_url: "/img/dish/northwest-94.jpg"
     category: "小吃甜品"
     price: [10, 18]
     popularity: 0.72
     tags: [甜, 滋补, 特色]
     description: "兰州正宁路夜市名品，奶香蛋花酒酿交融"
   - name: "炒凉粉"
-    image_url: "/img/dish/northwest-95.png"
+    image_url: "/img/dish/northwest-95.jpg"
     category: "小吃甜品"
     price: [8, 14]
     popularity: 0.68
     tags: [香, 炒, 街头]
     description: "凉粉切块煎炒至焦黄，外焦里嫩蒜香扑鼻"
   - name: "千层油饼"
-    image_url: "/img/dish/northwest-96.png"
+    image_url: "/img/dish/northwest-96.jpg"
     category: "小吃甜品"
     price: [8, 14]
     popularity: 0.6
     tags: [酥, 香, 传统]
     description: "西北千层油饼，层层起酥葱香四溢"
   - name: "洋芋擦擦"
-    image_url: "/img/dish/northwest-97.png"
+    image_url: "/img/dish/northwest-97.jpg"
     category: "小吃甜品"
     price: [10, 16]
     popularity: 0.7
     tags: [香, 家常, 特色]
     description: "陕北洋芋擦擦，土豆裹粉蒸后炒制焦香"
   - name: "黄桂柿子饼"
-    image_url: "/img/dish/northwest-98.png"
+    image_url: "/img/dish/northwest-98.jpg"
     category: "小吃甜品"
     price: [8, 14]
     popularity: 0.56
     tags: [甜, 传统, 特色]
     description: "西安柿子饼，柿泥馅料炸至金黄香甜软糯"
   - name: "桂花糕"
-    image_url: "/img/dish/northwest-99.png"
+    image_url: "/img/dish/northwest-99.jpg"
     category: "小吃甜品"
     price: [8, 14]
     popularity: 0.64
     tags: [甜, 桂花香, 糯]
     description: "桂花糯米糕，软糯甜蜜桂花飘香沁人心脾"
   - name: "烤红薯"
-    image_url: "/img/dish/northwest-100.png"
+    image_url: "/img/dish/northwest-100.jpg"
     category: "小吃甜品"
     price: [6, 10]
     popularity: 0.66
@@ -711,70 +711,70 @@ dishes:
     description: "整颗红薯炭火慢烤，剥开焦皮薯肉绵甜"
   # ===== 蔬菜/素菜（10道） =====
   - name: "烤茄子"
-    image_url: "/img/dish/northwest-101.png"
+    image_url: "/img/dish/northwest-101.jpg"
     category: "蔬菜素菜"
     price: [14, 22]
     popularity: 0.75
     tags: [烤, 蒜香, 经典]
     description: "整茄炭火烤软剖开铺蒜蓉，绵软蒜香入味"
   - name: "凉拌黄瓜"
-    image_url: "/img/dish/northwest-102.png"
+    image_url: "/img/dish/northwest-102.jpg"
     category: "蔬菜素菜"
     price: [10, 16]
     popularity: 0.72
     tags: [脆, 清爽, 解腻]
     description: "拍黄瓜拌蒜泥辣子，脆爽解腻清新鲜辣"
   - name: "清炒苜蓿"
-    image_url: "/img/dish/northwest-103.png"
+    image_url: "/img/dish/northwest-103.jpg"
     category: "蔬菜素菜"
     price: [14, 22]
     popularity: 0.52
     tags: [鲜, 养生, 特色]
     description: "新鲜苜蓿清炒，嫩绿鲜香西北特有野蔬"
   - name: "西芹百合"
-    image_url: "/img/dish/northwest-104.png"
+    image_url: "/img/dish/northwest-104.jpg"
     category: "蔬菜素菜"
     price: [16, 26]
     popularity: 0.65
     tags: [清淡, 鲜, 养生]
     description: "西芹配鲜百合清炒，脆嫩清甜清淡雅致"
   - name: "青椒土豆丝"
-    image_url: "/img/dish/northwest-105.png"
+    image_url: "/img/dish/northwest-105.jpg"
     category: "蔬菜素菜"
     price: [12, 18]
     popularity: 0.78
     tags: [家常, 脆, 经典]
     description: "细切土豆丝配青椒爆炒，脆爽酸香下饭神器"
   - name: "西红柿炒蛋"
-    image_url: "/img/dish/northwest-106.png"
+    image_url: "/img/dish/northwest-106.jpg"
     category: "蔬菜素菜"
     price: [12, 18]
     popularity: 0.8
     tags: [家常, 鲜, 经典]
     description: "西红柿配鸡蛋大火快炒，酸甜鲜嫩国民家常"
   - name: "蒜蓉西兰花"
-    image_url: "/img/dish/northwest-107.png"
+    image_url: "/img/dish/northwest-107.jpg"
     category: "蔬菜素菜"
     price: [14, 22]
     popularity: 0.6
     tags: [清淡, 蒜香, 养生]
     description: "西兰花焯水浇蒜蓉，翠绿鲜嫩蒜香入味"
   - name: "地三鲜"
-    image_url: "/img/dish/northwest-108.png"
+    image_url: "/img/dish/northwest-108.jpg"
     category: "蔬菜素菜"
     price: [16, 26]
     popularity: 0.7
     tags: [鲜, 酱香, 经典]
     description: "土豆茄子青椒三合一，酱香浓郁鲜嫩可口"
   - name: "干煸豆角"
-    image_url: "/img/dish/northwest-109.png"
+    image_url: "/img/dish/northwest-109.jpg"
     category: "蔬菜素菜"
     price: [14, 22]
     popularity: 0.68
     tags: [香, 辣, 经典]
     description: "四季豆干煸至虎皮皱，麻辣干香嚼劲十足"
   - name: "手撕包菜"
-    image_url: "/img/dish/northwest-110.png"
+    image_url: "/img/dish/northwest-110.jpg"
     category: "蔬菜素菜"
     price: [12, 20]
     popularity: 0.72
@@ -782,70 +782,70 @@ dishes:
     description: "包菜手撕爆炒，脆嫩爽口干锅风味鲜香"
   # ===== 饮品（10道） =====
   - name: "老酸奶"
-    image_url: "/img/dish/northwest-111.png"
+    image_url: "/img/dish/northwest-111.jpg"
     category: "饮品"
     price: [8, 16]
     popularity: 0.85
     tags: [招牌, 酸甜, 必点]
     description: "西北手工老酸奶，醇厚酸甜奶香浓郁"
   - name: "咸奶茶"
-    image_url: "/img/dish/northwest-112.png"
+    image_url: "/img/dish/northwest-112.jpg"
     category: "饮品"
     price: [8, 14]
     popularity: 0.72
     tags: [特色, 咸香, 暖胃]
     description: "蒙古风味咸奶茶，咸香醇厚暖胃驱寒"
   - name: "杏皮茶"
-    image_url: "/img/dish/northwest-113.png"
+    image_url: "/img/dish/northwest-113.jpg"
     category: "饮品"
     price: [6, 12]
     popularity: 0.78
     tags: [酸甜, 解渴, 特色]
     description: "敦煌杏皮茶，酸甜爽口冰镇消暑最佳"
   - name: "三炮台盖碗茶"
-    image_url: "/img/dish/northwest-114.png"
+    image_url: "/img/dish/northwest-114.jpg"
     category: "饮品"
     price: [10, 18]
     popularity: 0.8
     tags: [传统, 花香, 招牌]
     description: "兰州三炮台盖碗茶，桂圆红枣枸杞茶香"
   - name: "鲜榨果汁"
-    image_url: "/img/dish/northwest-115.png"
+    image_url: "/img/dish/northwest-115.jpg"
     category: "饮品"
     price: [12, 20]
     popularity: 0.68
     tags: [鲜榨, 健康, 解渴]
     description: "时令鲜果现榨，无添加纯天然维生素满满"
   - name: "酸梅汤"
-    image_url: "/img/dish/northwest-116.png"
+    image_url: "/img/dish/northwest-116.jpg"
     category: "饮品"
     price: [6, 12]
     popularity: 0.82
     tags: [酸甜, 解腻, 经典]
     description: "古法熬制酸梅汤，乌梅桂花酸甜解腻冰爽"
   - name: "砖茶"
-    image_url: "/img/dish/northwest-117.png"
+    image_url: "/img/dish/northwest-117.jpg"
     category: "饮品"
     price: [6, 12]
     popularity: 0.55
     tags: [传统, 醇厚, 解腻]
     description: "内蒙古砖茶煮制，茶色深红醇厚消食解腻"
   - name: "醪糟"
-    image_url: "/img/dish/northwest-118.png"
+    image_url: "/img/dish/northwest-118.jpg"
     category: "饮品"
     price: [6, 12]
     popularity: 0.62
     tags: [甜, 传统, 暖胃]
     description: "西北甜醪糟，酒香清甜蛋花点缀暖身暖胃"
   - name: "沙棘汁"
-    image_url: "/img/dish/northwest-119.png"
+    image_url: "/img/dish/northwest-119.jpg"
     category: "饮品"
     price: [8, 14]
     popularity: 0.58
     tags: [酸甜, 养生, 特色]
     description: "西北野生沙棘榨汁，维C之王酸甜爽口"
   - name: "八宝茶"
-    image_url: "/img/dish/northwest-120.png"
+    image_url: "/img/dish/northwest-120.jpg"
     category: "饮品"
     price: [10, 18]
     popularity: 0.7

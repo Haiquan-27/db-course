@@ -2,560 +2,560 @@
 cuisine: 快餐
 dishes:
   - name: "香汁排骨饭"
-    image_url: "/img/dish/fastfood-01.png"
+    image_url: "/img/dish/fastfood-01.jpg"
     category: "主餐"
     price: [18, 28]
     popularity: 0.88
     tags: [招牌, 经典, 下饭]
     description: "香汁排骨蒸制，酱香浓郁排骨软糯"
   - name: "冬菇滑鸡饭"
-    image_url: "/img/dish/fastfood-02.png"
+    image_url: "/img/dish/fastfood-02.jpg"
     category: "主餐"
     price: [16, 26]
     popularity: 0.82
     tags: [招牌, 鲜, 经典]
     description: "冬菇滑鸡蒸饭，鸡肉嫩滑菇香四溢"
   - name: "宫保鸡丁饭"
-    image_url: "/img/dish/fastfood-03.png"
+    image_url: "/img/dish/fastfood-03.jpg"
     category: "主餐"
     price: [16, 26]
     popularity: 0.8
     tags: [辣, 经典, 下饭]
     description: "宫保鸡丁盖饭，花生鸡丁微辣下饭"
   - name: "红烧牛肉饭"
-    image_url: "/img/dish/fastfood-04.png"
+    image_url: "/img/dish/fastfood-04.jpg"
     category: "主餐"
     price: [18, 30]
     popularity: 0.82
     tags: [招牌, 经典, 香]
     description: "红烧牛肉盖饭，牛肉软烂汤汁浓郁"
   - name: "番茄鸡蛋饭"
-    image_url: "/img/dish/fastfood-05.png"
+    image_url: "/img/dish/fastfood-05.jpg"
     category: "主餐"
     price: [12, 20]
     popularity: 0.78
     tags: [经典, 家常, 酸甜]
     description: "番茄鸡蛋盖饭，酸甜家常国民味道"
   - name: "麻婆豆腐饭"
-    image_url: "/img/dish/fastfood-06.png"
+    image_url: "/img/dish/fastfood-06.jpg"
     category: "主餐"
     price: [12, 20]
     popularity: 0.76
     tags: [辣, 经典, 下饭]
     description: "麻婆豆腐盖饭，麻辣鲜香经济实惠"
   - name: "鱼香肉丝饭"
-    image_url: "/img/dish/fastfood-07.png"
+    image_url: "/img/dish/fastfood-07.jpg"
     category: "主餐"
     price: [14, 24]
     popularity: 0.78
     tags: [经典, 鱼香, 下饭]
     description: "鱼香肉丝盖饭，酸甜微辣经典下饭"
   - name: "咖喱鸡肉饭"
-    image_url: "/img/dish/fastfood-08.png"
+    image_url: "/img/dish/fastfood-08.jpg"
     category: "主餐"
     price: [16, 26]
     popularity: 0.8
     tags: [咖喱, 经典, 招牌]
     description: "咖喱鸡肉饭浓郁微辣，土豆胡萝卜"
   - name: "卤肉饭"
-    image_url: "/img/dish/fastfood-09.png"
+    image_url: "/img/dish/fastfood-09.jpg"
     category: "主餐"
     price: [14, 22]
     popularity: 0.82
     tags: [招牌, 经典, 台式]
     description: "卤肉饭卤肉碎卤蛋，台湾经典"
   - name: "烤肉饭"
-    image_url: "/img/dish/fastfood-10.png"
+    image_url: "/img/dish/fastfood-10.jpg"
     category: "主餐"
     price: [16, 28]
     popularity: 0.76
     tags: [招牌, 烤, 香]
     description: "烤肉饭烤肉焦香，配泡菜解腻"
   - name: "鸡排饭"
-    image_url: "/img/dish/fastfood-11.png"
+    image_url: "/img/dish/fastfood-11.jpg"
     category: "主餐"
     price: [16, 26]
     popularity: 0.78
     tags: [招牌, 炸, 经典]
     description: "鸡排饭大鸡排酥脆，配米饭小菜"
   - name: "猪排饭"
-    image_url: "/img/dish/fastfood-12.png"
+    image_url: "/img/dish/fastfood-12.jpg"
     category: "主餐"
     price: [16, 26]
     popularity: 0.74
     tags: [经典, 炸, 主食]
     description: "炸猪排饭厚实酥脆，配猪扒汁"
   - name: "牛腩饭"
-    image_url: "/img/dish/fastfood-13.png"
+    image_url: "/img/dish/fastfood-13.jpg"
     category: "主餐"
     price: [18, 30]
     popularity: 0.76
     tags: [经典, 招牌, 香]
     description: "牛腩饭牛腩软烂，萝卜入味"
   - name: "叉烧饭"
-    image_url: "/img/dish/fastfood-14.png"
+    image_url: "/img/dish/fastfood-14.jpg"
     category: "主餐"
     price: [16, 28]
     popularity: 0.8
     tags: [招牌, 经典, 甜]
     description: "蜜汁叉烧饭叉烧红亮，甜香可口"
   - name: "烧鸭饭"
-    image_url: "/img/dish/fastfood-15.png"
+    image_url: "/img/dish/fastfood-15.jpg"
     category: "主餐"
     price: [18, 30]
     popularity: 0.78
     tags: [招牌, 经典, 香]
     description: "烧鸭饭皮脆肉嫩，酸梅酱解腻"
   - name: "白切鸡饭"
-    image_url: "/img/dish/fastfood-16.png"
+    image_url: "/img/dish/fastfood-16.jpg"
     category: "主餐"
     price: [16, 28]
     popularity: 0.76
     tags: [经典, 鲜, 招牌]
     description: "白切鸡饭姜葱蘸料，鸡肉嫩滑"
   - name: "盐焗鸡饭"
-    image_url: "/img/dish/fastfood-17.png"
+    image_url: "/img/dish/fastfood-17.jpg"
     category: "主餐"
     price: [16, 26]
     popularity: 0.72
     tags: [经典, 盐焗, 鲜]
     description: "盐焗鸡饭咸香入味，手撕鸡肉"
   - name: "猪脚饭"
-    image_url: "/img/dish/fastfood-18.png"
+    image_url: "/img/dish/fastfood-18.jpg"
     category: "主餐"
     price: [16, 28]
     popularity: 0.74
     tags: [招牌, 胶原, 经典]
     description: "猪脚饭猪脚软糯，胶原满满卤香"
   - name: "蛋炒饭"
-    image_url: "/img/dish/fastfood-19.png"
+    image_url: "/img/dish/fastfood-19.jpg"
     category: "主餐"
     price: [10, 18]
     popularity: 0.8
     tags: [经典, 主食, 简单]
     description: "蛋炒饭粒粒分明，简单美味"
   - name: "扬州炒饭"
-    image_url: "/img/dish/fastfood-20.png"
+    image_url: "/img/dish/fastfood-20.jpg"
     category: "主餐"
     price: [14, 24]
     popularity: 0.76
     tags: [经典, 主食, 招牌]
     description: "扬州炒饭虾仁叉烧，配料丰富"
   - name: "黑椒牛柳饭"
-    image_url: "/img/dish/fastfood-21.png"
+    image_url: "/img/dish/fastfood-21.jpg"
     category: "主餐"
     price: [18, 30]
     popularity: 0.74
     tags: [黑椒, 经典, 招牌]
     description: "黑椒牛柳盖饭牛肉嫩滑，黑椒香浓"
   - name: "回锅肉饭"
-    image_url: "/img/dish/fastfood-22.png"
+    image_url: "/img/dish/fastfood-22.jpg"
     category: "主餐"
     price: [14, 24]
     popularity: 0.76
     tags: [辣, 经典, 下饭]
     description: "回锅肉盖饭，五花肉焦香微辣"
   - name: "土豆牛肉饭"
-    image_url: "/img/dish/fastfood-23.png"
+    image_url: "/img/dish/fastfood-23.jpg"
     category: "主餐"
     price: [16, 26]
     popularity: 0.74
     tags: [经典, 家常, 下饭]
     description: "土豆牛肉盖饭，土豆绵软牛肉入味"
   - name: "黄焖鸡米饭"
-    image_url: "/img/dish/fastfood-24.png"
+    image_url: "/img/dish/fastfood-24.jpg"
     category: "主餐"
     price: [16, 28]
     popularity: 0.82
     tags: [招牌, 经典, 流行]
     description: "黄焖鸡米饭酱香浓郁，鸡肉嫩滑"
   - name: "鸡腿饭"
-    image_url: "/img/dish/fastfood-25.png"
+    image_url: "/img/dish/fastfood-25.jpg"
     category: "主餐"
     price: [16, 26]
     popularity: 0.78
     tags: [经典, 鸡腿, 招牌]
     description: "卤鸡腿饭鸡腿入味，配卤蛋青菜"
   - name: "肥牛饭"
-    image_url: "/img/dish/fastfood-26.png"
+    image_url: "/img/dish/fastfood-26.jpg"
     category: "主餐"
     price: [18, 30]
     popularity: 0.8
     tags: [招牌, 经典, 日式]
     description: "肥牛饭洋葱肥牛酱汁，日式简餐"
   - name: "鳗鱼饭"
-    image_url: "/img/dish/fastfood-27.png"
+    image_url: "/img/dish/fastfood-27.jpg"
     category: "主餐"
     price: [28, 48]
     popularity: 0.72
     tags: [高档, 招牌, 日式]
     description: "蒲烧鳗鱼饭鳗鱼肥美，日式经典"
   - name: "三杯鸡饭"
-    image_url: "/img/dish/fastfood-28.png"
+    image_url: "/img/dish/fastfood-28.jpg"
     category: "主餐"
     price: [16, 28]
     popularity: 0.74
     tags: [经典, 台式, 香]
     description: "三杯鸡盖饭九层塔香，台湾经典"
   - name: "梅菜扣肉饭"
-    image_url: "/img/dish/fastfood-29.png"
+    image_url: "/img/dish/fastfood-29.jpg"
     category: "主餐"
     price: [16, 28]
     popularity: 0.72
     tags: [经典, 香, 招牌]
     description: "梅菜扣肉饭五花肉软糯，梅菜咸香"
   - name: "香菇滑鸡饭"
-    image_url: "/img/dish/fastfood-30.png"
+    image_url: "/img/dish/fastfood-30.jpg"
     category: "主餐"
     price: [14, 24]
     popularity: 0.74
     tags: [经典, 鲜, 蒸]
     description: "香菇滑鸡蒸饭，冬菇提鲜鸡肉嫩"
   - name: "番茄牛腩饭"
-    image_url: "/img/dish/fastfood-31.png"
+    image_url: "/img/dish/fastfood-31.jpg"
     category: "主餐"
     price: [18, 30]
     popularity: 0.76
     tags: [经典, 酸甜, 招牌]
     description: "番茄牛腩饭酸甜鲜美，汤汁拌饭"
   - name: "黑椒猪扒饭"
-    image_url: "/img/dish/fastfood-32.png"
+    image_url: "/img/dish/fastfood-32.jpg"
     category: "主餐"
     price: [16, 26]
     popularity: 0.72
     tags: [黑椒, 经典, 主食]
     description: "黑椒猪扒饭猪扒嫩滑，黑椒酱香"
   - name: "奥尔良鸡翅"
-    image_url: "/img/dish/fastfood-33.png"
+    image_url: "/img/dish/fastfood-33.jpg"
     category: "小食"
     price: [12, 22]
     popularity: 0.82
     tags: [招牌, 烤, 美式]
     description: "奥尔良烤鸡翅甜辣，外焦里嫩"
   - name: "炸鸡腿"
-    image_url: "/img/dish/fastfood-34.png"
+    image_url: "/img/dish/fastfood-34.jpg"
     category: "小食"
     price: [10, 18]
     popularity: 0.8
     tags: [经典, 炸, 酥]
     description: "炸鸡腿外酥里嫩，香脆多汁"
   - name: "炸鸡翅"
-    image_url: "/img/dish/fastfood-35.png"
+    image_url: "/img/dish/fastfood-35.jpg"
     category: "小食"
     price: [10, 16]
     popularity: 0.78
     tags: [经典, 炸, 酥]
     description: "炸鸡翅酥脆，配甜辣酱"
   - name: "薯条"
-    image_url: "/img/dish/fastfood-36.png"
+    image_url: "/img/dish/fastfood-36.jpg"
     category: "小食"
     price: [8, 14]
     popularity: 0.82
     tags: [经典, 酥, 百搭]
     description: "黄金薯条外酥里软，番茄酱绝配"
   - name: "洋葱圈"
-    image_url: "/img/dish/fastfood-37.png"
+    image_url: "/img/dish/fastfood-37.jpg"
     category: "小食"
     price: [8, 14]
     popularity: 0.7
     tags: [经典, 酥, 美式]
     description: "炸洋葱圈金圈酥脆，配千岛酱"
   - name: "鸡米花"
-    image_url: "/img/dish/fastfood-38.png"
+    image_url: "/img/dish/fastfood-38.jpg"
     category: "小食"
     price: [8, 14]
     popularity: 0.76
     tags: [经典, 酥, 小食]
     description: "鸡米花一口一个，酥脆多汁"
   - name: "上校鸡块"
-    image_url: "/img/dish/fastfood-39.png"
+    image_url: "/img/dish/fastfood-39.jpg"
     category: "小食"
     price: [8, 14]
     popularity: 0.78
     tags: [经典, 鸡块, 酥]
     description: "鸡块外酥里嫩，配糖醋酱"
   - name: "炸鲜奶"
-    image_url: "/img/dish/fastfood-40.png"
+    image_url: "/img/dish/fastfood-40.jpg"
     category: "小食"
     price: [8, 14]
     popularity: 0.66
     tags: [甜, 酥, 流行]
     description: "炸鲜奶外酥里嫩，奶香四溢"
   - name: "香辣鸡翅"
-    image_url: "/img/dish/fastfood-41.png"
+    image_url: "/img/dish/fastfood-41.jpg"
     category: "小食"
     price: [12, 22]
     popularity: 0.8
     tags: [辣, 招牌, 炸]
     description: "香辣鸡翅麻辣酥脆，爱辣必点"
   - name: "黄金虾球"
-    image_url: "/img/dish/fastfood-42.png"
+    image_url: "/img/dish/fastfood-42.jpg"
     category: "小食"
     price: [12, 20]
     popularity: 0.72
     tags: [鲜, 酥, 招牌]
     description: "黄金虾球虾肉弹牙，酥脆金黄"
   - name: "烤肠"
-    image_url: "/img/dish/fastfood-43.png"
+    image_url: "/img/dish/fastfood-43.jpg"
     category: "小食"
     price: [6, 12]
     popularity: 0.74
     tags: [经典, 烤, 香]
     description: "烤肠外焦里嫩，肉香四溢"
   - name: "热狗"
-    image_url: "/img/dish/fastfood-44.png"
+    image_url: "/img/dish/fastfood-44.jpg"
     category: "小食"
     price: [8, 16]
     popularity: 0.72
     tags: [经典, 美式, 面包]
     description: "热狗面包夹香肠，美式经典快餐"
   - name: "春卷"
-    image_url: "/img/dish/fastfood-45.png"
+    image_url: "/img/dish/fastfood-45.jpg"
     category: "小食"
     price: [8, 14]
     popularity: 0.68
     tags: [经典, 炸, 酥]
     description: "鲜炸春卷酥脆，馅料鲜香"
   - name: "咖喱角"
-    image_url: "/img/dish/fastfood-46.png"
+    image_url: "/img/dish/fastfood-46.jpg"
     category: "小食"
     price: [8, 14]
     popularity: 0.62
     tags: [咖喱, 酥, 东南亚]
     description: "咖喱角外酥里软，咖喱土豆馅"
   - name: "芝麻球"
-    image_url: "/img/dish/fastfood-47.png"
+    image_url: "/img/dish/fastfood-47.jpg"
     category: "小食"
     price: [8, 12]
     popularity: 0.64
     tags: [甜, 糯, 经典]
     description: "芝麻球糯米芝麻，外酥里糯甜香"
   - name: "南瓜饼"
-    image_url: "/img/dish/fastfood-48.png"
+    image_url: "/img/dish/fastfood-48.jpg"
     category: "小食"
     price: [8, 12]
     popularity: 0.64
     tags: [甜, 糯, 经典]
     description: "南瓜饼香甜软糯，金色诱人"
   - name: "可乐"
-    image_url: "/img/dish/fastfood-49.png"
+    image_url: "/img/dish/fastfood-49.jpg"
     category: "饮品"
     price: [5, 10]
     popularity: 0.88
     tags: [经典, 碳酸, 冰爽]
     description: "冰镇可乐，畅爽解渴"
   - name: "雪碧"
-    image_url: "/img/dish/fastfood-50.png"
+    image_url: "/img/dish/fastfood-50.jpg"
     category: "饮品"
     price: [5, 10]
     popularity: 0.82
     tags: [经典, 碳酸, 清爽]
     description: "清爽柠檬味，冰爽解渴"
   - name: "芬达"
-    image_url: "/img/dish/fastfood-51.png"
+    image_url: "/img/dish/fastfood-51.jpg"
     category: "饮品"
     price: [5, 10]
     popularity: 0.76
     tags: [经典, 碳酸, 橙味]
     description: "橙味汽水，果味碳酸"
   - name: "冰红茶"
-    image_url: "/img/dish/fastfood-52.png"
+    image_url: "/img/dish/fastfood-52.jpg"
     category: "饮品"
     price: [6, 12]
     popularity: 0.8
     tags: [经典, 茶, 冰爽]
     description: "冰爽红茶，柠檬味经典"
   - name: "冰绿茶"
-    image_url: "/img/dish/fastfood-53.png"
+    image_url: "/img/dish/fastfood-53.jpg"
     category: "饮品"
     price: [6, 12]
     popularity: 0.76
     tags: [茶, 清爽, 经典]
     description: "冰绿茶清爽微甜，解腻"
   - name: "矿泉水"
-    image_url: "/img/dish/fastfood-54.png"
+    image_url: "/img/dish/fastfood-54.jpg"
     category: "饮品"
     price: [3, 6]
     popularity: 0.82
     tags: [经典, 必备, 健康]
     description: "天然矿泉水，解渴必备"
   - name: "橙汁"
-    image_url: "/img/dish/fastfood-55.png"
+    image_url: "/img/dish/fastfood-55.jpg"
     category: "饮品"
     price: [8, 14]
     popularity: 0.74
     tags: [果汁, 经典, 早餐]
     description: "鲜榨橙汁维C满满"
   - name: "苹果汁"
-    image_url: "/img/dish/fastfood-56.png"
+    image_url: "/img/dish/fastfood-56.jpg"
     category: "饮品"
     price: [8, 14]
     popularity: 0.7
     tags: [果汁, 经典, 健康]
     description: "苹果汁清甜爽口"
   - name: "奶茶"
-    image_url: "/img/dish/fastfood-57.png"
+    image_url: "/img/dish/fastfood-57.jpg"
     category: "饮品"
     price: [8, 16]
     popularity: 0.82
     tags: [甜, 经典, 流行]
     description: "经典港式奶茶，茶香浓郁"
   - name: "柠檬茶"
-    image_url: "/img/dish/fastfood-58.png"
+    image_url: "/img/dish/fastfood-58.jpg"
     category: "饮品"
     price: [6, 12]
     popularity: 0.76
     tags: [清爽, 经典, 香港]
     description: "冻柠茶柠檬冰爽，港式经典"
   - name: "豆浆"
-    image_url: "/img/dish/fastfood-59.png"
+    image_url: "/img/dish/fastfood-59.jpg"
     category: "饮品"
     price: [5, 10]
     popularity: 0.88
     tags: [经典, 早餐, 健康]
     description: "现磨热豆浆，浓香顺滑"
   - name: "豆奶"
-    image_url: "/img/dish/fastfood-60.png"
+    image_url: "/img/dish/fastfood-60.jpg"
     category: "饮品"
     price: [5, 10]
     popularity: 0.8
     tags: [经典, 植物蛋白, 早餐]
     description: "原味豆奶，营养早餐饮品"
   - name: "酸梅汤"
-    image_url: "/img/dish/fastfood-61.png"
+    image_url: "/img/dish/fastfood-61.jpg"
     category: "饮品"
     price: [6, 12]
     popularity: 0.76
     tags: [解暑, 经典, 酸]
     description: "老北京酸梅汤，酸甜解暑"
   - name: "牛奶"
-    image_url: "/img/dish/fastfood-62.png"
+    image_url: "/img/dish/fastfood-62.jpg"
     category: "饮品"
     price: [6, 12]
     popularity: 0.78
     tags: [经典, 奶香, 健康]
     description: "鲜牛奶，营养早餐"
   - name: "草莓奶昔"
-    image_url: "/img/dish/fastfood-63.png"
+    image_url: "/img/dish/fastfood-63.jpg"
     category: "饮品"
     price: [10, 18]
     popularity: 0.66
     tags: [甜, 奶昔, 流行]
     description: "草莓奶昔香甜，草莓果肉"
   - name: "圣代"
-    image_url: "/img/dish/fastfood-64.png"
+    image_url: "/img/dish/fastfood-64.jpg"
     category: "甜品"
     price: [8, 16]
     popularity: 0.72
     tags: [甜, 冰淇淋, 经典]
     description: "圣代冰淇淋淋酱，巧克力草莓"
   - name: "新地"
-    image_url: "/img/dish/fastfood-65.png"
+    image_url: "/img/dish/fastfood-65.jpg"
     category: "甜品"
     price: [8, 16]
     popularity: 0.7
     tags: [甜, 冰淇淋, 经典]
     description: "新地冰淇淋脆皮筒，香草巧克力"
   - name: "甜筒"
-    image_url: "/img/dish/fastfood-66.png"
+    image_url: "/img/dish/fastfood-66.jpg"
     category: "甜品"
     price: [6, 12]
     popularity: 0.76
     tags: [经典, 冰淇淋, 脆]
     description: "脆皮甜筒冰淇淋，夏日最爱"
   - name: "芒果冰沙"
-    image_url: "/img/dish/fastfood-67.png"
+    image_url: "/img/dish/fastfood-67.jpg"
     category: "甜品"
     price: [10, 18]
     popularity: 0.68
     tags: [甜, 冰, 果味]
     description: "芒果冰沙清凉甜蜜，夏日解暑"
   - name: "红豆冰"
-    image_url: "/img/dish/fastfood-68.png"
+    image_url: "/img/dish/fastfood-68.jpg"
     category: "甜品"
     price: [8, 14]
     popularity: 0.62
     tags: [甜, 冰, 经典]
     description: "红豆冰山红豆炼乳，古早味"
   - name: "烧仙草"
-    image_url: "/img/dish/fastfood-69.png"
+    image_url: "/img/dish/fastfood-69.jpg"
     category: "甜品"
     price: [8, 14]
     popularity: 0.64
     tags: [甜, 凉, 流行]
     description: "烧仙草奶茶珍珠红豆，清凉甜品"
   - name: "西米露"
-    image_url: "/img/dish/fastfood-70.png"
+    image_url: "/img/dish/fastfood-70.jpg"
     category: "甜品"
     price: [8, 14]
     popularity: 0.62
     tags: [甜, 椰奶, 经典]
     description: "椰汁西米露清甜，西米Q弹"
   - name: "双皮奶"
-    image_url: "/img/dish/fastfood-71.png"
+    image_url: "/img/dish/fastfood-71.jpg"
     category: "甜品"
     price: [8, 14]
     popularity: 0.66
     tags: [甜, 奶香, 经典]
     description: "双皮奶奶香浓郁，嫩滑"
   - name: "龟苓膏"
-    image_url: "/img/dish/fastfood-72.png"
+    image_url: "/img/dish/fastfood-72.jpg"
     category: "甜品"
     price: [6, 12]
     popularity: 0.58
     tags: [苦, 凉, 养生]
     description: "龟苓膏清热降火，蜂蜜"
   - name: "布丁"
-    image_url: "/img/dish/fastfood-73.png"
+    image_url: "/img/dish/fastfood-73.jpg"
     category: "甜品"
     price: [6, 12]
     popularity: 0.7
     tags: [甜, 经典, 蛋奶]
     description: "焦糖布丁嫩滑，焦糖香甜"
   - name: "蛋挞"
-    image_url: "/img/dish/fastfood-74.png"
+    image_url: "/img/dish/fastfood-74.jpg"
     category: "甜品"
     price: [6, 12]
     popularity: 0.82
     tags: [招牌, 酥, 甜]
     description: "蛋挞酥皮香脆，蛋液嫩滑"
   - name: "菠萝包"
-    image_url: "/img/dish/fastfood-75.png"
+    image_url: "/img/dish/fastfood-75.jpg"
     category: "甜品"
     price: [6, 10]
     popularity: 0.74
     tags: [甜, 经典, 面包]
     description: "菠萝包酥皮香甜，夹黄油更佳"
   - name: "蒸蛋"
-    image_url: "/img/dish/fastfood-76.png"
+    image_url: "/img/dish/fastfood-76.jpg"
     category: "主餐"
     price: [6, 12]
     popularity: 0.74
     tags: [嫩, 经典, 营养]
     description: "蒸蛋嫩滑如布丁，老少皆宜"
   - name: "白粥"
-    image_url: "/img/dish/fastfood-77.png"
+    image_url: "/img/dish/fastfood-77.jpg"
     category: "主餐"
     price: [5, 10]
     popularity: 0.72
     tags: [经典, 清淡, 早餐]
     description: "白粥绵滑养胃，经典早餐"
   - name: "皮蛋瘦肉粥"
-    image_url: "/img/dish/fastfood-78.png"
+    image_url: "/img/dish/fastfood-78.jpg"
     category: "主餐"
     price: [8, 14]
     popularity: 0.78
     tags: [经典, 鲜, 早餐]
     description: "皮蛋瘦肉粥绵滑咸香，经典"
   - name: "小米粥"
-    image_url: "/img/dish/fastfood-79.png"
+    image_url: "/img/dish/fastfood-79.jpg"
     category: "主餐"
     price: [6, 10]
     popularity: 0.68
     tags: [健康, 养生, 早餐]
     description: "小米粥养胃，金黄营养"
   - name: "蒸饺"
-    image_url: "/img/dish/fastfood-80.png"
+    image_url: "/img/dish/fastfood-80.jpg"
     category: "主餐"
     price: [8, 14]
     popularity: 0.72

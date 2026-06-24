@@ -25,18 +25,30 @@ public class HomePageServiceImpl implements HomePageService {
     private final AdCampaignMapper adCampaignMapper;
     private final RestaurantMapper restaurantMapper;
 
+    public static String imageUrlFor(String adId) {
+        return "/img/ad/" + adId + "_banner.jpg";
+    }
+
+    public static String videoUrlFor(String adId) {
+        return "/video/ad/" + adId + "_promo.mp4";
+    }
+
     @Override
     public List<AdBannerVO> getActiveAds(int limit) {
         List<Map<String, Object>> rows = adCampaignMapper.selectActiveCampaignsWithAdvertiser(limit);
         return rows.stream().map(row -> {
             AdBannerVO vo = new AdBannerVO();
-            vo.setAdId((String) row.get("ad_id"));
+            String adId = (String) row.get("ad_id");
+            vo.setAdId(adId);
             vo.setCampaignId((String) row.get("campaign_id"));
             vo.setTitle((String) row.get("title"));
             String brand = (String) row.get("advertiser_brand");
             String title = (String) row.get("title");
             vo.setDescription(brand != null ? brand + " · " + title : title);
-            vo.setImageUrl("");
+            vo.setImageUrl(imageUrlFor(adId));
+            if ("video".equals(row.get("content_type"))) {
+                vo.setVideoUrl(videoUrlFor(adId));
+            }
             vo.setBrand(brand);
             vo.setContentType((String) row.get("content_type"));
             vo.setAdvertiserId((String) row.get("advertiser_id"));
