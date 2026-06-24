@@ -1,6 +1,4 @@
 # ===== 全局 =====
-tenant:
-  id: ""                            # 空=公用层; 非空=学生层
 infraNamespace: bigdata-infra-mxk
 clusterDomain: sspu.local
 
@@ -21,6 +19,8 @@ dolphinscheduler:
   projectNamePrefix: db-course
 
 # ===== 镜像 =====
+# 应用镜像: 用 registry/<repo>:tag 组合 (均在 harbor/sspu)
+# spark/flink 是运行时镜像, 来自不同仓库, 用完整引用
 image:
   registry: harbor.bbt.sspu.edu.cn/sspu
   pullPolicy: Always
@@ -30,8 +30,8 @@ image:
   diningFrontend: dining-frontend
   crowdFrontend: crowd-frontend
   dataGenerator: data-generator
-  spark: apache/spark:3.5.0
-  flink: harbor.bbt.sspu.edu.cn/sspu/flink-hadoop:1.12.7
+  spark: apache/spark:3.5.0                  # 完整引用 (dockerhub/aliyun)
+  flink: harbor.bbt.sspu.edu.cn/sspu/flink-hadoop:1.12.7   # 完整引用 (自定义 hadoop 镜像)
 
 # ===== 公用层组件 (profiles/infra.yaml 启用) =====
 infra:
@@ -44,6 +44,7 @@ infra:
 
 # ===== 学生层组件 (profiles/tenant.yaml 启用, 最小规模) =====
 tenant:
+  id: ""                                    # 空=公用层; 非空=学生层
   mysql:          {enabled: false, replicas: 1, storage: 10Gi,  resources: {requests: {cpu: 250m, memory: 512Mi}}}
   redis:          {enabled: false, replicas: 1, resources: {requests: {cpu: 100m, memory: 128Mi}}}
   mongo:          {enabled: false, replicas: 1, storage: 10Gi,  resources: {requests: {cpu: 250m, memory: 512Mi}}}
