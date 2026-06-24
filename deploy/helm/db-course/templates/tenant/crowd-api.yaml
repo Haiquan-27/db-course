@@ -1,0 +1,127 @@
+{{- if .Values.tenant.crowdApi.enabled }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: crowd-api-svc
+  namespace: {{ include "db-course.namespace" . }}
+  labels:
+    app: crowd-api
+spec:
+  type: ClusterIP
+  ports:
+    - name: http
+      port: 8081
+      targetPort: 8081
+  selector:
+    app: crowd-api
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: crowd-api
+  namespace: {{ include "db-course.namespace" . }}
+  labels:
+    app: crowd-api
+spec:
+  replicas: {{ .Values.tenant.crowdApi.replicas }}
+  selector:
+    matchLabels:
+      app: crowd-api
+  strategy:
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  template:
+    metadata:
+      labels:
+        app: crowd-api
+      annotations:
+        {{- include "db-course.metrics" (dict "port" "8081" "path" "/actuator/prometheus" "Values" $.Values) | nindent 8 }}
+    spec:
+      containers:
+        - name: crowd-api
+          image: "{{ .Values.image.registry }}/{{ .Values.image.crowdApi }}:{{ .Values.image.tag }}"
+          ports:
+            - containerPort: 8081
+              name: http
+          env:
+            - name: SPRING_PROFILES_ACTIVE
+              value: "prod,hbase,neo4j,mongo"
+            - name: SERVER_PORT
+              value: "8081"
+            - name: MYSQL_HOST
+              valueFrom:
+                configMapKeyRef:
+                  name: db-course-config
+                  key: mysql-host
+            - name: MYSQL_PORT
+              valueFrom:
+                configMapKeyRef:
+                  name: db-course-config
+                  key: mysql-port
+            - name: MYSQL_DATABASE
+              valueFrom:
+                configMapKeyRef:
+                  name: db-course-config
+                  key: mysql-database-crowd
+            - name: MYSQL_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: db-course-secrets
+                  key: mysql-password
+            - name: REDIS_HOST
+              valueFrom:
+                configMapKeyRef:
+                  name: db-course-config
+                  key: redis-host
+            - name: REDIS_PORT
+              valueFrom:
+                configMapKeyRef:
+                  name: db-course-config
+                  key: redis-port
+            - name: HBASE_ZOOKEEPER_QUORUM
+              valueFrom:
+                configMapKeyRef:
+                  name: db-course-config
+                  key: hbase-zk-quorum
+            - name: NEO4J_URI
+              valueFrom:
+                configMapKeyRef:
+                  name: db-course-config
+                  key: neo4j-uri
+            - name: NEO4J_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: db-course-secrets
+                  key: neo4j-password
+            - name: MONGODB_URI
+              valueFrom:
+                configMapKeyRef:
+                  name: db-course-config
+                  key: mongodb-uri
+            - name: KAFKA_BOOTSTRAP
+              valueFrom:
+                configMapKeyRef:
+                  name: db-course-config
+                  key: kafka-bootstrap
+          resources:
+            requests:
+              cpu: 500m
+              memory: 512Mi
+            limits:
+              cpu: 2000m
+              memory: 2Gi
+          livenessProbe:
+            tcpSocket:
+              port: 8081
+            initialDelaySeconds: 30
+            periodSeconds: 20
+          readinessProbe:
+            httpGet:
+              path: /actuator/health/readiness
+              port: 8081
+            initialDelaySeconds: 15
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 10
+{{- end }}

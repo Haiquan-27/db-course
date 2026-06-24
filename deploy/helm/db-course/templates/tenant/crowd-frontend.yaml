@@ -1,0 +1,62 @@
+{{- if .Values.tenant.crowdFrontend.enabled }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: crowd-frontend-svc
+  namespace: {{ include "db-course.namespace" . }}
+  labels:
+    app: crowd-frontend
+spec:
+  type: ClusterIP
+  ports:
+    - name: http
+      port: 80
+      targetPort: 80
+  selector:
+    app: crowd-frontend
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: crowd-frontend
+  namespace: {{ include "db-course.namespace" . }}
+  labels:
+    app: crowd-frontend
+spec:
+  replicas: {{ .Values.tenant.crowdFrontend.replicas }}
+  selector:
+    matchLabels:
+      app: crowd-frontend
+  template:
+    metadata:
+      labels:
+        app: crowd-frontend
+      annotations:
+        {{- include "db-course.metrics" (dict "port" "80" "path" "/stub_status" "Values" $.Values) | nindent 8 }}
+    spec:
+      containers:
+        - name: crowd-frontend
+          image: "{{ .Values.image.registry }}/{{ .Values.image.crowdFrontend }}:{{ .Values.image.tag }}"
+          ports:
+            - containerPort: 80
+              name: http
+          resources:
+            requests:
+              cpu: 125m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+          livenessProbe:
+            httpGet:
+              path: /
+              port: 80
+            initialDelaySeconds: 10
+            periodSeconds: 20
+          readinessProbe:
+            httpGet:
+              path: /
+              port: 80
+            initialDelaySeconds: 5
+            periodSeconds: 15
+{{- end }}
