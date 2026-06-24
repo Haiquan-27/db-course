@@ -1,0 +1,132 @@
+{{- if .Values.tenant.mysql.enabled }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: mysql-svc
+  namespace: {{ include "db-course.namespace" . }}
+  labels:
+    app: mysql
+spec:
+  type: ClusterIP
+  ports:
+    - name: mysql
+      port: 3306
+      targetPort: 3306
+  selector:
+    app: mysql
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: mysql-charset-config
+  namespace: {{ include "db-course.namespace" . }}
+data:
+  charset.cnf: |
+    [client]
+    default-character-set = utf8mb4
+    [mysql]
+    default-character-set = utf8mb4
+    [mysqld]
+    character-set-server = utf8mb4
+    collation-server = utf8mb4_0900_ai_ci
+    skip-character-set-client-handshake
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: mysql
+  namespace: {{ include "db-course.namespace" . }}
+  labels:
+    app: mysql
+spec:
+  serviceName: mysql-svc
+  replicas: {{ .Values.tenant.mysql.replicas }}
+  selector:
+    matchLabels:
+      app: mysql
+  template:
+    metadata:
+      labels:
+        app: mysql
+      annotations:
+        {{- include "db-course.metrics" (dict "port" "9104" "path" "/metrics" "Values" $.Values) | nindent 8 }}
+    spec:
+      affinity:
+        nodeAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              preference:
+                matchExpressions:
+                  - key: node-type
+                    operator: In
+                    values:
+                      - cpu
+      containers:
+        - name: mysql
+          image: mysql:8.0.35
+          ports:
+            - containerPort: 3306
+              name: mysql
+          env:
+            - name: MYSQL_ROOT_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: db-course-secrets
+                  key: mysql-root-password
+            - name: MYSQL_DATABASE
+              value: {{ include "db-course.mysqlDbDining" . | quote }}
+            - name: MYSQL_USER
+              value: "dbcourse"
+            - name: MYSQL_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: db-course-secrets
+                  key: mysql-password
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/mysql
+            - name: charset-config
+              mountPath: /etc/mysql/conf.d/charset.cnf
+              subPath: charset.cnf
+          resources:
+            requests:
+              cpu: 2000m
+              memory: 4Gi
+            limits:
+              cpu: 4000m
+              memory: 8Gi
+          livenessProbe:
+            exec:
+              command:
+                - mysqladmin
+                - ping
+                - -u root
+                - -p$(MYSQL_ROOT_PASSWORD)
+            initialDelaySeconds: 60
+            periodSeconds: 15
+            timeoutSeconds: 5
+          readinessProbe:
+            exec:
+              command:
+                - mysqladmin
+                - ping
+                - -u root
+                - -p$(MYSQL_ROOT_PASSWORD)
+            initialDelaySeconds: 30
+            periodSeconds: 10
+            timeoutSeconds: 5
+      volumes:
+        - name: charset-config
+          configMap:
+            name: mysql-charset-config
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes:
+          - ReadWriteOnce
+        storageClassName: {{ .Values.storage.storageClass }}
+        resources:
+          requests:
+            storage: {{ .Values.tenant.mysql.storage }}
+{{- end }}

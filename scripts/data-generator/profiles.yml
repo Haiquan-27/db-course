@@ -42,3 +42,11 @@ profiles:
     workers: 16
     max_qps: 10000
     batch_size: 1000
+
+  realtime:
+    description: "Continuous real-time user simulation via API calls (100K DAU)"
+    mode: realtime
+    concurrency: 200
+    qps: 500
+    sim_users: 100000
+    anonymous_ratio: 0.3
