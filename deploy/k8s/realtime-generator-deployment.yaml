@@ -1,0 +1,69 @@
+# Realtime User Simulator — long-running Deployment
+#
+# Continuously simulates real user behavior against dining-api (100K DAU scale).
+# Track events flow through: API → events.log → Flume → Kafka → Flink
+#
+# Deploy:
+#   kubectl apply -f realtime-generator-deployment.yaml -n bigdata-infra-mxk
+#   kubectl logs -f deploy/realtime-generator -n bigdata-infra-mxk
+#
+# Scale:
+#   kubectl scale deploy/realtime-generator --replicas=2 -n bigdata-infra-mxk
+#
+# Stop:
+#   kubectl scale deploy/realtime-generator --replicas=0 -n bigdata-infra-mxk
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: realtime-generator
+  namespace: bigdata-infra-mxk
+  labels:
+    app: realtime-generator
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: realtime-generator
+  template:
+    metadata:
+      labels:
+        app: realtime-generator
+    spec:
+      containers:
+      - name: simulator
+        image: harbor.bbt.sspu.edu.cn/sspu/data-generator:latest
+        command: ["node", "realtime-generator.js"]
+        args:
+          - "--api-base"
+          - "http://dining-api:8080"
+          - "--concurrency"
+          - "200"
+          - "--qps"
+          - "500"
+          - "--sim-users"
+          - "100000"
+          - "--anonymous-ratio"
+          - "0.3"
+          - "--mysql-host"
+          - "mysql-svc"
+          - "--mysql-user"
+          - "root"
+          - "--mysql-password"
+          - "dbcourse123"
+        env:
+        - name: NODE_OPTIONS
+          value: "--max-old-space-size=4096"
+        resources:
+          requests:
+            cpu: "2"
+            memory: "4Gi"
+          limits:
+            cpu: "4"
+            memory: "8Gi"
+        livenessProbe:
+          exec:
+            command: ["node", "-e", "process.exit(0)"]
+          initialDelaySeconds: 30
+          periodSeconds: 60
+          failureThreshold: 3

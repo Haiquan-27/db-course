@@ -318,6 +318,22 @@ crowd-frontend-image:
         --destination=${REGISTRY}/crowd-frontend:latest
   rules: *package-rules
 
+# ---------- data-generator 镜像 ----------
+data-generator-image:
+  stage: package
+  image:
+    name: $KANIKO_IMAGE
+    entrypoint: [""]
+  extends: .kaniko_harbor_auth
+  script:
+    - /kaniko/executor
+        --skip-tls-verify
+        --context=${CI_PROJECT_DIR}
+        --dockerfile=Dockerfile.ci.data-generator
+        --destination=${REGISTRY}/data-generator:${CI_COMMIT_TAG:-$CI_COMMIT_SHORT_SHA}
+        --destination=${REGISTRY}/data-generator:latest
+  rules: *package-rules
+
 # =============================================================================
 # Stage 3: DEPLOY — K8s 部署 (手动触发)
 # =============================================================================

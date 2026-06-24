@@ -1,0 +1,26 @@
+# CI Dockerfile for data-generator — pre-built node_modules from CI artifact
+# For local builds, use scripts/data-generator/Dockerfile (multi-stage) instead.
+FROM node:20-slim
+
+WORKDIR /app
+
+# Install deps first (layer caching)
+COPY scripts/data-generator/package.json scripts/data-generator/package-lock.json ./
+RUN npm config set registry https://registry.npmmirror.com && \
+    npm install --omit=dev && \
+    npm cache clean --force
+
+# Install mysql client for debugging
+RUN apt-get update -qq && apt-get install -y -qq default-mysql-client > /dev/null 2>&1 && rm -rf /var/lib/apt/lists/*
+
+# Copy app code
+COPY scripts/data-generator/*.js scripts/data-generator/*.cjs ./
+
+# Copy seed data
+COPY scripts/data-generator/seed/ ./seed/
+
+# Copy profiles
+COPY scripts/data-generator/profiles.yml ./
+
+# Default: realtime user simulator
+ENTRYPOINT ["node", "realtime-generator.js"]
