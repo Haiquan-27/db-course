@@ -45,73 +45,60 @@ def load_config(path="config.yaml"):
         return yaml.safe_load(f)
 
 
-def generate_all_dishes(config, per_frontend=12, per_other=6):
+def generate_all_dishes(config, uploader=None, limit=None):
+    """Generate one dish image per unique image_url path across all 12 cuisines."""
+    from asset_paths import dish_filename, dish_s3_key
+    from image_convert import convert_file_to_jpg_bytes
+
     client = ComfyUIClient(
         base_url=config["comfyui"]["url"],
         timeout=config["comfyui"]["timeout"],
         poll_interval=config["comfyui"]["poll_interval"],
     )
     seed_dir = Path(config["paths"]["seed_data"])
-    output_dir = Path(config["paths"]["output_dishes"])
-    output_dir.mkdir(parents=True, exist_ok=True)
-
+    tmp_dir = Path(config["paths"]["output_dishes"])
+    tmp_dir.mkdir(parents=True, exist_ok=True)
     workflow_path = config["workflows"]["dish_photo"]
     dish_cfg = config["generation"]["dish_photo"]
 
-    # Load and group dishes by cuisine
     all_dishes = load_dish_seeds(seed_dir)
-    by_cuisine = {}
-    for d in all_dishes:
-        c = d.get("_cuisine", "other")
-        by_cuisine.setdefault(c, []).append(d)
-
-    # Sort each cuisine by popularity
-    for c in by_cuisine:
-        by_cuisine[c].sort(key=lambda d: d.get("popularity", 0), reverse=True)
-
-    # Build generation list
+    seen = set()
     tasks = []
-    for cuisine, dishes in by_cuisine.items():
-        prefix = CUISINE_MAP.get(cuisine, cuisine)
-        is_frontend = prefix in FRONTEND_CUISINES
-        count = per_frontend if is_frontend else per_other
-        for i, dish in enumerate(dishes[:count], 1):
-            prompt = generate_dish_prompt(dish, cuisine)
-            filename = f"{prefix}-{i:02d}"
-            tasks.append((cuisine, prefix, i, dish, prompt, filename))
+    for d in all_dishes:
+        url = d.get("image_url", "")
+        if not url or url in seen:
+            continue
+        seen.add(url)
+        tasks.append((d.get("_cuisine", ""), d, url))
+
+    if limit:
+        tasks = tasks[:limit]
 
     console.print(f"[bold]Total dish images to generate: {len(tasks)}[/bold]")
-
-    results = []
-    errors = []
-    with Progress(
-        SpinnerColumn(),
-        TextColumn("[progress.description]{task.description}"),
-        BarColumn(),
-        TaskProgressColumn(),
-        console=console,
-    ) as progress:
-        task = progress.add_task("Generating dish photos...", total=len(tasks))
-        for cuisine, prefix, idx, dish, prompt, filename in tasks:
+    results, errors = [], []
+    with Progress(SpinnerColumn(), TextColumn("[progress.description]{task.description}"),
+                  BarColumn(), TaskProgressColumn(), console=console) as progress:
+        pt = progress.add_task("Dish photos", total=len(tasks))
+        for cuisine, dish, url in tasks:
+            stem = dish_filename(url)
+            prompt = generate_dish_prompt(dish, cuisine)
             seed = random.randint(0, 2**32 - 1)
             try:
                 paths = client.generate(
-                    workflow_path=workflow_path,
-                    prompt=prompt,
-                    output_dir=output_dir,
-                    seed=seed,
-                    width=dish_cfg["width"],
-                    height=dish_cfg["height"],
-                    filename_prefix=filename,
+                    workflow_path=workflow_path, prompt=prompt, output_dir=tmp_dir,
+                    seed=seed, width=dish_cfg["width"], height=dish_cfg["height"],
+                    filename_prefix=stem, output_name=stem,
                 )
-                out_name = paths[0].name if paths else ""
-                results.append({"cuisine": cuisine, "name": dish["name"], "file": out_name, "seed": seed, "prompt": prompt})
+                png_path = paths[0]
+                jpg = convert_file_to_jpg_bytes(png_path, quality=config.get("jpg_quality", 88))
+                if uploader:
+                    uploader.put_image(dish_s3_key(url), jpg)
+                results.append(stem)
             except Exception as e:
-                errors.append({"cuisine": cuisine, "name": dish["name"], "error": str(e)})
-                console.print(f"[red]Error: {dish['name']} ({cuisine}): {e}[/red]")
-            progress.advance(task)
-
-    console.print(f"[green]Generated {len(results)} dish images, {len(errors)} errors[/green]")
+                errors.append({"stem": stem, "error": str(e)})
+                console.print(f"[red]ERR {stem}: {e}[/red]")
+            progress.advance(pt)
+    console.print(f"[green]Dishes: {len(results)} ok, {len(errors)} err[/green]")
     client.close()
     return results, errors
 
@@ -223,8 +210,7 @@ def main():
     parser.add_argument("--skip-dishes", action="store_true", help="Skip dish photo generation")
     parser.add_argument("--skip-ads", action="store_true", help="Skip ad banner generation")
     parser.add_argument("--skip-restaurants", action="store_true", help="Skip restaurant image generation")
-    parser.add_argument("--per-frontend", type=int, default=12, help="Images per frontend cuisine")
-    parser.add_argument("--per-other", type=int, default=6, help="Images per other cuisine")
+    parser.add_argument("--limit", type=int, default=None, help="Limit dish images (smoke test)")
     parser.add_argument("--restaurants-per-cuisine", type=int, default=3, help="Restaurant images per cuisine")
     args = parser.parse_args()
 
@@ -232,7 +218,7 @@ def main():
 
     if not args.skip_dishes:
         console.print("[bold blue]=== Generating Dish Photos ===[/bold blue]")
-        results, errors = generate_all_dishes(config, args.per_frontend, args.per_other)
+        results, errors = generate_all_dishes(config, uploader=None, limit=args.limit)
         if errors:
             console.print(f"[yellow]{len(errors)} dishes failed, retrying...[/yellow]")
             time.sleep(5)
