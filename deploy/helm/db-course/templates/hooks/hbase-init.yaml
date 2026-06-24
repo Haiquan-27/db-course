@@ -25,16 +25,11 @@ spec:
               ZKHOST="${ZK%%:*}"
               echo "Waiting for ZooKeeper at ${ZKHOST}:2181 ..."
               for i in $(seq 1 60); do nc -z "${ZKHOST}" 2181 2>/dev/null && break; sleep 5; done
-              # hbase shell reads hbase-site.xml, not env vars — generate it
+              # hbase shell reads hbase-site.xml, not env vars — write it with printf
+              # (avoid heredoc: its EOF terminator must be at column 0, which the
+              #  indented block scalar breaks)
               mkdir -p /tmp/hbconf
-              cat > /tmp/hbconf/hbase-site.xml <<EOF
-              <?xml version="1.0"?>
-              <configuration>
-                <property><name>hbase.zookeeper.quorum</name><value>${ZK}</value></property>
-                <property><name>zookeeper.znode.parent</name><value>${ZNODE}</value></property>
-                <property><name>hbase.zookeeper.property.clientPort</name><value>2181</value></property>
-              </configuration>
-              EOF
+              printf '<?xml version="1.0"?>\n<configuration>\n  <property><name>hbase.zookeeper.quorum</name><value>%s</value></property>\n  <property><name>zookeeper.znode.parent</name><value>%s</value></property>\n  <property><name>hbase.zookeeper.property.clientPort</name><value>2181</value></property>\n</configuration>\n' "${ZK}" "${ZNODE}" > /tmp/hbconf/hbase-site.xml
               export HBASE_CONF_DIR=/tmp/hbconf
               echo "create '{{ include "db-course.hbaseTableTag" . }}', {NAME=>'cf', VERSIONS=>1, COMPRESSION=>'SNAPPY'}" | hbase shell -n || true
               echo "create '{{ include "db-course.hbaseTablePacket" . }}', {NAME=>'cf', VERSIONS=>1, COMPRESSION=>'SNAPPY'}" | hbase shell -n || true
