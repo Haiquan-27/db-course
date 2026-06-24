@@ -8,6 +8,14 @@ comfyui:
   # Poll interval (seconds)
   poll_interval: 3
 
+# JPEG quality for converted outputs (0-100)
+jpg_quality: 88
+
+s3:
+  endpoint: "http://s3.sspucloudstor.com:30480"
+  bucket: "s3"
+  region: "us-east-1"
+
 models:
   # Z-Image-Turbo fp4 (matches filenames on PVC)
   unet: "z_image_turbo_nvfp4.safetensors"
@@ -52,6 +60,9 @@ paths:
   output_ads: "output/ads"
   output_videos: "output/videos"
   output_restaurants: "output/restaurants"
+  # Ad creative inputs (jsonl spec + restaurant chains metadata)
+  ad_creatives_jsonl: "../scripts/data-generator/seed_sql/ad_creatives.jsonl"
+  chains_yml: "../scripts/data-generator/seed/restaurants/chains.yml"
   # Frontend targets (relative to project root)
   frontend_dish_images: "../db-course-dining-frontend/public/img/dish"
   frontend_ad_images: "../db-course-crowd-frontend/public/img/ad"
