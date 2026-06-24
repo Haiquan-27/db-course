@@ -180,7 +180,7 @@ watch(() => route.query, () => {
   loadResults()
 })
 
-watch(filters, (newVal, oldVal) => {
+watch(() => ({ cuisine: filters.cuisine, priceLevel: filters.priceLevel, district: filters.district }), (newVal, oldVal) => {
   // Determine which filter changed by comparing old vs new values
   const filterType =
     newVal.cuisine !== oldVal.cuisine ? 'cuisine' :
@@ -201,7 +201,7 @@ watch(filters, (newVal, oldVal) => {
   })
   currentPage.value = 1
   loadResults()
-}, { deep: true })
+})
 
 async function loadResults() {
   loading.value = true

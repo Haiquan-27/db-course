@@ -99,7 +99,7 @@ const STATE_TO_EVENT_TYPE = {
   search:             'search',
   search_again:       'search',
   search_result_view: 'page_view',
-  filter_change:      'click',
+  filter_change:      'filter_change',
   restaurant_detail:  'page_view',
   restaurant_list:    'page_view',
   click_recommend:    'click',

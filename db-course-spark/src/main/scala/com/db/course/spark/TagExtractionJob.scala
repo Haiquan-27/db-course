@@ -222,6 +222,7 @@ object TagExtractionJob {
          |  device_id,
          |  user_id,
          |  event_type,
+         |  element_id,
          |  restaurant_id,
          |  device_type,
          |  os_type,
@@ -284,7 +285,7 @@ object TagExtractionJob {
          |  o.status,
          |  o.create_time
          |FROM ${odsDb}.t_order o
-         |WHERE o.create_time >= '$dt' AND o.create_time < DATE_ADD('$dt', 30)
+         |WHERE o.create_time >= '${dt.substring(0,4)}-${dt.substring(4,6)}-${dt.substring(6,8)}' AND o.create_time < DATE_ADD('${dt.substring(0,4)}-${dt.substring(4,6)}-${dt.substring(6,8)}', 30)
          |""".stripMargin
     )
   }
@@ -577,7 +578,7 @@ object TagExtractionJob {
       .groupBy($"user_key").agg(count("*").as("detail_count"))
     val cartEvents = trackEvents.filter($"event_type".isin("add_to_cart", "cart_view"))
       .groupBy($"user_key").agg(count("*").as("cart_count"))
-    val orderEvents = trackEvents.filter($"event_type".isin("order", "form_submit") && $"element_id".equalTo("order_submit"))
+    val orderEvents = trackEvents.filter($"event_type".isin("order", "form_submit"))
       .groupBy($"user_key").agg(count("*").as("order_count"))
     val payEvents = trackEvents.filter($"event_type" === "pay")
       .groupBy($"user_key").agg(count("*").as("pay_count"))
@@ -850,6 +851,10 @@ object TagExtractionJob {
       coalesce($"overall_conversion_rate", lit(0.0)).as("overall_conversion_rate"),
       coalesce($"weekend_pct", lit(50.0)).as("weekend_pct"),
       coalesce($"temporal_pattern", lit("balanced")).as("temporal_pattern"),
+      lit(null).cast("int").as("device_switch_count"),
+      lit(null).cast("int").as("neighbor_count"),
+      lit(null).cast("double").as("influence_score"),
+      lit(null).cast("string").as("graph_segment"),
       lit(dt).as("tag_gen_date")
     )
   }
