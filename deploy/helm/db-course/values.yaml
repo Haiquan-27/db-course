@@ -50,7 +50,7 @@ tenant:
   mongo:          {enabled: false, replicas: 1, storage: 10Gi,  resources: {requests: {cpu: 250m, memory: 512Mi}}}
   neo4j:          {enabled: false, replicas: 1, storage: 10Gi,  resources: {requests: {cpu: 500m, memory: 1Gi}}}
   hiveMetastore:  {enabled: false, replicas: 1, resources: {requests: {cpu: 250m, memory: 512Mi}}}
-  flink:          {enabled: false, jm: 1, tm: 1, resources: {jm: {memory: 1024Mi}, tm: {memory: 2048Mi}}}
+  # flink: 不在学生 ns 部署集群; flink 作业通过公用 yarn 提交 (flink run -m yarn-cluster), image.flink 仅作提交时运行时镜像
   diningApi:      {enabled: false, replicas: 1, resources: {requests: {cpu: 500m, memory: 512Mi}}}
   diningFrontend: {enabled: false, replicas: 1}
   crowdApi:       {enabled: false, replicas: 1, resources: {requests: {cpu: 500m, memory: 512Mi}}}
