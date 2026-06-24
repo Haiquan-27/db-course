@@ -60,7 +60,8 @@ db-course-neo4j/           Neo4j graph jobs (Java) — co-visit graph, N-degree 
 db-course-dining-frontend/ Vue 3 frontend for System A
 db-course-crowd-frontend/  Vue 3 frontend for System B
 config/                    Docker Compose + middleware init scripts (Hive DDL, HBase schemas, Kafka topics, etc.)
-deploy/k8s/                Kubernetes manifests (infra, apps, monitoring, student RBAC)
+deploy/helm/               Helm chart (db-course) + deploy-infra.sh + onboard-student.sh — primary K8s deployment
+deploy/k8s/                Residual K8s (cluster-level monitoring/, flink image build artifacts, hive-schema-init, nginx-strategy, student-rbac) — most manifests migrated to the Helm chart
 scripts/data-generator/    Node.js synthetic data generator (Playwright + Markov chain user journeys)
 docs/                      MkDocs documentation source
 ```
@@ -105,26 +106,33 @@ Each has a corresponding `application-{profile}.yml`. Switching profiles swaps t
 - API modules in `src/api/` mirror backend controller endpoints
 - Client-side tracking SDK at `src/sdk/dine-tracker.js`
 
-## Kubernetes Deployment
-- **Namespace:** `bigdata-infra-mxk` (all manifests and ResourceQuota are configured for this namespace).
-- Instructor deploy: `bash deploy/k8s/instructor-deploy.sh`
-- Student deploy: `bash deploy/k8s/student-deploy.sh <student-id>`
-- Per-student namespace isolation with RBAC (`deploy/k8s/student/student-rbac.yaml`)
-- Monitoring: Cluster-level Prometheus + Grafana (not self-deployed). Pods expose metrics via `prometheus.io/scrape`, `prometheus.io/port`, `prometheus.io/path` annotations for automatic discovery. Grafana dashboards are in `deploy/k8s/monitoring/grafana-dashboards-configmap.yaml`. Only exporters (JMX, MySQL, MongoDB, Redis) need self-deployment in `deploy/k8s/monitoring/`.
-- Kubeconfig files: `student.yaml`, `teacher.yaml` (Rancher cluster at `bbt.sspu.edu.cn`)
-- **Note:** The `instructor-deploy.sh` and `student-deploy.sh` scripts set `NS=cdp-course`, but all K8s manifests reference `namespace: bigdata-infra-mxk`. Ensure the scripts' `NS` variable matches the target namespace before running.
+## Kubernetes Deployment (Helm 多租户)
+
+部署由单个 Helm chart 驱动 (`deploy/helm/db-course/`)，通过 values profile 切换两层：**公用层**（hdfs/yarn/dolphinscheduler/kafka/hbase/zookeeper）部署一次到 `bigdata-infra-mxk`；**学生层**（mysql/redis/mongo/neo4j/hive-metastore + dining/crowd 应用）每学生独立命名空间 `db-course-<id>`。flink/spark 作业提交到公用 YARN（不部署 k8s 集群）。详见 `docs/deployment/handbook.md` 与设计文档 `docs/superpowers/specs/2026-06-24-helm-multi-tenant-deployment-design.md`。
+
+- Teacher (shared infra, deploy/rebuild once into `bigdata-infra-mxk`):
+  ```bash
+  bash deploy/helm/deploy-infra.sh --rebuild     # 首次或灾备
+  bash deploy/helm/deploy-infra.sh --status      # 查看公用层状态
+  ```
+- Student onboarding (per-student namespace `db-course-<id>`, shared HDFS isolated under `/db-course/<id>/`, per-student DolphinScheduler account+project):
+  ```bash
+  bash deploy/helm/onboard-student.sh <student-id>          # 部署 + init hooks + DS 账号
+  bash deploy/helm/onboard-student.sh <student-id> --status # 查看
+  bash deploy/helm/onboard-student.sh <student-id> --uninstall
+  ```
+- Chart layout: `deploy/helm/db-course/{Chart.yaml,values.yaml,profiles/{infra,tenant}.yaml,templates/{_helpers.tpl,_monitoring.tpl,configmap,secrets,namespace,infra/*,tenant/*,networking/*,hooks/*}}`. Profiles control which layer renders: `profiles/infra.yaml` enables `infra.*`; `profiles/tenant.yaml` enables `tenant.*`.
+- Tenant naming derivation (in `_helpers.tpl`): tenant.id → namespace `db-course-<id>`, HDFS root `/db-course/<id>/`, MySQL dbs `db_course_{dining,crowd}_<id>` + `hive_metastore_<id>`, Kafka topic `track-raw-<id>`, HBase tables `crowd:<id>_{tag,packet}`, Neo4j dedicated instance (default `neo4j` db — Community Edition), DS project `db-course-<id>`.
+- Connection addressing: tenant apps reach same-ns middleware via short names (`mysql-svc` etc.); shared infra reached via FQDN (`hdfs-namenode-svc.bigdata-infra-mxk.svc.sspu.local`, DNS suffix `svc.sspu.local` not default `cluster.local`). spark/flink drivers run on公用 YARN (`10.100.1.114:8032`) so they must use FQDN for ALL services including tenant ones. Full connection strings + spark-submit/flink-run templates in `docs/deployment/connection-strings.md`.
+- Monitoring: Cluster-level Prometheus + Grafana (not self-deployed by the chart). All chart pods carry `prometheus.io/scrape`, `prometheus.io/port`, `prometheus.io/path` annotations for automatic discovery. Grafana dashboards / exporters live in `deploy/k8s/monitoring/` (kept as cluster-level, outside the chart).
+- Kubeconfig files: `student.yaml`, `teacher.yaml` (Rancher cluster at `bbt.sspu.edu.cn`).
 
 ### Shared Infrastructure (Namespace `bigdata-infra-mxk`)
 - ResourceQuota: CPU request 64/limit 128, Memory request 256Gi/limit 512Gi, up to 60 pods, 25 PVCs, 2600Gi NFS + 500Gi JuiceFS storage.
-- Key ConfigMap entries (`db-course-config`):
-  - MySQL: `mysql-svc:3306`
-  - Redis: `redis-svc:6379`
-  - Kafka: `kafka-svc:9092`
-  - HBase ZK: `zookeeper-svc:2181`
-  - Neo4j: `bolt://graphdb-svc:7687`
-  - MongoDB: `mongodb://mongodb-svc:27017`
-  - HDFS: `hdfs://hdfs-namenode-svc:9000`
-- Container registry: `harbor.bbt.sspu.edu.cn/sspu/` (images like `dining-api:1.0.0`, `crowd-api:1.0.0`, etc.)
+- Shared services (FQDN): HDFS `hdfs-namenode-svc.bigdata-infra-mxk.svc.sspu.local:9000`, YARN RM `10.100.1.114:8032`, Kafka `kafka-svc.bigdata-infra-mxk.svc.sspu.local:9092`, HBase ZK `zookeeper-svc.bigdata-infra-mxk.svc.sspu.local:2181`, DolphinScheduler API `http://dolphinscheduler.bbt.sspu.edu.cn/dolphinscheduler`.
+- Container registry: `harbor.bbt.sspu.edu.cn/sspu/` (images like `dining-api:1.0.0`, `crowd-api:1.0.0`, etc.). spark/flink runtime images: `apache/spark:3.5.0`, `harbor.bbt.sspu.edu.cn/sspu/flink-hadoop:1.12.7` (full-reference runtime images from different registries).
+
+> Legacy raw YAML under `deploy/k8s/` (the old `instructor-deploy.sh`/`student-deploy.sh` with `NS=cdp-course`) has been removed — replaced by the Helm chart. `deploy/k8s/monitoring/`, build artifacts (`infra/Dockerfile.flink-hadoop`, `flink-entrypoint.sh`, `yarn-nm-dns-sync.sh`), `hive-schema-init.yaml`, `nginx-strategy/`, and `student/student-rbac.yaml` are retained (not covered by the chart).
 
 ## CI/CD (GitLab CI)
 
