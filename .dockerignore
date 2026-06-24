@@ -1,6 +1,6 @@
 **/node_modules
-**/dist
-**/target
+db-course-dining-frontend/node_modules
+db-course-crowd-frontend/node_modules
 .git
 docs/
 deploy/

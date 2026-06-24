@@ -1,0 +1,9 @@
+{{- if .Values.tenant.id }}
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: {{ include "db-course.namespace" . }}
+  labels:
+    {{- include "db-course.labels" . | nindent 4 }}
+    tier: tenant
+{{- end }}

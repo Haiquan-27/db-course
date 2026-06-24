@@ -5,7 +5,7 @@ tenant:
   mongo:          {enabled: true}
   neo4j:          {enabled: true}
   hiveMetastore:  {enabled: true}
-  flink:          {enabled: true}
+  # flink: 不在学生 ns 部署; 通过公用 yarn 提交
   diningApi:      {enabled: true}
   diningFrontend: {enabled: true}
   crowdApi:       {enabled: true}

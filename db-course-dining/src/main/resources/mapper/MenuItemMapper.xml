@@ -15,17 +15,19 @@
         <result column="is_recommended" property="isRecommended"/>
         <result column="category_id" property="categoryId"/>
         <result column="category_name" property="categoryName"/>
+        <result column="restaurant_id" property="restaurantId"/>
     </resultMap>
 
     <!-- Hot dishes: one row per dish name (highest sales), ordered by sales_count -->
     <select id="selectHotDishesWithRestaurant" resultMap="MenuItemWithRestaurantMap">
         SELECT dish_id, name, image_url, price, original_price,
                description, tags, sales_count, like_count,
-               is_recommended, category_id, category_name
+               is_recommended, category_id, category_name, restaurant_id
         FROM (
             SELECT m.dish_id, m.name, m.image_url, m.price, m.original_price,
                    m.description, m.tags, m.sales_count, m.like_count,
                    m.is_recommended, m.category_id, c.name AS category_name,
+                   m.restaurant_id,
                    ROW_NUMBER() OVER (PARTITION BY m.name ORDER BY m.sales_count DESC) AS rn
             FROM t_menu_item m
             JOIN t_restaurant r ON m.restaurant_id = r.restaurant_id

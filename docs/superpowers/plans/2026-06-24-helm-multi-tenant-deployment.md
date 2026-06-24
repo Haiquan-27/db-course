@@ -89,8 +89,7 @@ appVersion: "1.0.0"
 `deploy/helm/db-course/values.yaml`:
 ```yaml
 # ===== 全局 =====
-tenant:
-  id: ""                            # 空=公用层; 非空=学生层
+tenantId: ""                        # 占位; 实际 tenant.id 定义在下方 tenant 块内 (避免重复 key)
 infraNamespace: bigdata-infra-mxk
 clusterDomain: sspu.local
 
@@ -111,6 +110,8 @@ dolphinscheduler:
   projectNamePrefix: db-course
 
 # ===== 镜像 =====
+# 应用镜像: 用 registry/<repo>:tag 组合 (均在 harbor/sspu)
+# spark/flink 是运行时镜像, 来自不同仓库, 用完整引用
 image:
   registry: harbor.bbt.sspu.edu.cn/sspu
   pullPolicy: Always
@@ -120,8 +121,8 @@ image:
   diningFrontend: dining-frontend
   crowdFrontend: crowd-frontend
   dataGenerator: data-generator
-  spark: apache/spark:3.5.0
-  flink: harbor.bbt.sspu.edu.cn/sspu/flink-hadoop:1.12.7
+  spark: apache/spark:3.5.0                  # 完整引用 (dockerhub/aliyun)
+  flink: harbor.bbt.sspu.edu.cn/sspu/flink-hadoop:1.12.7   # 完整引用 (自定义 hadoop 镜像)
 
 # ===== 公用层组件 (profiles/infra.yaml 启用) =====
 infra:
@@ -134,12 +135,13 @@ infra:
 
 # ===== 学生层组件 (profiles/tenant.yaml 启用, 最小规模) =====
 tenant:
+  id: ""                            # 空=公用层; 非空=学生层 (必须在同一 tenant 块内, 避免重复 key)
   mysql:          {enabled: false, replicas: 1, storage: 10Gi,  resources: {requests: {cpu: 250m, memory: 512Mi}}}
   redis:          {enabled: false, replicas: 1, resources: {requests: {cpu: 100m, memory: 128Mi}}}
   mongo:          {enabled: false, replicas: 1, storage: 10Gi,  resources: {requests: {cpu: 250m, memory: 512Mi}}}
   neo4j:          {enabled: false, replicas: 1, storage: 10Gi,  resources: {requests: {cpu: 500m, memory: 1Gi}}}
   hiveMetastore:  {enabled: false, replicas: 1, resources: {requests: {cpu: 250m, memory: 512Mi}}}
-  flink:          {enabled: false, jm: 1, tm: 1, resources: {jm: {memory: 1024Mi}, tm: {memory: 2048Mi}}}
+  # flink 不在学生 ns 部署; 作业通过公用 yarn 提交 (image.flink 仅提交时运行时镜像)
   diningApi:      {enabled: false, replicas: 1, resources: {requests: {cpu: 500m, memory: 512Mi}}}
   diningFrontend: {enabled: false, replicas: 1}
   crowdApi:       {enabled: false, replicas: 1, resources: {requests: {cpu: 500m, memory: 512Mi}}}
@@ -257,11 +259,13 @@ namespace: 学生层=db-course-<id>; 公用层=.Release.Namespace
 
 {{- define "db-course.dsProject" -}}{{ .Values.dolphinscheduler.projectNamePrefix }}-{{ .Values.tenant.id }}{{- end -}}
 
-{{/* 公用 FQDN: <svc>.<infraNs>.svc.<domain>  (传 .svc) */}}
-{{- define "db-course.fqdn" -}}{{ .svc }}.{{ $.Values.infraNamespace }}.svc.{{ $.Values.clusterDomain }}{{- end -}}
+{{/* 公用 FQDN: <svc>.<infraNs>.svc.<domain>
+   调用方式(必须传 Values): include "db-course.fqdn" (dict "svc" "kafka-svc" "Values" $.Values) */}}
+{{- define "db-course.fqdn" -}}{{ .svc }}.{{ .Values.infraNamespace }}.svc.{{ .Values.clusterDomain }}{{- end -}}
 
-{{/* 学生 FQDN: <svc>.db-course-<id>.svc.<domain>  (spark on yarn 用) */}}
-{{- define "db-course.tenantFqdn" -}}{{ .svc }}.db-course-{{ $.Values.tenant.id }}.svc.{{ $.Values.clusterDomain }}{{- end -}}
+{{/* 学生 FQDN: <svc>.db-course-<id>.svc.<domain>  (spark on yarn 用)
+   调用方式: include "db-course.tenantFqdn" (dict "svc" "mysql-svc" "Values" $.Values) */}}
+{{- define "db-course.tenantFqdn" -}}{{ .svc }}.db-course-{{ .Values.tenant.id }}.svc.{{ .Values.clusterDomain }}{{- end -}}
 
 {{/* 公用 labels */}}
 {{- define "db-course.labels" -}}
@@ -271,7 +275,7 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
 {{- end -}}
 ```
 
-> 注意 `db-course.fqdn`/`tenantFqdn` 用 `$`（root context）访问 `.Values`，因为它们通过 `include ... (dict "svc" "...")` 调用时传的是 dict 而非 root。`$` 始终指向 root。
+> 注意 `db-course.fqdn`/`tenantFqdn` 被通过 `include ... (dict ...)` 调用，传入的是 dict（非 root），因此必须把 `Values` 显式塞进 dict，在 define 内用 `.Values`。调用方必须传 `"Values" $.Values`。
 
 - [ ] **Step 2: 写 `_monitoring.tpl`**
 
@@ -289,10 +293,23 @@ prometheus.io/path: "{{ .path | default "/metrics" }}"
 {{- end }}
 {{- end -}}
 ```
+> `_monitoring.tpl` 的调用方传 dict `{port, path}`，但 `$.Values` 仍指向 root，因为 `.metrics` 被 `include` 调用时若调用点在 manifest 模板内，`$` 是该 manifest 的 root。**为稳妥，改用显式传 Values**：define 内用 `.Values.monitoring.annotations`，调用方传 `"Values" $.Values`。即最终 `db-course.metrics` define 改为：
+```yaml
+{{- define "db-course.metrics" -}}
+{{- if .Values.monitoring.annotations }}
+prometheus.io/scrape: "true"
+prometheus.io/port: "{{ .port }}"
+prometheus.io/path: "{{ .path | default "/metrics" }}"
+{{- end }}
+{{- end -}}
+```
+调用方：`include "db-course.metrics" (dict "port" "8080" "path" "/actuator/prometheus" "Values" $.Values)`。
 
 - [ ] **Step 3: 写渲染验证文件（验证 helpers 派生正确）**
 
-`deploy/helm/db-course/templates/_helpers_test.yaml`（用 ConfigMap 作渲染载体，提交后用 helm template 验证；它会被渲染但不影响部署，因 enabled 包裹后默认不输出——本文件用 tenant.id 控制仅验证用）：
+⚠️ 文件名**不能**以 `_` 开头（`_` 前缀的文件 Helm 当作 partial 不渲染）。用 `helpers-test.yaml`：
+
+`deploy/helm/db-course/templates/helpers-test.yaml`：
 ```yaml
 {{- if .Values.tenant.id }}
 apiVersion: v1
@@ -308,8 +325,8 @@ data:
   hbaseTableTag: {{ include "db-course.hbaseTableTag" . }}
   neo4jDb: {{ include "db-course.neo4jDb" . }}
   dsProject: {{ include "db-course.dsProject" . }}
-  kafkaFqdn: {{ include "db-course.fqdn" (dict "svc" "kafka-svc") }}
-  mysqlTenantFqdn: {{ include "db-course.tenantFqdn" (dict "svc" "mysql-svc") }}
+  kafkaFqdn: {{ include "db-course.fqdn" (dict "svc" "kafka-svc" "Values" $.Values) }}
+  mysqlTenantFqdn: {{ include "db-course.tenantFqdn" (dict "svc" "mysql-svc" "Values" $.Values) }}
 {{- end }}
 ```
 
@@ -336,7 +353,7 @@ Expected 输出含：
 - [ ] **Step 5: 删除验证文件（不入正式 chart）**
 
 ```bash
-rm deploy/helm/db-course/templates/_helpers_test.yaml
+rm deploy/helm/db-course/templates/helpers-test.yaml
 ```
 
 - [ ] **Step 6: Commit**
@@ -689,11 +706,12 @@ git commit -m "feat(helm): templatize tenant mongo + neo4j (unify neo4j-svc name
 
 ---
 
-### Task 9: hive-metastore + flink 学生模板（hive-site.xml 参数化）
+### Task 9: hive-metastore 学生模板（hive-site.xml 参数化）
+
+> **flink 已移除学生层部署**（用户决策：flink 作业通过公用 yarn 提交 `flink run -m yarn-cluster`，不在学生 ns 部署 JM/TM）。本 task 仅做 hive-metastore。flink 运行时镜像 `image.flink` 仅在学生提交 flink 作业时由 DS worker 使用，chart 不部署 flink 集群。
 
 **Files:**
 - Create: `deploy/helm/db-course/templates/tenant/hive-metastore.yaml`（源 `deploy/k8s/infra/hive-metastore-deploy.yaml`，139 行）
-- Create: `deploy/helm/db-course/templates/tenant/flink.yaml`（源 `deploy/k8s/infra/flink-deploy.yaml`，168 行）
 
 - [ ] **Step 1: 复制转换 hive-metastore**
 
@@ -709,16 +727,7 @@ sed -i 's/namespace: bigdata-infra-mxk/namespace: {{ .Release.Namespace }}/g' de
 
 顶部 `{{- if .Values.tenant.hiveMetastore.enabled }}`、底部 `{{- end }}`；Deployment annotations metrics（`9310`）；resources 参数化。
 
-- [ ] **Step 2: 复制转换 flink**
-
-```bash
-cp deploy/k8s/infra/flink-deploy.yaml deploy/helm/db-course/templates/tenant/flink.yaml
-sed -i 's/namespace: bigdata-infra-mxk/namespace: {{ .Release.Namespace }}/g' deploy/helm/db-course/templates/tenant/flink.yaml
-```
-手动：顶部 `{{- if .Values.tenant.flink.enabled }}`、底部 `{{- end }}`；JM/TM 副本引用 `{{ .Values.tenant.flink.jm }}`/`{{ .Values.tenant.flink.tm }}`；annotations metrics（`9999`）；resources 引用。
-> flink 配置（jobmanager/taskmanager memory）引用 `{{ .Values.tenant.flink.resources }}`。
-
-- [ ] **Step 3: 验证**
+- [ ] **Step 2: 验证**
 
 ```bash
 cd /home/xmg333/db-course
@@ -730,11 +739,11 @@ helm lint deploy/helm/db-course
 ```
 Expected: 三处派生值命中。
 
-- [ ] **Step 4: Commit**
+- [ ] **Step 3: Commit**
 
 ```bash
-git add deploy/helm/db-course/templates/tenant/hive-metastore.yaml deploy/helm/db-course/templates/tenant/flink.yaml
-git commit -m "feat(helm): templatize tenant hive-metastore (per-tenant db+warehouse) + flink"
+git add deploy/helm/db-course/templates/tenant/hive-metastore.yaml
+git commit -m "feat(helm): templatize tenant hive-metastore (per-tenant db+warehouse)"
 ```
 
 ---

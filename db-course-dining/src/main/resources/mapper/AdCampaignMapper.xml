@@ -4,7 +4,8 @@
 
     <select id="selectActiveCampaignsWithAdvertiser" resultType="map">
         SELECT c.campaign_id, c.ad_id, c.title, c.content_type,
-               c.advertiser_id, a.brand AS advertiser_brand, a.name AS advertiser_name
+               c.advertiser_id, a.brand AS advertiser_brand, a.name AS advertiser_name,
+               SUBSTRING_INDEX(a.restaurant_ids, ',', 1) AS restaurant_id
         FROM t_ad_campaign c
         JOIN t_advertiser a ON c.advertiser_id = a.advertiser_id
         WHERE c.status = 1

@@ -9,7 +9,8 @@ CREATE TABLE IF NOT EXISTS t_crowd_meta (
     user_count BIGINT DEFAULT 0,
     gen_time DATETIME,
     expire_time DATETIME,
-    storage_type VARCHAR(32)
+    storage_type VARCHAR(32),
+    freshness_score DOUBLE DEFAULT NULL
 );
 
 CREATE TABLE IF NOT EXISTS t_crowd_user (
