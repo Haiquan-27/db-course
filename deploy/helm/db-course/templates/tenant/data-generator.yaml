@@ -31,10 +31,13 @@ spec:
           - "--mysql-user"
           - "root"
           - "--mysql-password"
-          - "dbcourse123"
+          - "$(MYSQL_PASSWORD)"
         env:
         - name: NODE_OPTIONS
           value: "--max-old-space-size=4096"
+        - name: MYSQL_PASSWORD
+          valueFrom:
+            secretKeyRef: {name: db-course-secrets, key: mysql-root-password}
         resources:
           requests:
             cpu: "2"
@@ -77,10 +80,13 @@ spec:
           - "--mysql-user"
           - "root"
           - "--mysql-password"
-          - "dbcourse123"
+          - "$(MYSQL_PASSWORD)"
         env:
         - name: NODE_OPTIONS
           value: "--max-old-space-size=4096"
+        - name: MYSQL_PASSWORD
+          valueFrom:
+            secretKeyRef: {name: db-course-secrets, key: mysql-root-password}
         resources:
           requests:
             cpu: "2"

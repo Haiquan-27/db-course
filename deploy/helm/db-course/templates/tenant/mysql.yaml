@@ -74,7 +74,7 @@ spec:
                   name: db-course-secrets
                   key: mysql-root-password
             - name: MYSQL_DATABASE
-              value: "db_course_dining"
+              value: {{ include "db-course.mysqlDbDining" . | quote }}
             - name: MYSQL_USER
               value: "dbcourse"
             - name: MYSQL_PASSWORD

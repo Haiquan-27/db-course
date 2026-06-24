@@ -43,6 +43,8 @@ infra:
   zookeeper:        {enabled: false}
 
 # ===== 学生层组件 (profiles/tenant.yaml 启用, 最小规模) =====
+# 注: replicas/storage 已接入模板; resources 字段为占位, 暂未接入模板
+#     (各组件 resources 沿用源文件默认值)。如需覆盖, 后续把 resources 接入模板。
 tenant:
   id: ""                                    # 空=公用层; 非空=学生层
   mysql:          {enabled: false, replicas: 1, storage: 10Gi,  resources: {requests: {cpu: 250m, memory: 512Mi}}}
