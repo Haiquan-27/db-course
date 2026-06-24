@@ -155,10 +155,10 @@ const statCards = computed(() => {
   const s = dashboardStore.stats
   if (!s) {
     return [
-      { icon: 'DataBoard', label: '今日埋点事件', value: '-', change: null, color: '#409EFF' },
-      { icon: 'Monitor', label: '活跃设备', value: '-', change: null, color: '#67C23A' },
-      { icon: 'Connection', label: '在线设备', value: '-', change: null, color: '#E6A23C' },
-      { icon: 'Collection', label: '人群包总数', value: '-', change: null, color: '#F56C6C' }
+      { icon: 'DataBoard', label: '今日埋点事件', value: 0, change: null, color: '#409EFF' },
+      { icon: 'Monitor', label: '活跃设备', value: 0, change: null, color: '#67C23A' },
+      { icon: 'Connection', label: '在线设备', value: 0, change: null, color: '#E6A23C' },
+      { icon: 'Collection', label: '人群包总数', value: 0, change: null, color: '#F56C6C' }
     ]
   }
   return [
