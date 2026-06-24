@@ -162,10 +162,10 @@ const statCards = computed(() => {
     ]
   }
   return [
-    { icon: 'DataBoard', label: '今日埋点事件', value: s.today_events?.toLocaleString() ?? '-', change: null, color: '#409EFF' },
-    { icon: 'Monitor', label: '活跃设备', value: s.active_devices?.toLocaleString() ?? '-', change: null, color: '#67C23A' },
-    { icon: 'Connection', label: '在线设备', value: s.online_devices?.toLocaleString() ?? '-', change: null, color: '#E6A23C' },
-    { icon: 'Collection', label: '人群包总数', value: s.crowd_count?.toLocaleString() ?? '-', change: null, color: '#F56C6C' }
+    { icon: 'DataBoard', label: '今日埋点事件', value: s.today_events ?? 0, change: null, color: '#409EFF' },
+    { icon: 'Monitor', label: '活跃设备', value: s.active_devices ?? 0, change: null, color: '#67C23A' },
+    { icon: 'Connection', label: '在线设备', value: s.online_devices ?? 0, change: null, color: '#E6A23C' },
+    { icon: 'Collection', label: '人群包总数', value: s.crowd_count ?? 0, change: null, color: '#F56C6C' }
   ]
 })
 
