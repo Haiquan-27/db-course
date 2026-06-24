@@ -38,4 +38,7 @@ public class CrowdMeta {
 
     @JsonProperty("storage_type")
     private String storageType;
+
+    @JsonProperty("freshness_score")
+    private Double freshnessScore;
 }

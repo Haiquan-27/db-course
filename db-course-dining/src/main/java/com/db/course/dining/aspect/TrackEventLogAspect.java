@@ -44,6 +44,9 @@ public class TrackEventLogAspect {
             request.setEventType(eventType);
             request.setEventTime(LocalDateTime.now());
 
+            // Generate a synthetic device_id for server-side events
+            request.setDeviceId("d_server");
+
             // Enrich with IP and User-Agent from HTTP request context
             ServletRequestAttributes attrs =
                     (ServletRequestAttributes) RequestContextHolder.getRequestAttributes();
@@ -58,7 +61,7 @@ public class TrackEventLogAspect {
                 request.setIp(ip);
                 request.setUserAgent(httpRequest.getHeader("User-Agent"));
 
-                // Extract user_id from request attributes if available
+                // Extract user_id from request attributes or path variables
                 Object userIdAttr = httpRequest.getAttribute("userId");
                 if (userIdAttr != null) {
                     request.setUserId(userIdAttr.toString());

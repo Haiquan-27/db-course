@@ -76,6 +76,8 @@ CREATE EXTERNAL TABLE dwd_track_event (
     duration_ms     INT,
     city            STRING,
     district        STRING,
+    device_type     STRING,
+    os_type         STRING,
     extra_data      STRING,
     event_time      TIMESTAMP,
     ip              STRING,

@@ -12,12 +12,13 @@ import java.util.Map;
 @Mapper
 public interface TrackEventMapper {
 
-    @Insert("INSERT INTO t_track_event (event_id, device_id, user_id, event_type, page_url, "
+    @Insert("INSERT INTO t_track_event (event_id, device_id, user_id, session_id, event_type, page_url, "
             + "element_id, restaurant_id, duration_ms, city, district, device_type, os_type, "
-            + "extra_data, event_time) "
-            + "VALUES (#{eventId}, #{deviceId}, #{userId}, #{eventType}, #{pageUrl}, "
+            + "extra_data, event_time, ip, user_agent, referrer, utm_source, utm_medium, utm_campaign) "
+            + "VALUES (#{eventId}, #{deviceId}, #{userId}, #{sessionId}, #{eventType}, #{pageUrl}, "
             + "#{elementId}, #{restaurantId}, #{durationMs}, #{city}, #{district}, "
-            + "#{deviceType}, #{osType}, #{extraData}, #{eventTime})")
+            + "#{deviceType}, #{osType}, #{extraData}, #{eventTime}, #{ip}, #{userAgent}, "
+            + "#{referrer}, #{utmSource}, #{utmMedium}, #{utmCampaign})")
     int insert(TrackEvent trackEvent);
 
     @Select("SELECT COUNT(*) FROM t_track_event WHERE device_id = #{deviceId}")
