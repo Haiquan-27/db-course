@@ -1,0 +1,964 @@
+{{- if .Values.infra.yarn.enabled }}
+# ============================================================
+# YARN on K8s — 共享 Hadoop YARN 集群 (供所有学生共用)
+# 组件: ResourceManager (Deployment) + NodeManager (DaemonSet)
+# ============================================================
+
+---
+# ===== Hadoop 公共配置 (ConfigMap) =====
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: hadoop-config
+  namespace: {{ include "db-course.namespace" . }}
+data:
+  core-site.xml: |
+    <?xml version="1.0" encoding="UTF-8"?>
+    <configuration>
+      <property>
+        <name>fs.defaultFS</name>
+        <value>hdfs://hdfs-namenode-svc:9000</value>
+      </property>
+      <property>
+        <name>hadoop.tmp.dir</name>
+        <value>/tmp/hadoop</value>
+      </property>
+      <property>
+        <name>hadoop.http.staticuser.user</name>
+        <value>yarn</value>
+      </property>
+    </configuration>
+
+  yarn-site.xml: |
+    <?xml version="1.0" encoding="UTF-8"?>
+    <configuration>
+      <!-- ResourceManager 地址 -->
+      <property>
+        <name>yarn.resourcemanager.hostname</name>
+        <value>yarn-resourcemanager-svc.bigdata-infra-mxk.svc.sspu.local</value>
+      </property>
+      <property>
+        <name>yarn.resourcemanager.bind-host</name>
+        <value>0.0.0.0</value>
+      </property>
+      <property>
+        <name>yarn.resourcemanager.address</name>
+        <value>yarn-resourcemanager-svc.bigdata-infra-mxk.svc.sspu.local:8032</value>
+      </property>
+      <property>
+        <name>yarn.resourcemanager.scheduler.address</name>
+        <value>yarn-resourcemanager-svc.bigdata-infra-mxk.svc.sspu.local:8030</value>
+      </property>
+      <property>
+        <name>yarn.resourcemanager.rs-tracker.address</name>
+        <value>yarn-resourcemanager-svc.bigdata-infra-mxk.svc.sspu.local:8031</value>
+      </property>
+      <property>
+        <name>yarn.resourcemanager.admin.address</name>
+        <value>yarn-resourcemanager-svc.bigdata-infra-mxk.svc.sspu.local:8033</value>
+      </property>
+      <property>
+        <name>yarn.resourcemanager.webapp.address</name>
+        <value>0.0.0.0:8088</value>
+      </property>
+
+      <!-- 调度器: Capacity Scheduler (支持多队列隔离) -->
+      <property>
+        <name>yarn.resourcemanager.scheduler.class</name>
+        <value>org.apache.hadoop.yarn.server.resourcemanager.scheduler.capacity.CapacityScheduler</value>
+      </property>
+
+      <!-- NodeManager 辅助服务 (MapReduce Shuffle) -->
+      <property>
+        <name>yarn.nodemanager.aux-services</name>
+        <value>mapreduce_shuffle</value>
+      </property>
+      <property>
+        <name>yarn.nodemanager.aux-services.mapreduce_shuffle.class</name>
+        <value>org.apache.hadoop.mapred.ShuffleHandler</value>
+      </property>
+
+      <!-- NM 本地目录 -->
+      <property>
+        <name>yarn.nodemanager.local-dirs</name>
+        <value>/data/yarn/local</value>
+      </property>
+      <property>
+        <name>yarn.nodemanager.log-dirs</name>
+        <value>/data/yarn/logs</value>
+      </property>
+
+      <!-- 资源分配: 关闭物理内存检查 (容器环境) -->
+      <property>
+        <name>yarn.nodemanager.pmem-check-enabled</name>
+        <value>false</value>
+      </property>
+      <property>
+        <name>yarn.nodemanager.vmem-check-enabled</name>
+        <value>false</value>
+      </property>
+
+      <!-- 日志聚合 -->
+      <property>
+        <name>yarn.log-aggregation-enable</name>
+        <value>true</value>
+      </property>
+      <property>
+        <name>yarn.log-aggregation.retain-seconds</name>
+        <value>604800</value>
+      </property>
+
+      <!-- 最小/最大资源分配 -->
+      <property>
+        <name>yarn.scheduler.minimum-allocation-mb</name>
+        <value>256</value>
+      </property>
+      <property>
+        <name>yarn.scheduler.maximum-allocation-mb</name>
+        <value>32768</value>
+      </property>
+      <property>
+        <name>yarn.scheduler.minimum-allocation-vcores</name>
+        <value>1</value>
+      </property>
+      <property>
+        <name>yarn.scheduler.maximum-allocation-vcores</name>
+        <value>16</value>
+      </property>
+    </configuration>
+
+  capacity-scheduler.xml: |
+    <?xml version="1.0" encoding="UTF-8"?>
+    <configuration>
+      <!-- 教学多队列: 教师参考实现 + 20 个学生独立队列 -->
+      <property>
+        <name>yarn.scheduler.capacity.root.queues</name>
+        <value>default,ref,stu-01,stu-02,stu-03,stu-04,stu-05,stu-06,stu-07,stu-08,stu-09,stu-10,stu-11,stu-12,stu-13,stu-14,stu-15,stu-16,stu-17,stu-18,stu-19,stu-20</value>
+      </property>
+
+      <!-- default 队列: 10% -->
+      <property>
+        <name>yarn.scheduler.capacity.root.default.capacity</name>
+        <value>10</value>
+      </property>
+      <property>
+        <name>yarn.scheduler.capacity.root.default.maximum-capacity</name>
+        <value>50</value>
+      </property>
+
+      <!-- ref (教师参考实现) 队列: 10% -->
+      <property>
+        <name>yarn.scheduler.capacity.root.ref.capacity</name>
+        <value>10</value>
+      </property>
+      <property>
+        <name>yarn.scheduler.capacity.root.ref.maximum-capacity</name>
+        <value>50</value>
+      </property>
+
+      <!-- 学生队列: 各 4% (弹性到 80%) -->
+      <property>
+        <name>yarn.scheduler.capacity.root.stu-01.capacity</name>
+        <value>4</value>
+      </property>
+      <property>
+        <name>yarn.scheduler.capacity.root.stu-01.maximum-capacity</name>
+        <value>80</value>
+      </property>
+      <property>
+        <name>yarn.scheduler.capacity.root.stu-01.acl_submit_applications</name>
+        <value>stu-01</value>
+      </property>
+      <property>
+        <name>yarn.scheduler.capacity.root.stu-01.acl_administer_queue</name>
+        <value>stu-01</value>
+      </property>
+
+      <property>
+        <name>yarn.scheduler.capacity.root.stu-02.capacity</name>
+        <value>4</value>
+      </property>
+      <property>
+        <name>yarn.scheduler.capacity.root.stu-02.maximum-capacity</name>
+        <value>80</value>
+      </property>
+      <property>
+        <name>yarn.scheduler.capacity.root.stu-02.acl_submit_applications</name>
+        <value>stu-02</value>
+      </property>
+      <property>
+        <name>yarn.scheduler.capacity.root.stu-02.acl_administer_queue</name>
+        <value>stu-02</value>
+      </property>
+
+      <property>
+        <name>yarn.scheduler.capacity.root.stu-03.capacity</name>
+        <value>4</value>
+      </property>
+      <property>
+        <name>yarn.scheduler.capacity.root.stu-03.maximum-capacity</name>
+        <value>80</value>
+      </property>
+      <property>
+        <name>yarn.scheduler.capacity.root.stu-03.acl_submit_applications</name>
+        <value>stu-03</value>
+      </property>
+      <property>
+        <name>yarn.scheduler.capacity.root.stu-03.acl_administer_queue</name>
+        <value>stu-03</value>
+      </property>
+
+      <property>
+        <name>yarn.scheduler.capacity.root.stu-04.capacity</name>
+        <value>4</value>
+      </property>
+      <property>
+        <name>yarn.scheduler.capacity.root.stu-04.maximum-capacity</name>
+        <value>80</value>
+      </property>
+      <property>
+        <name>yarn.scheduler.capacity.root.stu-04.acl_submit_applications</name>
+        <value>stu-04</value>
+      </property>
+      <property>
+        <name>yarn.scheduler.capacity.root.stu-04.acl_administer_queue</name>
+        <value>stu-04</value>
+      </property>
+
+      <property>
+        <name>yarn.scheduler.capacity.root.stu-05.capacity</name>
+        <value>4</value>
+      </property>
+      <property>
+        <name>yarn.scheduler.capacity.root.stu-05.maximum-capacity</name>
+        <value>80</value>
+      </property>
+      <property>
+        <name>yarn.scheduler.capacity.root.stu-05.acl_submit_applications</name>
+        <value>stu-05</value>
+      </property>
+      <property>
+        <name>yarn.scheduler.capacity.root.stu-05.acl_administer_queue</name>
+        <value>stu-05</value>
+      </property>
+
+      <property>
+        <name>yarn.scheduler.capacity.root.stu-06.capacity</name>
+        <value>4</value>
+      </property>
+      <property>
+        <name>yarn.scheduler.capacity.root.stu-06.maximum-capacity</name>
+        <value>80</value>
+      </property>
+      <property>
+        <name>yarn.scheduler.capacity.root.stu-06.acl_submit_applications</name>
+        <value>stu-06</value>
+      </property>
+      <property>
+        <name>yarn.scheduler.capacity.root.stu-06.acl_administer_queue</name>
+        <value>stu-06</value>
+      </property>
+
+      <property>
+        <name>yarn.scheduler.capacity.root.stu-07.capacity</name>
+        <value>4</value>
+      </property>
+      <property>
+        <name>yarn.scheduler.capacity.root.stu-07.maximum-capacity</name>
+        <value>80</value>
+      </property>
+      <property>
+        <name>yarn.scheduler.capacity.root.stu-07.acl_submit_applications</name>
+        <value>stu-07</value>
+      </property>
+      <property>
+        <name>yarn.scheduler.capacity.root.stu-07.acl_administer_queue</name>
+        <value>stu-07</value>
+      </property>
+
+      <property>
+        <name>yarn.scheduler.capacity.root.stu-08.capacity</name>
+        <value>4</value>
+      </property>
+      <property>
+        <name>yarn.scheduler.capacity.root.stu-08.maximum-capacity</name>
+        <value>80</value>
+      </property>
+      <property>
+        <name>yarn.scheduler.capacity.root.stu-08.acl_submit_applications</name>
+        <value>stu-08</value>
+      </property>
+      <property>
+        <name>yarn.scheduler.capacity.root.stu-08.acl_administer_queue</name>
+        <value>stu-08</value>
+      </property>
+
+      <property>
+        <name>yarn.scheduler.capacity.root.stu-09.capacity</name>
+        <value>4</value>
+      </property>
+      <property>
+        <name>yarn.scheduler.capacity.root.stu-09.maximum-capacity</name>
+        <value>80</value>
+      </property>
+      <property>
+        <name>yarn.scheduler.capacity.root.stu-09.acl_submit_applications</name>
+        <value>stu-09</value>
+      </property>
+      <property>
+        <name>yarn.scheduler.capacity.root.stu-09.acl_administer_queue</name>
+        <value>stu-09</value>
+      </property>
+
+      <property>
+        <name>yarn.scheduler.capacity.root.stu-10.capacity</name>
+        <value>4</value>
+      </property>
+      <property>
+        <name>yarn.scheduler.capacity.root.stu-10.maximum-capacity</name>
+        <value>80</value>
+      </property>
+      <property>
+        <name>yarn.scheduler.capacity.root.stu-10.acl_submit_applications</name>
+        <value>stu-10</value>
+      </property>
+      <property>
+        <name>yarn.scheduler.capacity.root.stu-10.acl_administer_queue</name>
+        <value>stu-10</value>
+      </property>
+
+      <property>
+        <name>yarn.scheduler.capacity.root.stu-11.capacity</name>
+        <value>4</value>
+      </property>
+      <property>
+        <name>yarn.scheduler.capacity.root.stu-11.maximum-capacity</name>
+        <value>80</value>
+      </property>
+      <property>
+        <name>yarn.scheduler.capacity.root.stu-11.acl_submit_applications</name>
+        <value>stu-11</value>
+      </property>
+      <property>
+        <name>yarn.scheduler.capacity.root.stu-11.acl_administer_queue</name>
+        <value>stu-11</value>
+      </property>
+
+      <property>
+        <name>yarn.scheduler.capacity.root.stu-12.capacity</name>
+        <value>4</value>
+      </property>
+      <property>
+        <name>yarn.scheduler.capacity.root.stu-12.maximum-capacity</name>
+        <value>80</value>
+      </property>
+      <property>
+        <name>yarn.scheduler.capacity.root.stu-12.acl_submit_applications</name>
+        <value>stu-12</value>
+      </property>
+      <property>
+        <name>yarn.scheduler.capacity.root.stu-12.acl_administer_queue</name>
+        <value>stu-12</value>
+      </property>
+
+      <property>
+        <name>yarn.scheduler.capacity.root.stu-13.capacity</name>
+        <value>4</value>
+      </property>
+      <property>
+        <name>yarn.scheduler.capacity.root.stu-13.maximum-capacity</name>
+        <value>80</value>
+      </property>
+      <property>
+        <name>yarn.scheduler.capacity.root.stu-13.acl_submit_applications</name>
+        <value>stu-13</value>
+      </property>
+      <property>
+        <name>yarn.scheduler.capacity.root.stu-13.acl_administer_queue</name>
+        <value>stu-13</value>
+      </property>
+
+      <property>
+        <name>yarn.scheduler.capacity.root.stu-14.capacity</name>
+        <value>4</value>
+      </property>
+      <property>
+        <name>yarn.scheduler.capacity.root.stu-14.maximum-capacity</name>
+        <value>80</value>
+      </property>
+      <property>
+        <name>yarn.scheduler.capacity.root.stu-14.acl_submit_applications</name>
+        <value>stu-14</value>
+      </property>
+      <property>
+        <name>yarn.scheduler.capacity.root.stu-14.acl_administer_queue</name>
+        <value>stu-14</value>
+      </property>
+
+      <property>
+        <name>yarn.scheduler.capacity.root.stu-15.capacity</name>
+        <value>4</value>
+      </property>
+      <property>
+        <name>yarn.scheduler.capacity.root.stu-15.maximum-capacity</name>
+        <value>80</value>
+      </property>
+      <property>
+        <name>yarn.scheduler.capacity.root.stu-15.acl_submit_applications</name>
+        <value>stu-15</value>
+      </property>
+      <property>
+        <name>yarn.scheduler.capacity.root.stu-15.acl_administer_queue</name>
+        <value>stu-15</value>
+      </property>
+
+      <property>
+        <name>yarn.scheduler.capacity.root.stu-16.capacity</name>
+        <value>4</value>
+      </property>
+      <property>
+        <name>yarn.scheduler.capacity.root.stu-16.maximum-capacity</name>
+        <value>80</value>
+      </property>
+      <property>
+        <name>yarn.scheduler.capacity.root.stu-16.acl_submit_applications</name>
+        <value>stu-16</value>
+      </property>
+      <property>
+        <name>yarn.scheduler.capacity.root.stu-16.acl_administer_queue</name>
+        <value>stu-16</value>
+      </property>
+
+      <property>
+        <name>yarn.scheduler.capacity.root.stu-17.capacity</name>
+        <value>4</value>
+      </property>
+      <property>
+        <name>yarn.scheduler.capacity.root.stu-17.maximum-capacity</name>
+        <value>80</value>
+      </property>
+      <property>
+        <name>yarn.scheduler.capacity.root.stu-17.acl_submit_applications</name>
+        <value>stu-17</value>
+      </property>
+      <property>
+        <name>yarn.scheduler.capacity.root.stu-17.acl_administer_queue</name>
+        <value>stu-17</value>
+      </property>
+
+      <property>
+        <name>yarn.scheduler.capacity.root.stu-18.capacity</name>
+        <value>4</value>
+      </property>
+      <property>
+        <name>yarn.scheduler.capacity.root.stu-18.maximum-capacity</name>
+        <value>80</value>
+      </property>
+      <property>
+        <name>yarn.scheduler.capacity.root.stu-18.acl_submit_applications</name>
+        <value>stu-18</value>
+      </property>
+      <property>
+        <name>yarn.scheduler.capacity.root.stu-18.acl_administer_queue</name>
+        <value>stu-18</value>
+      </property>
+
+      <property>
+        <name>yarn.scheduler.capacity.root.stu-19.capacity</name>
+        <value>4</value>
+      </property>
+      <property>
+        <name>yarn.scheduler.capacity.root.stu-19.maximum-capacity</name>
+        <value>80</value>
+      </property>
+      <property>
+        <name>yarn.scheduler.capacity.root.stu-19.acl_submit_applications</name>
+        <value>stu-19</value>
+      </property>
+      <property>
+        <name>yarn.scheduler.capacity.root.stu-19.acl_administer_queue</name>
+        <value>stu-19</value>
+      </property>
+
+      <property>
+        <name>yarn.scheduler.capacity.root.stu-20.capacity</name>
+        <value>4</value>
+      </property>
+      <property>
+        <name>yarn.scheduler.capacity.root.stu-20.maximum-capacity</name>
+        <value>80</value>
+      </property>
+      <property>
+        <name>yarn.scheduler.capacity.root.stu-20.acl_submit_applications</name>
+        <value>stu-20</value>
+      </property>
+      <property>
+        <name>yarn.scheduler.capacity.root.stu-20.acl_administer_queue</name>
+        <value>stu-20</value>
+      </property>
+    </configuration>
+
+  mapred-site.xml: |
+    <?xml version="1.0" encoding="UTF-8"?>
+    <configuration>
+      <property>
+        <name>mapreduce.framework.name</name>
+        <value>yarn</value>
+      </property>
+      <property>
+        <name>mapreduce.jobhistory.address</name>
+        <value>0.0.0.0:10020</value>
+      </property>
+      <property>
+        <name>mapreduce.jobhistory.webapp.address</name>
+        <value>0.0.0.0:19888</value>
+      </property>
+    </configuration>
+
+---
+# ===== YARN ResourceManager =====
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: yarn-resourcemanager
+  namespace: {{ include "db-course.namespace" . }}
+  labels:
+    app: yarn-resourcemanager
+    component: yarn
+    owner: instructor
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: yarn-resourcemanager
+  template:
+    metadata:
+      labels:
+        app: yarn-resourcemanager
+        component: yarn
+        owner: instructor
+      annotations:
+        {{- include "db-course.metrics" (dict "port" "8088" "path" "/metrics" "Values" $.Values) | nindent 8 }}
+    spec:
+      serviceAccountName: yarn-sa
+      containers:
+        - name: resourcemanager
+          image: apache/hadoop:3.3.6
+          command:
+            - "/bin/bash"
+            - "-c"
+            - |
+              # 等待 HDFS NameNode 就绪
+              until hdfs dfsadmin -safemode get 2>/dev/null | grep -q "Safe mode is OFF"; do
+                echo "Waiting for HDFS NameNode..."
+                sleep 5
+              done
+              echo "HDFS ready. Starting YARN ResourceManager."
+              exec yarn resourcemanager
+          ports:
+            - name: web-ui
+              containerPort: 8088
+              protocol: TCP
+            - name: scheduler
+              containerPort: 8030
+              protocol: TCP
+            - name: rs-tracker
+              containerPort: 8031
+              protocol: TCP
+            - name: rm
+              containerPort: 8032
+              protocol: TCP
+            - name: admin
+              containerPort: 8033
+              protocol: TCP
+          env:
+            - name: HADOOP_CONF_DIR
+              value: /opt/hadoop/etc/hadoop
+            - name: YARN_RESOURCEMANAGER_HOSTNAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.podIP
+            - name: HADOOP_USER_NAME
+              value: yarn
+          resources:
+            requests:
+              cpu: 2000m
+              memory: 4Gi
+            limits:
+              cpu: 4000m
+              memory: 8Gi
+          volumeMounts:
+            - name: hadoop-config
+              mountPath: /opt/hadoop/etc/hadoop/core-site.xml
+              subPath: core-site.xml
+            - name: hadoop-config
+              mountPath: /opt/hadoop/etc/hadoop/yarn-site.xml
+              subPath: yarn-site.xml
+            - name: hadoop-config
+              mountPath: /opt/hadoop/etc/hadoop/capacity-scheduler.xml
+              subPath: capacity-scheduler.xml
+            - name: hadoop-config
+              mountPath: /opt/hadoop/etc/hadoop/mapred-site.xml
+              subPath: mapred-site.xml
+          livenessProbe:
+            httpGet:
+              path: /cluster
+              port: 8088
+            initialDelaySeconds: 60
+            periodSeconds: 30
+            timeoutSeconds: 10
+            failureThreshold: 5
+          readinessProbe:
+            httpGet:
+              path: /cluster
+              port: 8088
+            initialDelaySeconds: 30
+            periodSeconds: 15
+            timeoutSeconds: 5
+            failureThreshold: 3
+      volumes:
+        - name: hadoop-config
+          configMap:
+            name: hadoop-config
+      restartPolicy: Always
+
+---
+# ===== YARN ResourceManager Service =====
+apiVersion: v1
+kind: Service
+metadata:
+  name: yarn-resourcemanager-svc
+  namespace: {{ include "db-course.namespace" . }}
+  labels:
+    app: yarn-resourcemanager
+spec:
+  type: ClusterIP
+  selector:
+    app: yarn-resourcemanager
+  ports:
+    - name: web-ui
+      port: 8088
+      targetPort: 8088
+      protocol: TCP
+    - name: scheduler
+      port: 8030
+      targetPort: 8030
+      protocol: TCP
+    - name: rs-tracker
+      port: 8031
+      targetPort: 8031
+      protocol: TCP
+    - name: rm
+      port: 8032
+      targetPort: 8032
+      protocol: TCP
+    - name: admin
+      port: 8033
+      targetPort: 8033
+      protocol: TCP
+    - name: jmx
+      port: 9309
+      targetPort: 9309
+      protocol: TCP
+
+---
+# ===== YARN NodeManager Service =====
+apiVersion: v1
+kind: Service
+metadata:
+  name: yarn-nodemanager-svc
+  namespace: {{ include "db-course.namespace" . }}
+  labels:
+    app: yarn-nodemanager
+spec:
+  type: ClusterIP
+  selector:
+    app: yarn-nodemanager
+  ports:
+    - name: web-ui
+      port: 8042
+      targetPort: 8042
+      protocol: TCP
+    - name: jmx
+      port: 9312
+      targetPort: 9312
+      protocol: TCP
+
+---
+# ===== YARN NodeManager (DaemonSet — 每个 K8s Node 运行一个) =====
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: yarn-nodemanager
+  namespace: {{ include "db-course.namespace" . }}
+  labels:
+    app: yarn-nodemanager
+    component: yarn
+    owner: instructor
+spec:
+  selector:
+    matchLabels:
+      app: yarn-nodemanager
+  template:
+    metadata:
+      labels:
+        app: yarn-nodemanager
+        component: yarn
+        owner: instructor
+      annotations:
+        {{- include "db-course.metrics" (dict "port" "8088" "path" "/metrics" "Values" $.Values) | nindent 8 }}
+    spec:
+      serviceAccountName: yarn-sa
+      hostNetwork: false
+      affinity:
+        nodeAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              preference:
+                matchExpressions:
+                  - key: node-type
+                    operator: In
+                    values: ["cpu"]
+      containers:
+        - name: nodemanager
+          image: apache/hadoop:3.3.6
+          command:
+            - "/bin/bash"
+            - "-c"
+            - |
+              # Hadoop Configuration only loads system props with "hadoop." prefix
+              MY_IP=$(hostname -i)
+              echo "<configuration><property><name>yarn.nodemanager.hostname</name><value>$MY_IP</value></property></configuration>" > /tmp/nm-hostname.xml
+              export HADOOP_OPTS="-Dhadoop.yarn.nodemanager.hostname=${MY_IP}"
+              echo "NodeManager hostname set to: $MY_IP"
+              # Wait for ResourceManager
+              until curl -s -o /dev/null -w "%{http_code}" http://yarn-resourcemanager-svc.bigdata-infra-mxk.svc.sspu.local:8088/cluster 2>/dev/null | grep -q "200"; do
+                echo "Waiting for ResourceManager..."
+                sleep 10
+              done
+              echo "ResourceManager ready. Starting YARN NodeManager."
+              exec yarn nodemanager
+          ports:
+            - name: nm-web-ui
+              containerPort: 8042
+              protocol: TCP
+            - name: nm-localizer
+              containerPort: 8040
+              protocol: TCP
+            - name: nm-shuffle
+              containerPort: 13562
+              protocol: TCP
+          env:
+            - name: HADOOP_CONF_DIR
+              value: /opt/hadoop/etc/hadoop
+            - name: YARN_RESOURCEMANAGER_HOSTNAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.podIP
+            - name: YARN_NODEMANAGER_HOSTNAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.podIP
+            - name: HADOOP_USER_NAME
+              value: yarn
+          resources:
+            requests:
+              cpu: 2000m
+              memory: 8Gi
+            limits:
+              cpu: 6000m
+              memory: 24Gi
+          volumeMounts:
+            - name: hadoop-config
+              mountPath: /opt/hadoop/etc/hadoop/core-site.xml
+              subPath: core-site.xml
+            - name: hadoop-config
+              mountPath: /opt/hadoop/etc/hadoop/yarn-site.xml
+              subPath: yarn-site.xml
+            - name: hadoop-config
+              mountPath: /opt/hadoop/etc/hadoop/capacity-scheduler.xml
+              subPath: capacity-scheduler.xml
+            - name: hadoop-config
+              mountPath: /opt/hadoop/etc/hadoop/mapred-site.xml
+              subPath: mapred-site.xml
+            - name: yarn-local
+              mountPath: /data/yarn/local
+            - name: yarn-logs
+              mountPath: /data/yarn/logs
+          securityContext:
+            runAsUser: 0   # NM 需要 root 权限管理容器资源
+          livenessProbe:
+            httpGet:
+              path: /node
+              port: 8042
+            initialDelaySeconds: 60
+            periodSeconds: 30
+            timeoutSeconds: 10
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /node
+              port: 8042
+            initialDelaySeconds: 30
+            periodSeconds: 15
+            timeoutSeconds: 5
+      volumes:
+        - name: hadoop-config
+          configMap:
+            name: hadoop-config
+        - name: yarn-local
+          hostPath:
+            path: /data/yarn/local
+            type: DirectoryOrCreate
+        - name: yarn-logs
+          hostPath:
+            path: /data/yarn/logs
+            type: DirectoryOrCreate
+      restartPolicy: Always
+      tolerations:
+        - operator: Exists   # 容忍所有污点，保证每个节点都运行 NM
+
+---
+# ===== MapReduce Job History Server (可选, 方便查看作业历史) =====
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: yarn-historyserver
+  namespace: {{ include "db-course.namespace" . }}
+  labels:
+    app: yarn-historyserver
+    component: yarn
+    owner: instructor
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: yarn-historyserver
+  template:
+    metadata:
+      labels:
+        app: yarn-historyserver
+        component: yarn
+        owner: instructor
+      annotations:
+        {{- include "db-course.metrics" (dict "port" "8088" "path" "/metrics" "Values" $.Values) | nindent 8 }}
+    spec:
+      containers:
+        - name: historyserver
+          image: apache/hadoop:3.3.6
+          command:
+            - "/bin/bash"
+            - "-c"
+            - |
+              export HADOOP_CONF_DIR=/opt/hadoop/etc/hadoop
+              exec mapred historyserver
+          ports:
+            - name: web-ui
+              containerPort: 19888
+              protocol: TCP
+            - name: rpc
+              containerPort: 10020
+              protocol: TCP
+          env:
+            - name: HADOOP_CONF_DIR
+              value: /opt/hadoop/etc/hadoop
+            - name: HADOOP_USER_NAME
+              value: mapred
+          resources:
+            requests:
+              cpu: 500m
+              memory: 1Gi
+            limits:
+              cpu: 1000m
+              memory: 2Gi
+          volumeMounts:
+            - name: hadoop-config
+              mountPath: /opt/hadoop/etc/hadoop/core-site.xml
+              subPath: core-site.xml
+            - name: hadoop-config
+              mountPath: /opt/hadoop/etc/hadoop/yarn-site.xml
+              subPath: yarn-site.xml
+            - name: hadoop-config
+              mountPath: /opt/hadoop/etc/hadoop/mapred-site.xml
+              subPath: mapred-site.xml
+          livenessProbe:
+            tcpSocket:
+              port: 19888
+            initialDelaySeconds: 120
+            periodSeconds: 30
+          readinessProbe:
+            tcpSocket:
+              port: 19888
+            initialDelaySeconds: 60
+            periodSeconds: 15
+      volumes:
+        - name: hadoop-config
+          configMap:
+            name: hadoop-config
+      restartPolicy: Always
+
+---
+# ===== History Server Service =====
+apiVersion: v1
+kind: Service
+metadata:
+  name: yarn-historyserver-svc
+  namespace: {{ include "db-course.namespace" . }}
+  labels:
+    app: yarn-historyserver
+spec:
+  type: ClusterIP
+  selector:
+    app: yarn-historyserver
+  ports:
+    - name: web-ui
+      port: 19888
+      targetPort: 19888
+    - name: rpc
+      port: 10020
+      targetPort: 10020
+    - name: jmx
+      port: 9313
+      targetPort: 9313
+
+---
+# ===== ServiceAccount for YARN (需要 K8s API 权限来创建 Pod) =====
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: yarn-sa
+  namespace: {{ include "db-course.namespace" . }}
+
+---
+# ===== RBAC: YARN ServiceAccount 权限 =====
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: yarn-role
+  namespace: {{ include "db-course.namespace" . }}
+rules:
+  - apiGroups: [""]
+    resources: ["pods", "services", "configmaps"]
+    verbs: ["get", "list", "watch", "create", "delete", "update"]
+  - apiGroups: ["batch"]
+    resources: ["jobs"]
+    verbs: ["get", "list", "watch", "create", "delete"]
+  - apiGroups: [""]
+    resources: ["pods/log"]
+    verbs: ["get", "list"]
+
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: yarn-rb
+  namespace: {{ include "db-course.namespace" . }}
+subjects:
+  - kind: ServiceAccount
+    name: yarn-sa
+    namespace: {{ include "db-course.namespace" . }}
+roleRef:
+  kind: Role
+  name: yarn-role
+  apiGroup: rbac.authorization.k8s.io
+{{- end }}
