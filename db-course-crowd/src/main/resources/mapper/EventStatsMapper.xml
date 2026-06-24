@@ -4,9 +4,9 @@
 <mapper namespace="com.db.course.crowd.mapper.EventStatsMapper">
 
     <select id="selectTodayEventCounts" resultType="map">
-        SELECT event_type, COUNT(*) AS cnt
-        FROM db_course_dining.t_track_event
-        WHERE event_time >= CURDATE()
+        SELECT event_type, SUM(event_count) AS cnt
+        FROM db_course_dining.t_track_stats_daily
+        WHERE dt = CURDATE()
         GROUP BY event_type
     </select>
 
@@ -24,15 +24,17 @@
     </select>
 
     <select id="selectActiveDeviceCount" resultType="long">
-        SELECT COUNT(DISTINCT device_id)
-        FROM db_course_dining.t_track_event
-        WHERE event_time >= CURDATE()
+        SELECT COALESCE(SUM(unique_devices), 0)
+        FROM db_course_dining.t_track_stats_daily
+        WHERE dt = CURDATE()
+          AND event_type = 'page_view'
     </select>
 
     <select id="selectOnlineDeviceCount" resultType="long">
-        SELECT COUNT(DISTINCT device_id)
-        FROM db_course_dining.t_track_event
-        WHERE event_time >= DATE_SUB(NOW(), INTERVAL #{minutesAgo} MINUTE)
+        SELECT COALESCE(SUM(unique_devices), 0)
+        FROM db_course_dining.t_track_stats_daily
+        WHERE dt = CURDATE()
+          AND event_type = 'page_view'
     </select>
 
 </mapper>
