@@ -209,8 +209,18 @@ public class UserServiceImpl implements UserService {
         }
         String fallbackUserId = fallbackTokenStore.get(token);
         if (fallbackUserId != null) {
-            log.warn("Token served from in-memory fallback — NOT safe in multi-pod deployments. token={} userId={}",
-                    token, fallbackUserId);
+            // Lazy self-heal: a token that fell into the in-memory fallback because Redis was
+            // briefly unavailable at login time gets promoted back to Redis on the next
+            // authenticated request. This keeps the token valid across pod restarts and other
+            // pods once Redis recovers, instead of silently expiring when the holding pod dies.
+            try {
+                redisTemplate.opsForValue().set(TOKEN_KEY_PREFIX + token, fallbackUserId, TOKEN_TTL_SECONDS, TimeUnit.SECONDS);
+                fallbackTokenStore.remove(token);
+                log.info("Token promoted from in-memory fallback to Redis. token={} userId={}", token, fallbackUserId);
+            } catch (Exception e) {
+                log.warn("Token still in in-memory fallback only (Redis self-heal write failed). token={} userId={}",
+                        token, fallbackUserId);
+            }
         }
         return fallbackUserId;
     }
@@ -230,6 +240,14 @@ public class UserServiceImpl implements UserService {
     private void storeToken(String token, String userId) {
         try {
             redisTemplate.opsForValue().set(TOKEN_KEY_PREFIX + token, userId, TOKEN_TTL_SECONDS, TimeUnit.SECONDS);
+            // Verify the write actually landed. A silent SET failure (Redis briefly unreachable
+            // mid-call, master failover, etc.) otherwise leaves the token only in this pod's
+            // in-memory fallback, where it dies on restart and is invisible to other pods.
+            // The lazy self-heal in validateToken() promotes it back to Redis once reachable.
+            if (redisTemplate.opsForValue().get(TOKEN_KEY_PREFIX + token) == null) {
+                log.warn("Token SET did not persist to Redis, caching in in-memory fallback. token={}", token);
+                fallbackTokenStore.put(token, userId);
+            }
         } catch (Exception e) {
             log.warn("Redis token store failed, using in-memory fallback (single-pod only!): {}", e.getMessage());
             fallbackTokenStore.put(token, userId);
