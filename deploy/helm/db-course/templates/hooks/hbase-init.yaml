@@ -16,16 +16,27 @@ spec:
       containers:
         - name: hbase-init
           image: harbor.bbt.sspu.edu.cn/sspu/hbase:2.6.5
-          env:
-            - name: HBASE_ZOOKEEPER_QUORUM
-              value: {{ .Values.hbase.zkQuorum | quote }}
-            - name: ZOOKEEPER_ZNODE_PARENT
-              value: {{ .Values.hbase.znodeParent | quote }}
           command: ["/bin/bash", "-c"]
           args:
             - |
               set -e
+              ZK="{{ .Values.hbase.zkQuorum }}"
+              ZNODE="{{ .Values.hbase.znodeParent }}"
+              ZKHOST="${ZK%%:*}"
+              echo "Waiting for ZooKeeper at ${ZKHOST}:2181 ..."
+              for i in $(seq 1 60); do nc -z "${ZKHOST}" 2181 2>/dev/null && break; sleep 5; done
+              # hbase shell reads hbase-site.xml, not env vars — generate it
+              mkdir -p /tmp/hbconf
+              cat > /tmp/hbconf/hbase-site.xml <<EOF
+              <?xml version="1.0"?>
+              <configuration>
+                <property><name>hbase.zookeeper.quorum</name><value>${ZK}</value></property>
+                <property><name>zookeeper.znode.parent</name><value>${ZNODE}</value></property>
+                <property><name>hbase.zookeeper.property.clientPort</name><value>2181</value></property>
+              </configuration>
+              EOF
+              export HBASE_CONF_DIR=/tmp/hbconf
               echo "create '{{ include "db-course.hbaseTableTag" . }}', {NAME=>'cf', VERSIONS=>1, COMPRESSION=>'SNAPPY'}" | hbase shell -n || true
               echo "create '{{ include "db-course.hbaseTablePacket" . }}', {NAME=>'cf', VERSIONS=>1, COMPRESSION=>'SNAPPY'}" | hbase shell -n || true
-              echo "HBase tables ensured for tenant {{ .Values.tenant.id }}"
+              echo "HBase tables ensured for tenant {{ .Values.tenant.id }} (connected via ${ZK})"
 {{- end }}
