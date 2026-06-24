@@ -31,7 +31,7 @@ spec:
           periodSeconds: 30
         resources:
           requests: {cpu: 100m, memory: 128Mi}
-          limits: {cpu: 500m, memory: 512Mi}
+          limits: {cpu: 400m, memory: 512Mi}   # ratio <= 4 (namespace LimitRange enforces)
 ---
 apiVersion: v1
 kind: Service
