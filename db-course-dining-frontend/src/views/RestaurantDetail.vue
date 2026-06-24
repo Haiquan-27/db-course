@@ -8,7 +8,7 @@
       <div class="restaurant-header">
         <div class="header-bg">
           <el-image
-            :src="restaurant.image_url || '/img/restaurant/default.svg'"
+            :src="restaurant.image_url || '/img/restaurant/default.png'"
             fit="cover"
             class="header-bg-img"
           >

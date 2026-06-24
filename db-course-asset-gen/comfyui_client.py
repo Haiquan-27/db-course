@@ -73,7 +73,8 @@ class ComfyUIClient:
                 })
         return images
 
-    def download_image(self, image_info: dict, output_dir: str | Path) -> Path:
+    def download_image(self, image_info: dict, output_dir: str | Path,
+                       target_name: str | None = None) -> Path:
         output_dir = Path(output_dir)
         output_dir.mkdir(parents=True, exist_ok=True)
         params = {
@@ -84,13 +85,16 @@ class ComfyUIClient:
         url = f"{self.base_url}/view?{urllib.parse.urlencode(params)}"
         resp = self.client.get(url)
         resp.raise_for_status()
-        out_path = output_dir / image_info["filename"]
+        if target_name:
+            out_path = output_dir / f"{target_name}.png"
+        else:
+            out_path = output_dir / image_info["filename"]
         out_path.write_bytes(resp.content)
         return out_path
 
     def generate(self, workflow_path: str | Path, prompt: str, output_dir: str | Path,
                  seed: int = 0, width: int | None = None, height: int | None = None,
-                 filename_prefix: str = "ComfyUI") -> list[Path]:
+                 filename_prefix: str = "ComfyUI", output_name: str | None = None) -> list[Path]:
         workflow = self.load_workflow(workflow_path)
         filled = self.fill_workflow(workflow, prompt=prompt, seed=seed,
                                     width=width, height=height,
@@ -100,7 +104,7 @@ class ComfyUIClient:
         images = self.get_output_images(history)
         paths = []
         for img in images:
-            p = self.download_image(img, output_dir)
+            p = self.download_image(img, output_dir, target_name=output_name)
             paths.append(p)
         return paths
 

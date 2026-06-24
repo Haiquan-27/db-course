@@ -51,6 +51,7 @@ paths:
   output_dishes: "output/dishes"
   output_ads: "output/ads"
   output_videos: "output/videos"
+  output_restaurants: "output/restaurants"
   # Frontend targets (relative to project root)
   frontend_dish_images: "../db-course-dining-frontend/public/img/dish"
   frontend_ad_images: "../db-course-crowd-frontend/public/img/ad"

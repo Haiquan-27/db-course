@@ -7,7 +7,7 @@
   >
     <div class="card-image">
       <el-image
-        :src="restaurant.image_url || defaultImage || '/img/restaurant/default.svg'"
+        :src="restaurant.image_url || defaultImage || '/img/restaurant/default.png'"
         fit="cover"
         class="card-img"
       >
@@ -73,23 +73,28 @@ const tagList = computed(() => {
   return props.restaurant.tags.split(',').filter(Boolean)
 })
 
-const cuisineImageMap = {
-  '火锅': 'hotpot',
-  '川菜': 'sichuan',
-  '粤菜': 'cantonese',
-  '日料': 'japanese',
-  '西餐': 'western',
-  '烧烤': 'bbq',
-  '快餐': 'fastfood',
-  '饮品': 'drinks',
+const cuisineRestaurantMap = {
+  '火锅': 'restaurant_hot_pot',
+  '川菜': 'restaurant_sichuan',
+  '粤菜': 'restaurant_cantonese',
+  '日料': 'restaurant_japanese',
+  '西餐': 'restaurant_western',
+  '烧烤': 'restaurant_bbq',
+  '快餐': 'restaurant_fast_casual',
+  '饮品': 'restaurant_beverages',
+  '湘菜': 'restaurant_hunan',
+  '韩餐': 'restaurant_korean',
+  '西北菜': 'restaurant_northwestern',
+  '本帮菜': 'restaurant_shanghai',
+  '上海菜': 'restaurant_shanghai',
 }
 
 const defaultImage = computed(() => {
   const cuisine = props.restaurant.cuisine_type || ''
-  const mapped = cuisineImageMap[cuisine]
+  const mapped = cuisineRestaurantMap[cuisine]
   if (!mapped) return null
-  const num = String(Math.floor(Math.random() * 12) + 1).padStart(2, '0')
-  return `/img/dish/${mapped}-${num}.svg`
+  const num = String(Math.floor(Math.random() * 3) + 1).padStart(2, '0')
+  return `/img/restaurant/${mapped}_${num}.png`
 })
 </script>
 

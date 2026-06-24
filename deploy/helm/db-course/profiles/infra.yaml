@@ -1,0 +1,9 @@
+# 公用层: 启用全部 infra 组件 (首次部署/灾备重建时用)
+infra:
+  hdfs:             {enabled: true}
+  yarn:             {enabled: true}
+  dolphinscheduler: {enabled: true}
+  kafka:            {enabled: true, brokers: 1}
+  hbase:            {enabled: true}
+  zookeeper:        {enabled: true}
+tenant: {}
