@@ -8,7 +8,8 @@ from comfyui_client import ComfyUIClient
 from asset_paths import ad_video_s3_key
 from video_maker import create_slideshow, create_ken_burns
 from advertiser_cuisine import build_map, cuisine_for
-from prompts.ad_prompts import AD_STYLES, CUISINE_EN
+from prompts.ad_prompts import AD_STYLES
+from batch_generate import CUISINE_MAP  # cuisine -> dish filename prefix (hotpot, northwest, ...)
 
 console = Console()
 
@@ -24,8 +25,8 @@ def load_video_ads(jsonl_path):
     return ads
 
 def _dish_images_for(cuisine, dish_png_dir, n=3):
-    slug = CUISINE_EN.get(cuisine, "").lower().replace(" ", "_")
-    cands = sorted(dish_png_dir.glob(f"{slug}-*.png")) if slug else []
+    prefix = CUISINE_MAP.get(cuisine)
+    cands = sorted(dish_png_dir.glob(f"{prefix}-*.png")) if prefix else []
     return cands[:n] if cands else []
 
 def generate_ad_videos(config, jsonl_path, chains_yml, uploader=None):
