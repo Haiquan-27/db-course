@@ -26,6 +26,9 @@ public class AdBannerVO {
     @JsonProperty("image_url")
     private String imageUrl;
 
+    @JsonProperty("video_url")
+    private String videoUrl;
+
     private String brand;
 
     @JsonProperty("content_type")
