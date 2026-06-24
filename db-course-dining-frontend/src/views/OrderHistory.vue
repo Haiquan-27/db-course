@@ -51,7 +51,7 @@
           <div class="order-card-body">
             <div class="order-restaurant">
               <el-image
-                :src="order.restaurant_image || '/img/restaurant/default.svg'"
+                :src="order.restaurant_image || '/img/restaurant/default.png'"
                 fit="cover"
                 class="order-restaurant-img"
               >
