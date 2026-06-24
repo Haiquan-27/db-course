@@ -7,7 +7,7 @@
   >
     <div class="card-image">
       <el-image
-        :src="restaurant.image_url || defaultImage || '/img/restaurant/default.png'"
+        :src="restaurant.image_url || defaultImage || '/img/restaurant/default.svg'"
         fit="cover"
         class="card-img"
       >
@@ -94,7 +94,7 @@ const defaultImage = computed(() => {
   const mapped = cuisineRestaurantMap[cuisine]
   if (!mapped) return null
   const num = String(Math.floor(Math.random() * 3) + 1).padStart(2, '0')
-  return `/img/restaurant/${mapped}_${num}.png`
+  return `/img/restaurant/${mapped}_${num}.jpg`
 })
 </script>
 
