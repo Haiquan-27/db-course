@@ -1,6 +1,7 @@
 package com.db.course.flink;
 
 import com.db.course.common.entity.TrackEvent;
+import org.apache.flink.api.common.eventtime.WatermarkStrategy;
 import org.apache.flink.api.common.serialization.SimpleStringEncoder;
 import org.apache.flink.api.common.serialization.SimpleStringSchema;
 import org.apache.flink.api.java.utils.ParameterTool;
@@ -19,6 +20,8 @@ import org.apache.flink.streaming.connectors.kafka.FlinkKafkaConsumer;
 import org.apache.flink.streaming.connectors.kafka.FlinkKafkaProducer;
 import org.apache.flink.streaming.connectors.kafka.KafkaDeserializationSchema;
 
+import java.time.Duration;
+import java.time.ZoneId;
 import java.util.Properties;
 import java.util.concurrent.TimeUnit;
 
@@ -53,7 +56,7 @@ public class TrackEventEtlJob {
         // === Source: Kafka consumer ===
         Properties kafkaProps = new Properties();
         kafkaProps.setProperty("bootstrap.servers",
-                params.get("bootstrap-servers", "kafka-svc:9092"));
+                params.get("bootstrap-servers", "kafka-svc.bigdata-infra-mxk.svc.cluster.local:9092"));
         kafkaProps.setProperty("group.id",
                 params.get("group-id", "flink-track-etl"));
         kafkaProps.setProperty("auto.offset.reset", "latest");
@@ -89,6 +92,13 @@ public class TrackEventEtlJob {
         // === Transform: filter + enrich ===
         DataStream<TrackEvent> cleaned = stream
                 .filter(event -> event != null && event.getEventType() != null)
+                .assignTimestampsAndWatermarks(
+                        WatermarkStrategy.<TrackEvent>forBoundedOutOfOrderness(Duration.ofSeconds(5))
+                                .withTimestampAssigner((event, ts) ->
+                                        event.getEventTime() != null
+                                                ? event.getEventTime().atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+                                                : ts)
+                )
                 .map(new EnrichmentFunction())
                 .name("Enrichment")
                 .uid("enrichment");
@@ -104,7 +114,7 @@ public class TrackEventEtlJob {
 
         // === Sink 2: HDFS JSON (Hive external table format) ===
         String outputPath = params.get("output-path",
-                "hdfs://hdfs-namenode-svc:9000/warehouse/ods/track_event");
+                "hdfs://10.100.1.114:9000/warehouse/ods/track_event");
 
         StreamingFileSink<String> hdfsSink = StreamingFileSink
                 .forRowFormat(new Path(outputPath),

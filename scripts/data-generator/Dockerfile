@@ -8,18 +8,17 @@ RUN npm config set registry https://registry.npmmirror.com && \
     npm install --omit=dev && \
     npm cache clean --force
 
+# Install mysql client for debugging
+RUN apt-get update -qq && apt-get install -y -qq default-mysql-client > /dev/null 2>&1 && rm -rf /var/lib/apt/lists/*
+
 # Copy app code
 COPY *.js *.cjs ./
 
 # Copy seed data
 COPY seed/ ./seed/
-COPY seed_sql/ ./seed_sql/
 
 # Copy profiles
 COPY profiles.yml ./
 
-# Output directory
-RUN mkdir -p /app/bulk_sql
-
-# Default: generate seed SQL + bulk SQL, then print load commands
-ENTRYPOINT ["node", "master-coordinator.js"]
+# Default: inject seed + bulk data directly into MySQL
+ENTRYPOINT ["node", "inject-data.js"]

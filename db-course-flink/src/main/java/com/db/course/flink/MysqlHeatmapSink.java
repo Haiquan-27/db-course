@@ -2,29 +2,23 @@ package com.db.course.flink;
 
 import org.apache.flink.configuration.Configuration;
 import org.apache.flink.streaming.api.functions.sink.RichSinkFunction;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.PreparedStatement;
-import java.util.ArrayList;
+import java.sql.SQLException;
 import java.util.HashMap;
-import java.util.List;
 import java.util.Map;
 
-/**
- * MySQL sink for aggregated heatmap grid and element ranking data.
- *
- * Uses INSERT ... ON DUPLICATE KEY UPDATE for idempotent writes.
- * Batches records and flushes every BATCH_SIZE records.
- *
- * Expects the following MySQL tables:
- * - t_heatmap_grid (dt, page_url, grid_x, grid_y, click_count)
- * - t_heatmap_element (dt, page_url, element_id, element_xpath, click_count)
- */
 public class MysqlHeatmapSink extends RichSinkFunction<HeatmapGridPoint> {
 
     private static final long serialVersionUID = 1L;
     private static final int BATCH_SIZE = 100;
+    private static final int MAX_RETRIES = 3;
+    private static final long RETRY_DELAY_MS = 500;
+    private static final Logger LOG = LoggerFactory.getLogger(MysqlHeatmapSink.class);
 
     private final String jdbcUrl;
     private final String username;
@@ -33,15 +27,9 @@ public class MysqlHeatmapSink extends RichSinkFunction<HeatmapGridPoint> {
     private transient Connection connection;
     private transient PreparedStatement gridStmt;
     private transient PreparedStatement elementStmt;
-
-    // Batch accumulation for grid: key = "dt|pageUrl|gridX|gridY" -> click_count
     private transient Map<String, HeatmapGridPoint> gridBatch;
-    // Batch accumulation for element: key = "dt|pageUrl|elementId|elementXpath" -> click_count
     private transient Map<String, HeatmapElementAccumulator> elementBatch;
 
-    /**
-     * Create sink with explicit JDBC connection parameters.
-     */
     public MysqlHeatmapSink(String jdbcUrl, String username, String password) {
         this.jdbcUrl = jdbcUrl;
         this.username = username;
@@ -51,6 +39,13 @@ public class MysqlHeatmapSink extends RichSinkFunction<HeatmapGridPoint> {
     @Override
     public void open(Configuration parameters) throws Exception {
         Class.forName("com.mysql.cj.jdbc.Driver");
+        reconnect();
+    }
+
+    private void reconnect() throws Exception {
+        if (connection != null) {
+            try { connection.close(); } catch (SQLException ignored) {}
+        }
         connection = DriverManager.getConnection(jdbcUrl, username, password);
         connection.setAutoCommit(false);
 
@@ -70,14 +65,12 @@ public class MysqlHeatmapSink extends RichSinkFunction<HeatmapGridPoint> {
 
     @Override
     public void invoke(HeatmapGridPoint point, Context context) throws Exception {
-        // Accumulate grid point
         String gridKey = point.getDt() + "|" + point.getPageUrl() + "|" + point.getGridX() + "|" + point.getGridY();
         gridBatch.merge(gridKey, point, (existing, incoming) -> {
             existing.setClickCount(existing.getClickCount() + incoming.getClickCount());
             return existing;
         });
 
-        // Accumulate element (only if element info is present)
         String elemId = point.getElementId() != null ? point.getElementId() : "";
         String elemXpath = point.getElementXpath() != null ? point.getElementXpath() : "";
         if (!elemId.isEmpty() || !elemXpath.isEmpty()) {
@@ -90,17 +83,39 @@ public class MysqlHeatmapSink extends RichSinkFunction<HeatmapGridPoint> {
                     });
         }
 
-        // Flush when batch is full
         int totalSize = gridBatch.size() + elementBatch.size();
         if (totalSize >= BATCH_SIZE) {
-            flush();
+            flushWithRetry();
         }
     }
 
-    private void flush() throws Exception {
+    private void flushWithRetry() throws Exception {
         if (gridBatch.isEmpty() && elementBatch.isEmpty()) return;
 
-        // Flush grid batch
+        for (int attempt = 1; attempt <= MAX_RETRIES; attempt++) {
+            try {
+                flush();
+                return;
+            } catch (SQLException e) {
+                String state = e.getSQLState();
+                boolean isDeadlock = "40001".equals(state) || e.getMessage().contains("Deadlock") || e.getErrorCode() == 1213;
+                if (isDeadlock && attempt < MAX_RETRIES) {
+                    LOG.warn("MySQL deadlock on heatmap flush (attempt {}/{}), retrying...", attempt, MAX_RETRIES);
+                    try { connection.rollback(); } catch (SQLException ignored) {}
+                    try { Thread.sleep(RETRY_DELAY_MS * attempt); } catch (InterruptedException ie) {
+                        Thread.currentThread().interrupt();
+                        throw ie;
+                    }
+                } else {
+                    throw e;
+                }
+            }
+        }
+    }
+
+    private void flush() throws SQLException {
+        if (gridBatch.isEmpty() && elementBatch.isEmpty()) return;
+
         for (HeatmapGridPoint point : gridBatch.values()) {
             gridStmt.setString(1, point.getDt());
             gridStmt.setString(2, point.getPageUrl());
@@ -111,7 +126,6 @@ public class MysqlHeatmapSink extends RichSinkFunction<HeatmapGridPoint> {
         }
         gridStmt.executeBatch();
 
-        // Flush element batch
         for (HeatmapElementAccumulator elem : elementBatch.values()) {
             elementStmt.setString(1, elem.dt);
             elementStmt.setString(2, elem.pageUrl);
@@ -130,16 +144,15 @@ public class MysqlHeatmapSink extends RichSinkFunction<HeatmapGridPoint> {
     @Override
     public void close() throws Exception {
         try {
-            flush();
+            flushWithRetry();
         } catch (Exception e) {
-            // Best-effort flush on close
+            LOG.warn("Failed to flush heatmap on close", e);
         }
         if (gridStmt != null) gridStmt.close();
         if (elementStmt != null) elementStmt.close();
         if (connection != null) connection.close();
     }
 
-    /** Simple accumulator for element click counts. */
     private static class HeatmapElementAccumulator {
         final String dt;
         final String pageUrl;

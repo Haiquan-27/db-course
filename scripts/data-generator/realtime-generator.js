@@ -743,7 +743,7 @@ class RealtimeSimulator {
     this.concurrency = opts.concurrency || 10;
     this.qps = opts.qps || 20;
     this.simUsers = opts.simUsers || 100;
-    this.anonymousRatio = opts.anonymousRatio ?? 0.3;
+    this.anonymousRatio = opts.anonymousRatio ?? 0.99;
     this.mysqlHost = opts.mysqlHost || 'mysql-svc';
     this.mysqlPort = opts.mysqlPort || 3306;
     this.mysqlUser = opts.mysqlUser || 'root';
@@ -860,8 +860,8 @@ class RealtimeSimulator {
 
     console.log(chalk.gray(`  Initializing ${authenticatedCount} authenticated + ${anonymousCount} anonymous sessions...`));
 
-    // Register authenticated users in larger concurrent batches
-    const batchSize = 50;
+    // Register authenticated users in small concurrent batches to avoid API overload
+    const batchSize = 5;
     const startTime = Date.now();
 
     for (let i = 0; i < authenticatedCount; i += batchSize) {
@@ -878,25 +878,28 @@ class RealtimeSimulator {
         const deviceId = `d_sim_${(idx + 1).toString(16).padStart(10, '0').toUpperCase()}`;
 
         promises.push((async () => {
-          try {
-            // Try register first (most will succeed on first run, login on subsequent)
-            const regResult = await this.api.register(phone, SIM_PASSWORD, `用户${idx + 1}`, city, district, deviceId);
-            if (regResult && regResult.token) {
-              return new UserSession({
-                userId: regResult.user_id, deviceId, token: regResult.token,
-                phone, city, district, deviceType, osType, anonymous: false,
-              });
+          // Retry logic for registration
+          for (let attempt = 0; attempt < 3; attempt++) {
+            try {
+              const regResult = await this.api.register(phone, SIM_PASSWORD, `用户${idx + 1}`, city, district, deviceId);
+              if (regResult && regResult.token) {
+                return new UserSession({
+                  userId: regResult.user_id, deviceId, token: regResult.token,
+                  phone, city, district, deviceType, osType, anonymous: false,
+                });
+              }
+              const loginResult = await this.api.login(phone, SIM_PASSWORD, deviceId);
+              if (loginResult && loginResult.token) {
+                return new UserSession({
+                  userId: loginResult.user_id, deviceId, token: loginResult.token,
+                  phone, city, district, deviceType, osType, anonymous: false,
+                });
+              }
+            } catch (e) {
+              if (attempt < 2) await sleep(500 * (attempt + 1));
             }
-            const loginResult = await this.api.login(phone, SIM_PASSWORD, deviceId);
-            if (loginResult && loginResult.token) {
-              return new UserSession({
-                userId: loginResult.user_id, deviceId, token: loginResult.token,
-                phone, city, district, deviceType, osType, anonymous: false,
-              });
-            }
-          } catch (e) {
-            // Auth failed — fall through to anonymous
           }
+          // Fallback: anonymous session
           return new UserSession({
             userId: `sim_${idx + 1}`, deviceId, token: null,
             phone, city, district, deviceType, osType, anonymous: true,
@@ -918,6 +921,11 @@ class RealtimeSimulator {
         const elapsed = ((Date.now() - startTime) / 1000).toFixed(1);
         const rate = (registered / ((Date.now() - startTime) / 1000)).toFixed(0);
         process.stdout.write(`\r    Users: ${registered}/${authenticatedCount} (${loggedIn} auth) — ${rate} users/s — ${elapsed}s  `);
+      }
+
+      // Small delay between batches to avoid overwhelming the API
+      if (i + batchSize < authenticatedCount) {
+        await sleep(50);
       }
     }
     console.log('');

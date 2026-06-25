@@ -170,6 +170,22 @@ def api_delete(path, params=None):
 # Shell helper: download JAR from CI + upload to HDFS
 # ============================================================
 
+_SPARK_LOG4J_SHELL = r'''# --- Spark log4j override (disable Kafka appender on DS worker) ---
+if [ ! -f /tmp/spark-log4j2.properties ]; then
+cat > /tmp/spark-log4j2.properties << 'LOG4JEOF'
+rootLogger.level=INFO
+rootLogger.appenderRef.console.ref=ConsoleAppender
+appender.console.name=ConsoleAppender
+appender.console.type=CONSOLE
+appender.console.layout.type=PatternLayout
+appender.console.layout.pattern=%d{yy/MM/dd HH:mm:ss} %p %c{1}: %m%n
+logger.kafka.name=org.apache.kafka
+logger.kafka.level=WARN
+LOG4JEOF
+fi
+# --- end log4j override ---
+'''
+
 _CI_PULL_SHELL = rf'''# --- CI artifact helper ---
 CI_URL="{GITLAB_URL}/api/v4/projects/{GITLAB_PROJECT}"
 CI_TOKEN="{GITLAB_TOKEN}"
@@ -246,6 +262,9 @@ def spark_yarn_base(executor_instances=2, executor_cores=2, executor_memory="4g"
         f'--conf spark.hadoop.hive.metastore.uris={HIVE_MS}',
         f'--conf spark.sql.warehouse.dir={HDFS_NN}/user/hive/warehouse',
         f'--conf spark.sql.catalogImplementation=hive',
+        f'--conf spark.driver.extraJavaOptions=-Dlog4j2.configurationFile=file:///tmp/spark-log4j2.properties',
+        f'--conf spark.executor.extraJavaOptions=-Dlog4j2.configurationFile=file:///tmp/spark-log4j2.properties',
+        f'--files /tmp/spark-log4j2.properties',
     ]
     if extra_confs:
         for c in extra_confs:
@@ -591,6 +610,8 @@ export JAVA_HOME=/opt/java/openjdk
 export SPARK_HOME=/opt
 DT=$(date +%Y%m%d)
 
+{_SPARK_LOG4J_SHELL}
+
 {_CI_PULL_SHELL}
 
 SPARK_JAR=/tmp/db-course-spark.jar
@@ -663,6 +684,8 @@ export JAVA_HOME=/opt/java/openjdk
 export SPARK_HOME=/opt
 DT=$(date +%Y%m%d)
 
+{_SPARK_LOG4J_SHELL}
+
 {_CI_PULL_SHELL}
 
 SPARK_JAR=/tmp/db-course-spark.jar
@@ -716,6 +739,8 @@ set -e
 export JAVA_HOME=/opt/java/openjdk
 export SPARK_HOME=/opt
 DT=$(date +%Y%m%d)
+
+{_SPARK_LOG4J_SHELL}
 
 {_CI_PULL_SHELL}
 
@@ -775,6 +800,8 @@ set -e
 export JAVA_HOME=/opt/java/openjdk
 export SPARK_HOME=/opt
 DT=$(date +%Y%m%d)
+
+{_SPARK_LOG4J_SHELL}
 
 {_CI_PULL_SHELL}
 
@@ -893,6 +920,8 @@ set -e
 export JAVA_HOME=/opt/java/openjdk
 export SPARK_HOME=/opt
 DT=$(date +%Y%m%d)
+
+{_SPARK_LOG4J_SHELL}
 
 {_CI_PULL_SHELL}
 
@@ -1039,60 +1068,119 @@ echo "Redis cache warmup done for dt=$DT"
 def create_flink_streaming_etl_workflow():
     """Create the Flink streaming ETL workflow.
 
-    Submits TrackEventEtlJob to YARN cluster (flink run -m yarn-cluster).
-    Pulls Flink JAR from CI artifacts.
+    Submits TrackEventEtlJob to the standalone Flink cluster on K8s via REST API.
+    Flink 1.13 has a known bug (FLINK-24634) with YARN mode on serverless YARN
+    (K8s-based NodeManagers cannot access the client's local filesystem for
+    localResource localization). Using standalone K8s deployment avoids this.
+
+    The Flink cluster (JobManager + 2 TaskManagers) runs in bigdata-infra-mxk
+    namespace and is deployed via deploy/k8s/infra/flink-deploy.yaml.
     """
     print("\n=== Creating flink-streaming-etl Workflow ===")
 
-    codes = gen_task_codes(1)
+    codes = gen_task_codes(2)
 
-    flink_deploy_shell = rf'''#!/bin/bash
+    FLINK_JM = f"flink-jobmanager.{_NS}:8081"
+
+    # Step 1: Cancel any existing running job (idempotent restart)
+    cancel_shell = rf'''#!/bin/bash
+set -e
+echo "=== Cancelling existing Flink ETL job (if any) ==="
+FLINK_JM="http://{FLINK_JM}"
+
+# Get running jobs
+RUNNING=$(curl -sf "$FLINK_JM/jobs/overview" 2>/dev/null | python3 -c "
+import sys, json
+data = json.load(sys.stdin)
+jobs = data.get('jobs', [])
+for j in jobs:
+    if j.get('state') == 'RUNNING' and 'Track Event ETL' in j.get('name', ''):
+        print(j['jid'])
+" 2>/dev/null || echo "")
+
+if [ -n "$RUNNING" ]; then
+  for JID in $RUNNING; do
+    echo "Cancelling job $JID..."
+    curl -sf "$FLINK_JM/jobs/$JID?mode=cancel" 2>/dev/null && echo "Cancelled" || echo "Cancel failed (may already be stopped)"
+    sleep 5
+  done
+else
+  echo "No running ETL job found."
+fi
+echo "Cancel step completed."
+'''
+
+    # Step 2: Upload JAR and submit new job
+    submit_shell = rf'''#!/bin/bash
 set -e
 export JAVA_HOME=/opt/java/openjdk
-export FLINK_HOME=/opt
-export HADOOP_CONF_DIR=/opt
-export HADOOP_CLASSPATH=$(find /opt/jars -name "hadoop-*.jar" -o -name "guava-*.jar" | tr "\n" ":")
+
+FLINK_JM="http://{FLINK_JM}"
 
 {_CI_PULL_SHELL}
 
 FLINK_JAR=/tmp/db-course-flink.jar
 ci_pull "db-course-flink/target/db-course-flink-1.0.0.jar" "backend-build" "$FLINK_JAR"
 
-echo "=== Submitting Flink TrackEventEtlJob to YARN ==="
-$FLINK_HOME/bin/flink run \
-  -d \
-  -m yarn-cluster \
-  -p 4 \
-  -yjm 1024 \
-  -ytm 2048 \
-  -ys 4 \
-  -yqu root.default \
-  -c com.db.course.flink.TrackEventEtlJob \
-  $FLINK_JAR \
-  --bootstrap-servers {KAFKA_BROKERS} \
-  --topic track-raw \
-  --sink-topic track-clean \
-  --output-path {HDFS_NN}/warehouse/ods/track_event \
-  --start-position latest \
-  --group-id flink-track-etl \
-  --mysql-url {MYSQL_URL} \
-  --mysql-user {MYSQL_USER} \
-  --mysql-password {MYSQL_PASS}
+echo "=== Uploading JAR to Flink cluster ==="
+UPLOAD_RESP=$(curl -sf -X POST "$FLINK_JM/jars/upload" \
+  -F "jarfile=@$FLINK_JAR" 2>/dev/null)
+echo "Upload response: $UPLOAD_RESP"
 
-echo "Flink TrackEventEtlJob submitted to YARN (exit=$?)"
-echo "Check: yarn application -list | grep Flink"
+JAR_ID=$(echo "$UPLOAD_RESP" | python3 -c "import sys,json; print(json.load(sys.stdin).get('filename','').split('/')[-1])" 2>/dev/null)
+if [ -z "$JAR_ID" ]; then
+  echo "ERROR: Failed to upload JAR"
+  exit 1
+fi
+echo "JAR uploaded: $JAR_ID"
+
+echo "=== Submitting Flink TrackEventEtlJob ==="
+SUBMIT_RESP=$(curl -sf -X POST "$FLINK_JM/jars/$JAR_ID/run" \
+  -H "Content-Type: application/json" \
+  -d '{{
+    "entryClass": "com.db.course.flink.TrackEventEtlJob",
+    "programArgs": "--bootstrap-servers {KAFKA_BROKERS} --topic track-raw --sink-topic track-clean --output-path {HDFS_NN}/warehouse/ods/track_event --start-position latest --group-id flink-track-etl --mysql-url {MYSQL_URL} --mysql-user {MYSQL_USER} --mysql-password {MYSQL_PASS}",
+    "parallelism": 4,
+    "allowNonRestoredState": true
+  }}' 2>/dev/null)
+echo "Submit response: $SUBMIT_RESP"
+
+JOB_ID=$(echo "$SUBMIT_RESP" | python3 -c "import sys,json; print(json.load(sys.stdin).get('jobid',''))" 2>/dev/null)
+if [ -z "$JOB_ID" ]; then
+  echo "ERROR: Failed to submit job"
+  exit 1
+fi
+
+echo "Job submitted: $JOB_ID"
+sleep 10
+
+# Verify job is running
+STATUS=$(curl -sf "$FLINK_JM/jobs/$JOB_ID" 2>/dev/null | python3 -c "import sys,json; print(json.load(sys.stdin).get('state',''))" 2>/dev/null || echo "UNKNOWN")
+echo "Job state: $STATUS"
+if [ "$STATUS" = "RUNNING" ]; then
+  echo "Flink TrackEventEtlJob is running!"
+else
+  echo "WARNING: Job state is $STATUS, check Flink UI at $FLINK_JM"
+fi
 '''
 
     tasks = [
-        make_shell_task(codes[0], "flink_deploy_etl", flink_deploy_shell, priority="HIGH", retry_times=1, retry_interval=30),
+        make_shell_task(codes[0], "cancel_existing_flink_job", cancel_shell, retry_times=0, retry_interval=0),
+        make_shell_task(codes[1], "submit_flink_etl_job", submit_shell, priority="HIGH", retry_times=2, retry_interval=30),
     ]
 
-    task_relations = [make_start_relation(codes[0])]
-    locations = [make_location(codes[0], 200, 100)]
+    task_relations = [
+        make_start_relation(codes[0]),
+        make_task_relation(codes[0], 1, codes[1]),
+    ]
+    locations = [
+        make_location(codes[0], 200, 100),
+        make_location(codes[1], 400, 100),
+    ]
 
     return create_process_definition(
         name="flink-streaming-etl",
-        description="Flink流式ETL: 提交TrackEventEtlJob到YARN (Kafka→HDFS+Redis)",
+        description="Flink流式ETL: 提交TrackEventEtlJob到K8s standalone集群 (Kafka→HDFS+Redis)",
         task_relations=task_relations,
         task_definitions=tasks,
         locations=locations,

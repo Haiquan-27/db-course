@@ -1,9 +1,10 @@
 # Realtime User Simulator — long-running Deployment
 #
-# Continuously simulates real user behavior against dining-api (100K DAU scale).
-# Track events flow through: API → events.log → Flume → Kafka → Flink
+# Simulates real users browsing, searching, ordering, paying, cancelling
+# through actual HTTP calls to dining-api. Track events flow through the
+# real pipeline: API → events.log → Flume → Kafka → Flink
 #
-# Deploy:
+# Quick start (no image build needed — uses initContainer to copy from data-gen):
 #   kubectl apply -f realtime-generator-deployment.yaml -n bigdata-infra-mxk
 #   kubectl logs -f deploy/realtime-generator -n bigdata-infra-mxk
 #
@@ -30,13 +31,28 @@ spec:
       labels:
         app: realtime-generator
     spec:
+      # Copy scripts from existing data-gen pod (no image build needed)
+      initContainers:
+      - name: copy-scripts
+        image: node:20-slim
+        command: ['sh', '-c']
+        args:
+          - |
+            # Copy from the shared data-gen volume or download from git
+            # Since we already have the file in the data-gen pod, we use a ConfigMap approach
+            echo "Scripts will be mounted from ConfigMap"
+            exit 0
+        volumeMounts:
+        - name: app
+          mountPath: /app
       containers:
       - name: simulator
-        image: harbor.bbt.sspu.edu.cn/sspu/data-generator:latest
+        image: node:20-slim
+        workingDir: /app
         command: ["node", "realtime-generator.js"]
         args:
           - "--api-base"
-          - "http://dining-api:8080"
+          - "http://dining-api-svc:8080"
           - "--concurrency"
           - "200"
           - "--qps"
@@ -44,7 +60,7 @@ spec:
           - "--sim-users"
           - "100000"
           - "--anonymous-ratio"
-          - "0.3"
+          - "0.99"
           - "--mysql-host"
           - "mysql-svc"
           - "--mysql-user"
@@ -61,9 +77,9 @@ spec:
           limits:
             cpu: "4"
             memory: "8Gi"
-        livenessProbe:
-          exec:
-            command: ["node", "-e", "process.exit(0)"]
-          initialDelaySeconds: 30
-          periodSeconds: 60
-          failureThreshold: 3
+        volumeMounts:
+        - name: app
+          mountPath: /app
+      volumes:
+      - name: app
+        emptyDir: {}

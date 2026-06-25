@@ -6,28 +6,30 @@ import redis.clients.jedis.JedisPool;
 import redis.clients.jedis.JedisPoolConfig;
 import redis.clients.jedis.Jedis;
 
-import java.util.HashSet;
-import java.util.Set;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
 /**
  * Redis sink that updates real-time counters:
  * - INCR total event counter per day
  * - ZINCRBY per event-type counter per day, using hour as member
  * - PFADD HyperLogLog for online device estimation per hour
- * - Sets TTL expiry on each key (tracked to avoid redundant EXPIRE calls).
+ * - Sets TTL expiry on each key (tracked with TTL-based eviction to avoid unbounded growth).
  */
 public class RedisCounterSink extends RichSinkFunction<TrackEventCounter> {
 
     private static final long serialVersionUID = 1L;
 
-    private static final String REDIS_HOST = "redis-svc";
+    private static final String REDIS_HOST = "redis-svc.bigdata-infra-mxk.svc.cluster.local";
     private static final int REDIS_PORT = 6379;
     private static final int TOTAL_COUNTER_TTL = 604800;        // 7 days
     private static final int TYPE_COUNTER_TTL = 604800;         // 7 days
     private static final int ONLINE_HLL_TTL = 86400;            // 24 hours
+    private static final int EXPIRY_TRACKER_MAX_SIZE = 500_000;
+    private static final long EXPIRY_TRACKER_TTL_MS = 86_400_000L; // 24 hours
 
     private transient JedisPool jedisPool;
-    private transient Set<String> expirySet;
+    private transient LinkedHashMap<String, Long> expiryTracker;
 
     @Override
     public void open(Configuration parameters) {
@@ -36,7 +38,12 @@ public class RedisCounterSink extends RichSinkFunction<TrackEventCounter> {
         poolConfig.setMaxIdle(4);
         poolConfig.setMinIdle(1);
         jedisPool = new JedisPool(poolConfig, REDIS_HOST, REDIS_PORT);
-        expirySet = new HashSet<>();
+        expiryTracker = new LinkedHashMap<String, Long>(1024, 0.75f, true) {
+            @Override
+            protected boolean removeEldestEntry(Map.Entry<String, Long> eldest) {
+                return size() > EXPIRY_TRACKER_MAX_SIZE;
+            }
+        };
     }
 
     @Override
@@ -70,7 +77,10 @@ public class RedisCounterSink extends RichSinkFunction<TrackEventCounter> {
     }
 
     private void ensureExpiry(Jedis jedis, String key, int ttl) {
-        if (expirySet.add(key)) {
+        long now = System.currentTimeMillis();
+        Long lastSet = expiryTracker.get(key);
+        if (lastSet == null || (now - lastSet) > EXPIRY_TRACKER_TTL_MS) {
+            expiryTracker.put(key, now);
             jedis.expire(key, ttl);
         }
     }

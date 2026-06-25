@@ -1,21 +1,30 @@
-# Custom Flink 1.12.7 image with Hadoop 3.3.6 JARs pre-bundled
-# This eliminates the duplicated initContainer scripts in flink-deploy.yaml
-FROM flink:1.12.7-scala_2.12-java8
+# Custom Flink 1.13.6 image with Hadoop 3.3.6 JARs pre-bundled
+# Version aligned with db-course-flink/pom.xml flink.version
+FROM flink:1.13.6-scala_2.12-java8
 
 # Copy Hadoop JARs from hadoop image
 COPY --from=apache/hadoop:3.3.6 /opt/hadoop/share/hadoop/common/*.jar /tmp/hadoop-jars/
 COPY --from=apache/hadoop:3.3.6 /opt/hadoop/share/hadoop/common/lib/*.jar /tmp/hadoop-jars/
 COPY --from=apache/hadoop:3.3.6 /opt/hadoop/share/hadoop/hdfs/*.jar /tmp/hadoop-jars/
+COPY --from=apache/hadoop:3.3.6 /opt/hadoop/share/hadoop/hdfs/lib/*.jar /tmp/hadoop-jars/
 
-# Filter to only the JARs we need (avoid test/source JARs and duplicates)
+# Whitelist only the JARs we need — avoids class conflicts with Flink's own deps
+# (e.g. commons-cli-1.2 breaks Flink, jetty/jackson/jersey conflict, etc.)
 RUN mkdir -p /opt/flink/hadoop-libs && \
-    for jar in hadoop-common hadoop-hdfs hadoop-hdfs-client hadoop-auth \
-               hadoop-annotations hadoop-shaded-guava hadoop-shaded-protobuf_3_7 \
-               commons-configuration2 commons-lang3 woodstox-core stax2-api \
-               commons-collections4 commons-text commons-beanutils commons-logging; do \
-      find /tmp/hadoop-jars -name "${jar}-[0-9]*.jar" -not -name '*test*' \
-        -not -name '*sources*' -not -name '*javadoc*' \
-        -exec cp {} /opt/flink/hadoop-libs/ \; 2>/dev/null || true; \
+    for jar in hadoop-common hadoop-hdfs hadoop-hdfs-client hadoop-hdfs-native-client \
+               hadoop-auth hadoop-annotations \
+               hadoop-shaded-guava hadoop-shaded-protobuf_3_7 \
+               protobuf-java \
+               commons-configuration2 commons-lang3 commons-io commons-codec \
+               woodstox-core stax2-api \
+               commons-beanutils commons-logging commons-compress \
+               commons-collections snappy-java \
+               zookeeper zookeeper-jute \
+               curator-client curator-framework curator-recipes \
+               auditor-annotations; do \
+              find /tmp/hadoop-jars -name "${jar}-[0-9]*.jar" -not -name '*test*' \
+                -not -name '*sources*' -not -name '*javadoc*' \
+                -exec cp {} /opt/flink/hadoop-libs/ \; 2>/dev/null || true; \
     done && \
     rm -rf /tmp/hadoop-jars && \
     echo "Bundled $(ls /opt/flink/hadoop-libs/ | wc -l) Hadoop JARs"

@@ -26,6 +26,7 @@
     "inject": "node inject-data.js",
     "generate-events": "node master-coordinator.js",
     "realtime": "node realtime-generator.js",
+    "browser-sim": "node browser-simulator.js",
     "validate": "node validate-data.js"
   }
 }
