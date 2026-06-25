@@ -49,4 +49,4 @@ profiles:
     concurrency: 200
     qps: 500
     sim_users: 100000
-    anonymous_ratio: 0.3
+    anonymous_ratio: 0.99

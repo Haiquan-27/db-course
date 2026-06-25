@@ -2,23 +2,23 @@ package com.db.course.flink;
 
 import org.apache.flink.configuration.Configuration;
 import org.apache.flink.streaming.api.functions.sink.RichSinkFunction;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.PreparedStatement;
+import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
 
-/**
- * MySQL sink for daily track stats aggregation.
- *
- * Writes to t_track_stats_daily using INSERT ... ON DUPLICATE KEY UPDATE
- * for idempotent writes. Batches records and flushes every BATCH_SIZE records.
- */
 public class MysqlStatsSink extends RichSinkFunction<StatsWindowResult> {
 
     private static final long serialVersionUID = 1L;
     private static final int BATCH_SIZE = 100;
+    private static final int MAX_RETRIES = 3;
+    private static final long RETRY_DELAY_MS = 500;
+    private static final Logger LOG = LoggerFactory.getLogger(MysqlStatsSink.class);
 
     private final String jdbcUrl;
     private final String username;
@@ -37,9 +37,15 @@ public class MysqlStatsSink extends RichSinkFunction<StatsWindowResult> {
     @Override
     public void open(Configuration parameters) throws Exception {
         Class.forName("com.mysql.cj.jdbc.Driver");
+        reconnect();
+    }
+
+    private void reconnect() throws Exception {
+        if (connection != null) {
+            try { connection.close(); } catch (SQLException ignored) {}
+        }
         connection = DriverManager.getConnection(jdbcUrl, username, password);
         connection.setAutoCommit(false);
-
         stmt = connection.prepareStatement(
                 "INSERT INTO t_track_stats_daily (dt, page_url, event_type, event_count, unique_devices, avg_duration_ms) " +
                 "VALUES (?, ?, ?, ?, ?, ?) " +
@@ -47,19 +53,43 @@ public class MysqlStatsSink extends RichSinkFunction<StatsWindowResult> {
                 "  event_count = event_count + VALUES(event_count), " +
                 "  unique_devices = unique_devices + VALUES(unique_devices), " +
                 "  avg_duration_ms = (avg_duration_ms + VALUES(avg_duration_ms)) / 2");
-
-        batch = new ArrayList<>();
+        if (batch == null) batch = new ArrayList<>();
     }
 
     @Override
     public void invoke(StatsWindowResult result, Context context) throws Exception {
         batch.add(result);
         if (batch.size() >= BATCH_SIZE) {
-            flush();
+            flushWithRetry();
         }
     }
 
-    private void flush() throws Exception {
+    private void flushWithRetry() throws Exception {
+        if (batch.isEmpty()) return;
+
+        for (int attempt = 1; attempt <= MAX_RETRIES; attempt++) {
+            try {
+                flush();
+                return;
+            } catch (SQLException e) {
+                String state = e.getSQLState();
+                // 40001 = serialization failure (deadlock), 40XL1 = Derby deadlock, 1213 = MySQL deadlock
+                boolean isDeadlock = "40001".equals(state) || e.getMessage().contains("Deadlock") || e.getErrorCode() == 1213;
+                if (isDeadlock && attempt < MAX_RETRIES) {
+                    LOG.warn("MySQL deadlock on stats flush (attempt {}/{}), retrying...", attempt, MAX_RETRIES);
+                    try { connection.rollback(); } catch (SQLException ignored) {}
+                    try { Thread.sleep(RETRY_DELAY_MS * attempt); } catch (InterruptedException ie) {
+                        Thread.currentThread().interrupt();
+                        throw ie;
+                    }
+                } else {
+                    throw e;
+                }
+            }
+        }
+    }
+
+    private void flush() throws SQLException {
         if (batch.isEmpty()) return;
 
         for (StatsWindowResult result : batch) {
@@ -79,9 +109,9 @@ public class MysqlStatsSink extends RichSinkFunction<StatsWindowResult> {
     @Override
     public void close() throws Exception {
         try {
-            flush();
+            flushWithRetry();
         } catch (Exception e) {
-            // Best-effort flush on close
+            LOG.warn("Failed to flush stats on close", e);
         }
         if (stmt != null) stmt.close();
         if (connection != null) connection.close();

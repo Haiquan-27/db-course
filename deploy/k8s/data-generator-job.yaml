@@ -1,27 +1,35 @@
-# Data injection pipeline - run as K8s Jobs inside the cluster
-# Step 1: Generate seed SQL and bulk SQL inside the cluster
-# Step 2: Load SQL into MySQL
-# Step 3: Run event generation via Kafka
+# Data injection pipeline — generates and writes directly into MySQL (no SQL files)
 #
-# Usage:
-#   kubectl apply -f data-inject-job.yaml      # Generate + load
-#   kubectl logs -f job/data-inject-bulk-sql    # Watch progress
+# Step 1: Build and push image:
+#   cd scripts/data-generator
+#   docker build -t harbor.bbt.sspu.edu.cn/sspu/data-generator:latest .
+#   docker push harbor.bbt.sspu.edu.cn/sspu/data-generator:latest
+#
+# Step 2: Inject seed + bulk data into MySQL:
+#   kubectl apply -f data-generator-job.yaml
+#   kubectl logs -f job/data-inject-mysql -n bigdata-infra-mxk
+#
+# Step 3: After data loaded, inject Kafka events:
+#   kubectl apply -f data-inject-kafka-events.yaml
+#   kubectl logs -f job/data-inject-kafka-events -n bigdata-infra-mxk
 ---
 apiVersion: batch/v1
 kind: Job
 metadata:
-  name: data-inject-bulk-sql
+  name: data-inject-mysql
   namespace: bigdata-infra-mxk
+  labels:
+    app: data-generator
 spec:
-  backoffLimit: 3
+  backoffLimit: 0
   ttlSecondsAfterFinished: 86400
   template:
     spec:
       restartPolicy: Never
       containers:
-      - name: generator
+      - name: injector
         image: harbor.bbt.sspu.edu.cn/sspu/data-generator:latest
-        command: ["node", "generate-bulk-sql.js"]
+        command: ["node", "inject-data.js"]
         args:
           - "--users"
           - "1000000"
@@ -29,10 +37,14 @@ spec:
           - "30"
           - "--start-date"
           - "2026-05-24"
-          - "--output-dir"
-          - "/app/bulk_sql"
           - "--seed"
           - "42"
+          - "--mysql-host"
+          - "mysql-svc"
+          - "--mysql-user"
+          - "root"
+          - "--mysql-password"
+          - "dbcourse123"
         env:
         - name: NODE_OPTIONS
           value: "--max-old-space-size=4096"
@@ -43,40 +55,17 @@ spec:
           limits:
             cpu: "4"
             memory: "8Gi"
-        volumeMounts:
-        - name: output
-          mountPath: /app/bulk_sql
-      - name: loader
-        image: mysql:8.0
-        command: ["/bin/bash", "-c"]
-        args:
-          - |
-            echo "Waiting for generator to produce SQL files..."
-            while [ ! -f /app/bulk_sql/t_user.sql ]; do sleep 5; done
-            echo "Loading t_user..."
-            mysql -h mysql-svc -u root -pdbcourse123 db_course_dining < /app/bulk_sql/t_user.sql
-            echo "Loading t_id_mapping..."
-            mysql -h mysql-svc -u root -pdbcourse123 db_course_dining < /app/bulk_sql/t_id_mapping.sql
-            echo "Loading t_order..."
-            mysql -h mysql-svc -u root -pdbcourse123 db_course_dining < /app/bulk_sql/t_order.sql
-            echo "Loading t_order_item..."
-            mysql -h mysql-svc -u root -pdbcourse123 db_course_dining < /app/bulk_sql/t_order_item.sql
-            echo "All bulk SQL loaded!"
-        volumeMounts:
-        - name: output
-          mountPath: /app/bulk_sql
-      volumes:
-      - name: output
-        emptyDir: {}
 ---
-# Step 2: Kafka event injection (run after bulk SQL is loaded)
+# Step 3: Inject track events via Kafka
 apiVersion: batch/v1
 kind: Job
 metadata:
   name: data-inject-kafka-events
   namespace: bigdata-infra-mxk
+  labels:
+    app: data-generator
 spec:
-  backoffLimit: 3
+  backoffLimit: 0
   ttlSecondsAfterFinished: 86400
   template:
     spec:

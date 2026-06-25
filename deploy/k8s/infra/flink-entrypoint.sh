@@ -12,6 +12,9 @@ cp /opt/flink-config/flink-conf.yaml /opt/flink/conf/flink-conf.yaml
 # Setup Hadoop config
 mkdir -p /opt/flink/hadoop-conf
 cp /opt/flink-config/core-site.xml /opt/flink/hadoop-conf/core-site.xml
+if [ -f /opt/flink-config/hdfs-site.xml ]; then
+  cp /opt/flink-config/hdfs-site.xml /opt/flink/hadoop-conf/hdfs-site.xml
+fi
 
 # Copy Hadoop JARs to Flink lib
 cp /opt/flink/hadoop-libs/*.jar /opt/flink/lib/ 2>/dev/null || true

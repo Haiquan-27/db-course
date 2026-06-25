@@ -27,6 +27,9 @@ node_modules/
 dist/
 *.local
 
+# Data generator outputs (large generated SQL, can be GBs)
+scripts/data-generator/bulk_sql/
+
 # Python / Docs
 .venv/
 __pycache__/
