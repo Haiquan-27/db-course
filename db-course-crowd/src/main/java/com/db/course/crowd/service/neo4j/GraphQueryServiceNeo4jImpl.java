@@ -12,6 +12,7 @@ import org.neo4j.driver.Result;
 import org.neo4j.driver.Session;
 import org.neo4j.driver.Transaction;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.annotation.Primary;
 import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Service;
 
@@ -32,6 +33,7 @@ import java.util.List;
 @Slf4j
 @Service("graph-neo4j")
 @RequiredArgsConstructor
+@Primary
 @Profile("neo4j")
 public class GraphQueryServiceNeo4jImpl implements GraphQueryService {
 

@@ -70,15 +70,24 @@ data:
 
     # ===== 数据库后端 -> upstream 映射 (按 X-DB-Backend header 路由到对应实例) =====
     # 缺省/未带 header/未知值 → crowd-api-hbase-svc (默认)
-    # 教学场景：每个 crowd-api 实例启动时激活一个 Spring @Profile，运行时不可切换，
-    # 所以前端"切换数据库后端"靠多实例 + 此处路由实现。
+    # 教学场景：每个 crowd-api 实例启动时激活"覆盖全 4 接口"的 profile 组合
+    # (prod,hbase,neo4j,mongo 等)，运行时不可切换，所以前端"切换数据库后端"
+    # 靠多实例 + 此处路由实现。详见 deploy/k8s/app/crowd-api-backends.yaml。
+    # 4 个自洽实例 (每实例 CrowdQuery/GraphQuery/AdCreative/RecQuery 各 1 bean)：
+    #   crowd-api-hbase-svc       : prod,hbase,neo4j,mongo       (默认/快)
+    #   crowd-api-mysql-svc       : prod,mysql,neo4j,mongo       (人群包慢对比)
+    #   crowd-api-mysql-graph-svc : prod,hbase,mysql-graph,mongo (图慢对比)
+    #   crowd-api-mysql-json-svc  : prod,hbase,neo4j,mysql-json  (JSON 慢对比)
     map $http_x_db_backend $crowd_api_backend {
         default         crowd-api-hbase-svc.bigdata-infra-mxk.svc.sspu.local:8081;
         ""              crowd-api-hbase-svc.bigdata-infra-mxk.svc.sspu.local:8081;
         hbase           crowd-api-hbase-svc.bigdata-infra-mxk.svc.sspu.local:8081;
         mysql           crowd-api-mysql-svc.bigdata-infra-mxk.svc.sspu.local:8081;
-        neo4j           crowd-api-neo4j-svc.bigdata-infra-mxk.svc.sspu.local:8081;
-        mongo           crowd-api-mongo-svc.bigdata-infra-mxk.svc.sspu.local:8081;
+        # neo4j / mongo 在 hbase 实例里 (该实例同时激活 hbase,neo4j,mongo)
+        neo4j           crowd-api-hbase-svc.bigdata-infra-mxk.svc.sspu.local:8081;
+        mongo           crowd-api-hbase-svc.bigdata-infra-mxk.svc.sspu.local:8081;
+        mysql-graph     crowd-api-mysql-graph-svc.bigdata-infra-mxk.svc.sspu.local:8081;
+        mysql-json      crowd-api-mysql-json-svc.bigdata-infra-mxk.svc.sspu.local:8081;
     }
 
     # /api/benchmark 跨后端对比测试专用：永远走默认 (hbase) 实例，
