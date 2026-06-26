@@ -53,6 +53,12 @@ object ALSRecJob {
     val hbaseTableAls = parsedArgs.getOrElse("--hbase-table-als", "als_rec")
     val hbaseNsTableCrowd = s"$hbaseNamespace:$hbaseTableCrowd"
     val hbaseNsTableAls = s"$hbaseNamespace:$hbaseTableAls"
+    // Target MySQL for t_job_run_stats write (db_course_crowd_<id>). Optional.
+    val mysqlUrl = parsedArgs.getOrElse("--mysql-url", "")
+    val mysqlUser = parsedArgs.getOrElse("--mysql-user", "root")
+    val mysqlPass = parsedArgs.getOrElse("--mysql-password", "root")
+    val studentId = parsedArgs.getOrElse("--student-id", "")
+    val jobStartMs = System.currentTimeMillis()
 
     // --- Build SparkSession ---
     val spark = SparkSession.builder()
@@ -146,6 +152,33 @@ object ALSRecJob {
       }
 
       println(s"[ALSRecJob] Successfully completed for dt=$dt")
+
+      // ===================================================================
+      // Step 8: Record one row in t_job_run_stats (non-fatal on failure)
+      // ===================================================================
+      val durationMs = System.currentTimeMillis() - jobStartMs
+      val totalInput = behaviorCount + crowdCount
+      val summary = JobRunStatsWriter.summaryJson(
+        "student_id" -> studentId,
+        "behavior_ratings" -> behaviorCount,
+        "crowd_ratings" -> crowdCount,
+        "als_rank" -> alsRank,
+        "als_iter" -> alsIter,
+        "top_n" -> topN,
+        "ads_db" -> adsDb,
+        "hbase_table_als" -> hbaseNsTableAls,
+        "finished_at" -> JobRunStatsWriter.nowTs
+      )
+      JobRunStatsWriter.insertJobRunStats(
+        JobRunStatsWriter.openConnection(mysqlUrl, mysqlUser, mysqlPass),
+        jobName = "ALSRecJob",
+        dt = dt,
+        inputRows = totalInput,
+        outputRows = recsCount,
+        targetStore = "hive/hbase",
+        durationMs = durationMs,
+        summary = summary
+      )
 
     } finally {
       if (behaviorDF != null) behaviorDF.unpersist()

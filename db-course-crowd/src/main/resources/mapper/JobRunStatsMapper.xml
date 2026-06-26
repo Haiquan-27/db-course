@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.db.course.crowd.mapper.JobRunStatsMapper">
+
+    <resultMap id="JobRunStatsMap" type="com.db.course.common.entity.JobRunStats">
+        <id property="id" column="id"/>
+        <result property="jobName" column="job_name"/>
+        <result property="dt" column="dt"/>
+        <result property="inputRows" column="input_rows"/>
+        <result property="outputRows" column="output_rows"/>
+        <result property="targetStore" column="target_store"/>
+        <result property="durationMs" column="duration_ms"/>
+        <result property="summaryJson" column="summary_json"/>
+        <result property="runTime" column="run_time"/>
+    </resultMap>
+
+    <insert id="insert" parameterType="com.db.course.common.entity.JobRunStats"
+            useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO t_job_run_stats
+            (job_name, dt, input_rows, output_rows, target_store, duration_ms, summary_json, run_time)
+        VALUES
+            (#{jobName}, #{dt}, #{inputRows}, #{outputRows},
+             #{targetStore}, #{durationMs}, #{summaryJson}, #{runTime})
+    </insert>
+
+    <select id="selectAllRecent" resultMap="JobRunStatsMap">
+        SELECT id, job_name, dt, input_rows, output_rows, target_store,
+               duration_ms, summary_json, run_time
+        FROM t_job_run_stats
+        ORDER BY run_time DESC
+        LIMIT #{limit}
+    </select>
+
+    <select id="selectRecentByDt" resultMap="JobRunStatsMap">
+        SELECT id, job_name, dt, input_rows, output_rows, target_store,
+               duration_ms, summary_json, run_time
+        FROM t_job_run_stats
+        WHERE dt = #{dt}
+        ORDER BY run_time DESC
+        LIMIT #{limit}
+    </select>
+
+</mapper>

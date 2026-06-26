@@ -33,6 +33,14 @@ object MySQLToOdsJob {
     val mysqlPass = parsedArgs.getOrElse("--mysql-password", "dbcourse123")
     val hiveDb = parsedArgs.getOrElse("--hive-db", "ods")
     val numPartitions = parsedArgs.getOrElse("--num-partitions", "4").toInt
+    // Source mysql-url above points at db_course_dining. Stats are written to the
+    // student's crowd db, so a separate --stats-mysql-url is required (points at
+    // db_course_crowd_<id>). If absent, stats write is skipped (non-fatal).
+    val statsMysqlUrl = parsedArgs.getOrElse("--stats-mysql-url", "")
+    val statsMysqlUser = parsedArgs.getOrElse("--stats-mysql-user", mysqlUser)
+    val statsMysqlPass = parsedArgs.getOrElse("--stats-mysql-password", mysqlPass)
+    val studentId = parsedArgs.getOrElse("--student-id", "")
+    val jobStartMs = System.currentTimeMillis()
 
     val spark = SparkSession.builder()
       .appName(s"MySQLToOdsJob_dt=$dt")
@@ -44,32 +52,58 @@ object MySQLToOdsJob {
       println(s"[MySQLToOdsJob] Syncing dimensions from MySQL to Hive $hiveDb for dt=$dt")
 
       // t_restaurant: ODS cols = restaurant_id, name, cuisine_type, price_level, city, district, tags, avg_rating
-      syncTable(spark, mysqlUrl, mysqlUser, mysqlPass, hiveDb, "t_restaurant", "t_restaurant",
+      val restaurantRows = syncTable(spark, mysqlUrl, mysqlUser, mysqlPass, hiveDb, "t_restaurant", "t_restaurant",
         Seq("restaurant_id", "name", "cuisine_type", "price_level",
             "city", "district", "tags", "avg_rating"), numPartitions)
 
       // t_menu_item: ODS cols = dish_id, restaurant_id, name, taste_tags, cuisine_tag, meal_time_tag, scene_tag, tags, price
-      syncTable(spark, mysqlUrl, mysqlUser, mysqlPass, hiveDb, "t_menu_item", "t_menu_item",
+      val menuItemRows = syncTable(spark, mysqlUrl, mysqlUser, mysqlPass, hiveDb, "t_menu_item", "t_menu_item",
         Seq("dish_id", "restaurant_id", "name", "taste_tags",
             "cuisine_tag", "meal_time_tag", "scene_tag", "tags", "price"), numPartitions)
 
       // t_order: ODS cols = order_id, user_id, device_id, restaurant_id, total_amount, actual_amount, status, create_time
-      syncTable(spark, mysqlUrl, mysqlUser, mysqlPass, hiveDb, "t_order", "t_order",
+      val orderRows = syncTable(spark, mysqlUrl, mysqlUser, mysqlPass, hiveDb, "t_order", "t_order",
         Seq("order_id", "user_id", "device_id", "restaurant_id",
             "total_amount", "actual_amount", "status", "create_time"), numPartitions)
 
       println(s"[MySQLToOdsJob] Dimension sync completed successfully for dt=$dt")
+
+      // Record one row in t_job_run_stats (non-fatal on failure).
+      val totalRead = restaurantRows + menuItemRows + orderRows
+      val durationMs = System.currentTimeMillis() - jobStartMs
+      val summary = JobRunStatsWriter.summaryJson(
+        "student_id" -> studentId,
+        "source_mysql" -> mysqlUrl,
+        "hive_db" -> hiveDb,
+        "tables" -> JobRunStatsWriter.summaryJson(
+          "t_restaurant" -> restaurantRows,
+          "t_menu_item" -> menuItemRows,
+          "t_order" -> orderRows
+        ).stripPrefix("{").stripSuffix("}"),
+        "finished_at" -> JobRunStatsWriter.nowTs
+      )
+      JobRunStatsWriter.insertJobRunStats(
+        JobRunStatsWriter.openConnection(statsMysqlUrl, statsMysqlUser, statsMysqlPass),
+        jobName = "MySQLToOdsJob",
+        dt = dt,
+        inputRows = totalRead,
+        outputRows = totalRead,
+        targetStore = "hive",
+        durationMs = durationMs,
+        summary = summary
+      )
 
     } finally {
       spark.stop()
     }
   }
 
-  /** Read a MySQL table, project to the given ODS columns, overwrite the Hive table. */
+  /** Read a MySQL table, project to the given ODS columns, overwrite the Hive table.
+   *  Returns the number of rows read from MySQL. */
   private def syncTable(spark: SparkSession, mysqlUrl: String, mysqlUser: String,
                         mysqlPass: String, hiveDb: String,
                         mysqlTable: String, hiveTable: String,
-                        columns: Seq[String], numPartitions: Int): Unit = {
+                        columns: Seq[String], numPartitions: Int): Long = {
     println(s"[MySQLToOdsJob] Syncing $mysqlTable -> $hiveDb.$hiveTable")
     val df = spark.read
       .format("jdbc")
@@ -94,6 +128,7 @@ object MySQLToOdsJob {
 
     val verify = spark.sql(s"SELECT COUNT(*) FROM $hiveDb.$hiveTable").collect()(0).getLong(0)
     println(s"[MySQLToOdsJob]   Written $verify rows to $hiveDb.$hiveTable")
+    count
   }
 
   private def parseArgs(args: Array[String]): Map[String, String] = {

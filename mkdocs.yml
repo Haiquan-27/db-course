@@ -6,9 +6,9 @@ site_url: https://db-course.pages.bbt.sspu.edu.cn
 # GitLab Pages 要求输出到 public/ 目录
 site_dir: public
 
-# Material 主题
+# ReadTheDocs 主题 (GitLab Pages)
 theme:
-  name: material
+  name: readthedocs
   language: zh
   features:
     - navigation.instant
@@ -20,6 +20,7 @@ theme:
     - search.suggest
     - search.highlight
     - content.code.annotate
+    - content.code.copy
     - content.tabs.link
   palette:
     - media: "(prefers-color-scheme: light)"
@@ -58,6 +59,9 @@ nav:
     - 06. Neo4j 图扩展: tutorial/06-neo4j-graph.md
     - 07. 存储性能对比: tutorial/07-storage-compare.md
     - 08. 数据生成器: tutorial/08-data-generator.md
+    - 09. 数据库特性对比: tutorial/09-database-compare.md
+    - 10. 大数据全流程实操: tutorial/10-bigdata-pipeline-walkthrough.md
+    - 11. 查看我的数据: tutorial/11-check-my-data.md
   - 部署与运维:
     - 使用手册: deployment/handbook.md
     - 中间件连接串: deployment/connection-strings.md

@@ -87,6 +87,23 @@ CREATE TABLE IF NOT EXISTS t_benchmark_history (
     run_time TIMESTAMP
 );
 
+-- Per-student job run stats. One row per Spark/Flink job execution. Used as the
+-- trend data source for the "my data volume" dashboard. Isolation is by database
+-- name (db_course_crowd_<id>), NOT by a student_id column.
+CREATE TABLE IF NOT EXISTS t_job_run_stats (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    job_name VARCHAR(128) NOT NULL,
+    dt VARCHAR(8),
+    input_rows BIGINT DEFAULT 0,
+    output_rows BIGINT DEFAULT 0,
+    target_store VARCHAR(32),
+    duration_ms BIGINT,
+    summary_json TEXT,
+    run_time TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_job_dt (job_name, dt),
+    INDEX idx_run_time (run_time)
+);
+
 CREATE TABLE IF NOT EXISTS t_campaign_report_daily (
     id BIGINT AUTO_INCREMENT PRIMARY KEY,
     campaign_id VARCHAR(64) NOT NULL,

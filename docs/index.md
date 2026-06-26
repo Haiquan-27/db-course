@@ -76,15 +76,19 @@ mvn test
 
 ### 生产部署 (Kubernetes 多租户)
 
-本项目支持在 BBT Kubernetes 集群上以 **Helm 多租户** 方式部署：教师部署一套公用中间件（HDFS/YARN/DolphinScheduler/Kafka/HBase），每个学生 onboarding 出独立命名空间的工作环境。
+本项目支持在 BBT Kubernetes 集群上以 **Helm 多租户** 方式部署，采用"共享前后端 + 多数据库后端实例 + 学生独立数据中间件"形态：教师部署公用层（前端 + 共享后端 dining-api + **4 个 crowd-api 数据库后端实例** + 大数据中间件 + MySQL/Redis + nginx 网关），每个学生 onboarding 出独立命名空间仅放**私有 MongoDB/Neo4j**。
 
 ```bash
 # 教师: 部署/重建公用层 (namespace bigdata-infra-mxk)
 bash deploy/helm/deploy-infra.sh --rebuild
+# 教师: 部署 4 个 crowd-api 数据库后端实例 (hbase/mysql/neo4j/mongo)
+kubectl apply -f deploy/k8s/app/crowd-api-backends.yaml
 
-# 学生: onboarding (namespace db-course-<id>, 共享 HDFS 按 /db-course/<id>/ 隔离)
-bash deploy/helm/onboard-student.sh <student-id>
+# 学生: onboarding (namespace db-course-<sso>, 部署私有 MongoDB/Neo4j)
+bash deploy/helm/onboard-student.sh <你的SSO账号>
 ```
+
+核心教学交互：前端"数据库后端"选择器 → 请求带 `X-DB-Backend` header → nginx 路由到对应 `crowd-api-<backend>-svc` 实例，对比 HBase/MySQL/Neo4j/Mongo 的响应差异。
 
 详见 [使用手册](deployment/handbook.md)、[多租户部署架构](architecture/overview.md)、[中间件连接串](deployment/connection-strings.md)。
 
@@ -93,11 +97,11 @@ bash deploy/helm/onboard-student.sh <student-id>
 | 章节 | 内容 |
 |------|------|
 | [系统架构总览](architecture.md) | 两大系统架构、Lambda 架构、数据管道、ID 设计 |
-| [多租户部署架构](architecture/overview.md) | Helm 双层多租户、公用层/学生层隔离、数据流 |
-| [使用手册](deployment/handbook.md) | 教师部署、学生 onboarding、开发提交流程 |
-| [中间件连接串](deployment/connection-strings.md) | 公用 FQDN、学生连接串、spark/flink 提交模板 |
+| [多租户部署架构](architecture/overview.md) | 双层多租户、公用层（多 crowd-api 实例）/学生层（私有 mongo/neo4j）隔离、数据流 |
+| [使用手册](deployment/handbook.md) | 教师部署、学生 onboarding、数据库后端切换、开发提交流程 |
+| [中间件连接串](deployment/connection-strings.md) | 公用 FQDN、多 crowd-api 后端实例、X-DB-Backend 路由、spark/flink 提交模板 |
 | [设计规格说明书](specs.md) | 完整设计规格 (3130 行) |
-| [01. 环境搭建](tutorial/01-setup.md) | 前置条件、中间件启动、初始化、验证 |
+| [01. 环境搭建](tutorial/01-setup.md) | 前置条件、中间件启动、初始化、验证、**数据库后端切换** |
 | [02. 点餐平台](tutorial/02-dining-platform.md) | 系统A API、数据库、缓存、埋点 SDK |
 | [03. 埋点数据流](tutorial/03-track-flow.md) | Flume→Kafka→Flink→HDFS→Hive 全链路 |
 | [04. 数据仓库](tutorial/04-hive-warehouse.md) | ODS/DWD/DWS/ADS 四层架构 |

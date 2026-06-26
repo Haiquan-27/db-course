@@ -25,7 +25,13 @@ object TagExtractionJob {
     val parsedArgs = parseArgs(args)
     val dt = parsedArgs("--dt")
     val hiveDb = parsedArgs.getOrElse("--hive-db", "dws")
-    val odsDb = "ods"
+    val odsDb = parsedArgs.getOrElse("--ods-db", "ods")
+    // Target MySQL for t_job_run_stats write (db_course_crowd_<id>). Optional.
+    val mysqlUrl = parsedArgs.getOrElse("--mysql-url", "")
+    val mysqlUser = parsedArgs.getOrElse("--mysql-user", "root")
+    val mysqlPass = parsedArgs.getOrElse("--mysql-password", "root")
+    val studentId = parsedArgs.getOrElse("--student-id", "")
+    val jobStartMs = System.currentTimeMillis()
 
     // --- Build SparkSession ---
     val spark = SparkSession.builder()
@@ -156,9 +162,35 @@ object TagExtractionJob {
       // =====================================================================
       // Step 11: Write to Hive dws_user_tag table (ORC, partitioned by dt)
       // =====================================================================
-      writeUserTags(spark, userTags, hiveDb, dt)
+      val outputRows = writeUserTags(spark, userTags, hiveDb, dt)
+
+      // Input rows = ods_track_event partition size for this dt.
+      val inputRows = spark.sql(
+        s"SELECT COUNT(*) AS cnt FROM ${odsDb}.ods_track_event WHERE dt = '$dt'"
+      ).collect()(0).getLong(0)
 
       println(s"[TagExtractionJob] Successfully completed for dt=$dt")
+
+      // =====================================================================
+      // Step 12: Record one row in t_job_run_stats (non-fatal on failure)
+      // =====================================================================
+      val durationMs = System.currentTimeMillis() - jobStartMs
+      val summary = JobRunStatsWriter.summaryJson(
+        "student_id" -> studentId,
+        "ods_db" -> odsDb,
+        "dws_db" -> hiveDb,
+        "finished_at" -> JobRunStatsWriter.nowTs
+      )
+      JobRunStatsWriter.insertJobRunStats(
+        JobRunStatsWriter.openConnection(mysqlUrl, mysqlUser, mysqlPass),
+        jobName = "TagExtractionJob",
+        dt = dt,
+        inputRows = inputRows,
+        outputRows = outputRows,
+        targetStore = "hive",
+        durationMs = durationMs,
+        summary = summary
+      )
     } finally {
       if (trackEvents != null) trackEvents.unpersist()
       if (restaurants != null) restaurants.unpersist()
@@ -866,7 +898,7 @@ object TagExtractionJob {
   /**
    * Write user tags to Hive dws_user_tag table (ORC, partitioned by dt).
    */
-  private def writeUserTags(spark: SparkSession, userTags: DataFrame, hiveDb: String, dt: String): Unit = {
+  private def writeUserTags(spark: SparkSession, userTags: DataFrame, hiveDb: String, dt: String): Long = {
     import spark.implicits._
 
     // Add partition column
@@ -889,5 +921,6 @@ object TagExtractionJob {
       s"SELECT COUNT(*) AS cnt FROM ${hiveDb}.dws_user_tag WHERE dt = '$dt'"
     ).select("cnt").as[Long].first()
     println(s"[TagExtractionJob] Verified: $count rows in dws_user_tag for dt=$dt")
+    count
   }
 }

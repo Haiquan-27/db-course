@@ -50,6 +50,13 @@ object KafkaToOdsJob {
     val odsDb = parsedArgs.getOrElse("--ods-db", "ods")
     val odsTable = parsedArgs.getOrElse("--ods-table", "ods_track_event")
     val maxOffsets = parsedArgs.getOrElse("--max-offsets-per-trigger", "500000").toLong
+    // Target MySQL for t_job_run_stats write (db_course_crowd_<id>). Optional:
+    // if absent, the stats write is skipped (job still runs normally).
+    val mysqlUrl = parsedArgs.getOrElse("--mysql-url", "")
+    val mysqlUser = parsedArgs.getOrElse("--mysql-user", "root")
+    val mysqlPass = parsedArgs.getOrElse("--mysql-password", "root")
+    val studentId = parsedArgs.getOrElse("--student-id", "")
+    val jobStartMs = System.currentTimeMillis()
 
     val spark = SparkSession.builder()
       .appName(s"KafkaToOdsJob_dt=$dt")
@@ -71,6 +78,9 @@ object KafkaToOdsJob {
         println(s"[KafkaToOdsJob] Read $count raw messages from Kafka")
         parseKafkaMessages(spark, kafkaDf)
       }
+
+      // Capture input row count for stats (rows before validation/cleansing).
+      val inputCount = trackEvents.count()
 
       // Step 2: Validate
       val cleaned = trackEvents.filter(col("event_id").isNotNull)
@@ -94,6 +104,26 @@ object KafkaToOdsJob {
         s"SELECT COUNT(*) FROM ${odsDb}.${odsTable} WHERE dt = '$dt'"
       ).collect()(0).getLong(0)
       println(s"[KafkaToOdsJob] Success: $finalCount rows in ${odsDb}.${odsTable} for dt=$dt")
+
+      // Step 6: Record one row in t_job_run_stats (non-fatal on failure)
+      val durationMs = System.currentTimeMillis() - jobStartMs
+      val summary = JobRunStatsWriter.summaryJson(
+        "student_id" -> studentId,
+        "bootstrap_servers" -> bootstrapServers,
+        "topic" -> topic,
+        "ods_table" -> s"$odsDb.$odsTable",
+        "finished_at" -> JobRunStatsWriter.nowTs
+      )
+      JobRunStatsWriter.insertJobRunStats(
+        JobRunStatsWriter.openConnection(mysqlUrl, mysqlUser, mysqlPass),
+        jobName = "KafkaToOdsJob",
+        dt = dt,
+        inputRows = inputCount,
+        outputRows = finalCount,
+        targetStore = "hive",
+        durationMs = durationMs,
+        summary = summary
+      )
 
     } finally {
       spark.stop()
