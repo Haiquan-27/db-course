@@ -8,19 +8,27 @@ import com.db.course.crowd.service.GraphQueryService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.annotation.Profile;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
+import java.sql.ResultSet;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
 /**
- * MySQL-backed implementation of {@link GraphQueryService} using recursive CTEs.
+ * MySQL-backed implementation of {@link GraphQueryService} using a recursive
+ * CTE over the {@code t_user_graph_edge} adjacency-list table.
  * <p>
- * Uses MySQL {@code WITH RECURSIVE} for graph traversal. Recursive CTE performance
- * degrades exponentially with depth — Neo4j excels here.
- * This implementation serves as the comparison baseline for the graph traversal experiment.
+ * The recursive CTE walks user-to-user edges (CO_VISIT / CO_TASTE) up to the
+ * requested depth starting from the seed crowd's members. Recursive CTE
+ * performance degrades exponentially with depth — Neo4j excels here — which is
+ * the core teaching point of the graph-expansion experiment.
+ * <p>
+ * The {@code t_user_graph_edge} table is populated by the daily batch
+ * {@code GraphBuildJob} (phase 9, see {@code db-course-neo4j}) which mirrors
+ * the same edges it writes into Neo4j.
  * <p>
  * Activated by {@code @Profile("mysql-graph")}.
  */
@@ -30,7 +38,33 @@ import java.util.List;
 @Profile("mysql-graph")
 public class GraphQueryServiceMysqlImpl implements GraphQueryService {
 
+    /**
+     * Hard cap on the result set returned by {@link #expandCrowd} so a runaway
+     * recursive traversal cannot blow up the JVM or saturate the API thread
+     * pool. The controller-level {@code limit} param is bounded to this value
+     * before being handed to the CTE.
+     */
+    private static final int MAX_EXPAND_LIMIT = 1_000_000;
+
+    /**
+     * Same cap for the {@link #similarUsers} fan-out. Kept tighter because this
+     * entry point is used for ad-hoc similarity probes, not bulk crowd exports.
+     */
+    private static final int MAX_SIMILAR_LIMIT = 10_000;
+
+    /**
+     * Maximum traversal depth. Beyond 4 hops the recursive CTE blows up
+     * combinatorially on a real graph and the comparison loses its teaching
+     * value; the controller still rejects depth &lt; 1 via {@code @Min}.
+     */
+    private static final int MAX_DEPTH = 4;
+
     private final CrowdMetaMapper crowdMetaMapper;
+    private final JdbcTemplate jdbcTemplate;
+
+    // ========================================================================
+    // expandCrowd
+    // ========================================================================
 
     @Override
     public CrowdQueryResponse expandCrowd(ExpandRequest request) {
@@ -39,48 +73,45 @@ public class GraphQueryServiceMysqlImpl implements GraphQueryService {
         String expandType = request.getExpandType();
         int limit = request.getLimit();
 
+        // --- input clamping (mirrors Neo4j impl semantics) ----------------
         if (depth < 1) {
             depth = 2;
         }
-        if (limit < 1 || limit > 1_000_000) {
-            limit = 500_000;
+        if (depth > MAX_DEPTH) {
+            log.warn("expandCrowd depth {} exceeds MAX_DEPTH={}, clamping", depth, MAX_DEPTH);
+            depth = MAX_DEPTH;
+        }
+        if (limit < 1 || limit > MAX_EXPAND_LIMIT) {
+            limit = MAX_EXPAND_LIMIT / 2;
         }
 
-        // In a real MySQL recursive CTE implementation, we would have a
-        // t_user_graph_edge table storing (user_a, user_b, relationship_type, weight).
-        // The recursive CTE traverses this adjacency list:
-        //
-        // WITH RECURSIVE graph_traversal AS (
-        //   -- Base: find users in the seed crowd
-        //   SELECT cu.user_id, 0 AS current_depth
-        //   FROM t_crowd_user cu
-        //   WHERE cu.crowd_id = #{seedCrowdId}
-        //   UNION DISTINCT
-        //   -- Recursive: traverse edges
-        //   SELECT e.user_b AS user_id, gt.current_depth + 1
-        //   FROM graph_traversal gt
-        //   JOIN t_user_graph_edge e ON e.user_a = gt.user_id
-        //   WHERE gt.current_depth < #{depth}
-        //     AND (#{expandType} = 'both' OR e.relationship_type = #{expandType})
-        // )
-        // SELECT DISTINCT user_id FROM graph_traversal
-        // WHERE current_depth > 0
-        // LIMIT #{limit}
-        //
-        // Recursive CTE performance degrades exponentially with depth --
-        // Neo4j excels here. This is the teaching point.
+        // Normalise expand_type → uppercase relationship tokens stored in
+        // t_user_graph_edge (GraphBuildJob writes CO_VISIT/CO_TASTE; legacy
+        // lowercase test fixtures are tolerated via UPPER() in the CTE).
+        String relFilter = normaliseRelationshipFilter(expandType);
 
+        // --- resolve seed users from t_crowd_user --------------------------
+        List<String> seedUsers = resolveSeedUsers(seedCrowdId);
+        if (seedUsers.isEmpty()) {
+            log.warn("MySQL-Graph expandCrowd: seed crowd {} has no users; returning empty result",
+                    seedCrowdId);
+            return emptyResponse(seedCrowdId, expandType);
+        }
+
+        // --- run the recursive CTE -----------------------------------------
         long startTime = System.nanoTime();
-
-        // Attempt to query via mapper
-        List<String> userIds = Collections.emptyList();
+        List<String> userIds;
         try {
-            userIds = crowdMetaMapper.recursiveGraphExpand(seedCrowdId, depth, expandType, limit);
+            userIds = runRecursiveExpand(seedUsers, depth, relFilter, limit);
         } catch (Exception e) {
-            log.warn("MySQL recursive CTE query failed (table may not exist): {}", e.getMessage());
+            log.warn("MySQL recursive CTE query failed (t_user_graph_edge may not exist): {}",
+                    e.getMessage());
+            userIds = Collections.emptyList();
         }
+        long elapsed = (System.nanoTime() - startTime) / 1_000_000L;
 
-        List<CrowdUserVO> users = new ArrayList<>();
+        // --- shape response (same envelope as Neo4j impl) -----------------
+        List<CrowdUserVO> users = new ArrayList<>(userIds.size());
         for (String userId : userIds) {
             users.add(CrowdUserVO.builder()
                     .userId(userId)
@@ -90,10 +121,9 @@ public class GraphQueryServiceMysqlImpl implements GraphQueryService {
                     .build());
         }
 
-        long elapsed = (System.nanoTime() - startTime) / 1_000_000L;
-        log.info("[BENCHMARK] MySQL-Graph expandCrowd: seedCrowdId={}, depth={}, " +
+        log.info("[BENCHMARK] MySQL-Graph expandCrowd: seedCrowdId={}, seeds={}, depth={}, " +
                         "type={}, found={}, latency_ms={}",
-                seedCrowdId, depth, expandType, users.size(), elapsed);
+                seedCrowdId, seedUsers.size(), depth, expandType, users.size(), elapsed);
 
         return CrowdQueryResponse.builder()
                 .crowdId("crowd_expand_mysql_" + System.currentTimeMillis())
@@ -104,31 +134,28 @@ public class GraphQueryServiceMysqlImpl implements GraphQueryService {
                 .build();
     }
 
+    // ========================================================================
+    // similarUsers
+    // ========================================================================
+
     @Override
     public List<String> similarUsers(String userId, int depth, int limit) {
         if (depth < 1) {
             depth = 2;
         }
-        if (limit < 1 || limit > 10000) {
-            limit = 1000;
+        if (depth > MAX_DEPTH) {
+            depth = MAX_DEPTH;
+        }
+        if (limit < 1 || limit > MAX_SIMILAR_LIMIT) {
+            limit = MAX_SIMILAR_LIMIT / 10;
         }
 
-        // WITH RECURSIVE path_traversal AS (
-        //   SELECT e.user_b AS user_id, 1 AS current_depth
-        //   FROM t_user_graph_edge e
-        //   WHERE e.user_a = #{userId}
-        //   UNION DISTINCT
-        //   SELECT e.user_b, pt.current_depth + 1
-        //   FROM path_traversal pt
-        //   JOIN t_user_graph_edge e ON e.user_a = pt.user_id
-        //   WHERE pt.current_depth < #{depth}
-        // )
-        // SELECT DISTINCT user_id FROM path_traversal LIMIT #{limit}
-
+        // Walk both user-to-user relationship types; restrict via the recursive
+        // member so the CTE prunes non-graph edges early.
         long startTime = System.nanoTime();
         List<String> userIds;
         try {
-            userIds = crowdMetaMapper.recursiveSimilarUsers(userId, depth, limit);
+            userIds = runRecursiveSimilar(userId, depth, limit);
         } catch (Exception e) {
             log.warn("MySQL recursive similar users query failed: {}", e.getMessage());
             userIds = Collections.emptyList();
@@ -140,5 +167,160 @@ public class GraphQueryServiceMysqlImpl implements GraphQueryService {
                 userId, depth, userIds.size(), elapsed);
 
         return userIds;
+    }
+
+    // ========================================================================
+    // Helpers
+    // ========================================================================
+
+    /**
+     * Resolve the seed user list for a crowd ID via the existing mapper. Falls
+     * back to an empty list when the crowd is unknown so the caller can short-
+     * circuit rather than issuing an empty CTE.
+     */
+    private List<String> resolveSeedUsers(String seedCrowdId) {
+        try {
+            List<String> ids = crowdMetaMapper.selectAllCrowdUserIds(seedCrowdId);
+            return ids != null ? ids : Collections.emptyList();
+        } catch (Exception e) {
+            log.warn("Failed to resolve seed users for crowd {}: {}", seedCrowdId, e.getMessage());
+            return Collections.emptyList();
+        }
+    }
+
+    /**
+     * Map an {@code expand_type} request token to the relationship filter used
+     * inside the CTE. Returns {@code null} to signal "no filter" (traverse all
+     * relationship types). Comparison in the CTE is done via {@code UPPER()}
+     * so both {@code co_visit} (legacy test fixtures) and {@code CO_VISIT}
+     * (GraphBuildJob) match.
+     */
+    private String normaliseRelationshipFilter(String expandType) {
+        if (expandType == null || expandType.isBlank() || "both".equalsIgnoreCase(expandType)) {
+            return null;
+        }
+        // co_visit → CO_VISIT, co_taste → CO_TASTE
+        return expandType.toUpperCase().replace("-", "_");
+    }
+
+    /**
+     * Build and run the recursive expansion CTE. Seed users are passed via a
+     * comma-separated literal consumed by {@code FIND_IN_SET} so we avoid the
+     * variable-length {@code IN (?)} bind-list problem on JDBC.
+     *
+     * <p>Structure mirrors the experiment spec:
+     * <pre>
+     * WITH RECURSIVE graph_traversal AS (
+     *   SELECT user_a AS node, 1 AS d
+     *   FROM t_user_graph_edge
+     *   WHERE FIND_IN_SET(user_a, &lt;seed-list&gt;) &gt; 0
+     *     AND (&lt;relFilter&gt; IS NULL OR UPPER(relationship_type) = &lt;relFilter&gt;)
+     *   UNION DISTINCT
+     *   SELECT e.user_b, gt.d + 1
+     *   FROM t_user_graph_edge e
+     *   JOIN graph_traversal gt ON e.user_a = gt.node
+     *   WHERE gt.d &lt; ?
+     *     AND (&lt;relFilter&gt; IS NULL OR UPPER(e.relationship_type) = &lt;relFilter&gt;)
+     * )
+     * SELECT DISTINCT node FROM graph_traversal LIMIT ?
+     * </pre>
+     */
+    private List<String> runRecursiveExpand(List<String> seedUsers, int depth,
+                                            String relFilter, int limit) {
+        String seedList = toSafeCommaList(seedUsers);
+        boolean filterByRel = relFilter != null;
+
+        StringBuilder sql = new StringBuilder("WITH RECURSIVE graph_traversal AS ( ")
+                .append("SELECT user_a AS node, 1 AS d ")
+                .append("FROM t_user_graph_edge ")
+                .append("WHERE FIND_IN_SET(user_a, '").append(seedList).append("') > 0");
+        if (filterByRel) {
+            sql.append(" AND UPPER(relationship_type) = '").append(relFilter).append("'");
+        }
+        sql.append(" UNION DISTINCT ")
+                .append("SELECT e.user_b AS node, gt.d + 1 ")
+                .append("FROM t_user_graph_edge e ")
+                .append("JOIN graph_traversal gt ON e.user_a = gt.node ")
+                .append("WHERE gt.d < ? ");
+        if (filterByRel) {
+            sql.append("AND UPPER(e.relationship_type) = '").append(relFilter).append("' ");
+        }
+        sql.append(") SELECT DISTINCT node FROM graph_traversal LIMIT ?");
+
+        return jdbcTemplate.query(sql.toString(),
+                (ResultSet rs, int rowNum) -> rs.getString("node"),
+                depth, limit);
+    }
+
+    /**
+     * Recursive similar-users CTE — walks CO_VISIT and CO_TASTE edges outward
+     * from a single seed user, excluding the seed itself.
+     */
+    private List<String> runRecursiveSimilar(String userId, int depth, int limit) {
+        // Single-token seed → safe to inline after escaping.
+        String safeUserId = escapeSqlSingle(userId);
+        String sql = "WITH RECURSIVE path_traversal AS ( "
+                + "SELECT e.user_b AS node, 1 AS d "
+                + "FROM t_user_graph_edge e "
+                + "WHERE e.user_a = '" + safeUserId + "' "
+                + "  AND UPPER(e.relationship_type) IN ('CO_VISIT','CO_TASTE') "
+                + "UNION DISTINCT "
+                + "SELECT e.user_b AS node, pt.d + 1 "
+                + "FROM t_user_graph_edge e "
+                + "JOIN path_traversal pt ON e.user_a = pt.node "
+                + "WHERE pt.d < ? "
+                + "  AND UPPER(e.relationship_type) IN ('CO_VISIT','CO_TASTE') "
+                + ") SELECT DISTINCT node FROM path_traversal "
+                + "WHERE node <> '" + safeUserId + "' "
+                + "LIMIT ?";
+
+        return jdbcTemplate.query(sql,
+                (ResultSet rs, int rowNum) -> rs.getString("node"),
+                depth, limit);
+    }
+
+    /**
+     * Build an empty response envelope with the correct identifiers so the
+     * controller / existing integration tests keep working when the seed crowd
+     * is empty or the graph table is missing.
+     */
+    private CrowdQueryResponse emptyResponse(String seedCrowdId, String expandType) {
+        return CrowdQueryResponse.builder()
+                .crowdId("crowd_expand_mysql_" + System.currentTimeMillis())
+                .name("MySQL-Graph Expanded from " + seedCrowdId)
+                .userCount(0L)
+                .users(Collections.emptyList())
+                .backend("mysql-graph")
+                .build();
+    }
+
+    /**
+     * Convert a list of (internal) user IDs to a comma-separated literal safe
+     * for embedding inside a SQL {@code FIND_IN_SET(...)} call. Each token is
+     * single-quote-escaped to neutralise any stray quote in the ID; user IDs
+     * come from {@code t_crowd_user} so the threat model is compromised tenant
+     * data rather than raw HTTP input.
+     */
+    private String toSafeCommaList(List<String> ids) {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < ids.size(); i++) {
+            if (i > 0) {
+                sb.append(',');
+            }
+            sb.append(escapeSqlSingle(ids.get(i)));
+        }
+        return sb.toString();
+    }
+
+    /**
+     * Minimal single-quote escape for a value we are forced to inline. We
+     * prefer bind parameters elsewhere; this is only for the variable-length
+     * seed list and the single-token similar-users seed.
+     */
+    private String escapeSqlSingle(String value) {
+        if (value == null) {
+            return "";
+        }
+        return value.replace("'", "''");
     }
 }

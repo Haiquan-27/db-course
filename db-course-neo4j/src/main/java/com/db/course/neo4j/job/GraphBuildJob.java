@@ -35,7 +35,7 @@ import java.util.stream.Collectors;
  * MySQL and constructs the complete Neo4j graph model defined in the design
  * spec (section 4.4).
  *
- * <p>Eight phases:
+ * <p>Nine phases:
  * <ol>
  *   <li>Create constraints and indexes</li>
  *   <li>Import Users from MySQL</li>
@@ -45,6 +45,8 @@ import java.util.stream.Collectors;
  *   <li>Build CO_VISIT edges (users who ordered from same restaurant)</li>
  *   <li>Build CO_TASTE edges (cosine similarity of taste vectors)</li>
  *   <li>Build VIEWED / ORDERED edges from track events</li>
+ *   <li>Mirror the same edges into MySQL {@code t_user_graph_edge} for the
+ *       mysql-graph recursive-CTE backend (Neo4j vs MySQL graph comparison)</li>
  * </ol>
  *
  * <p>Usage:
@@ -134,6 +136,7 @@ public class GraphBuildJob {
             phase6BuildCoVisitEdges();
             phase7BuildCoTasteEdges();
             phase8BuildViewedOrderedEdges();
+            phase9MirrorEdgesToMysqlGraph();
         } finally {
             Neo4jConnectionManager.closeDriver(neo4jDriver);
         }
@@ -786,5 +789,322 @@ public class GraphBuildJob {
                 "    o.last_time = row.lastTime";
 
         Neo4jConnectionManager.executeWrite(neo4jDriver, cypher, java.util.Collections.singletonMap("rows", rows));
+    }
+
+    // ========================================================================
+    // Phase 9: Mirror graph edges into MySQL t_user_graph_edge
+    // ========================================================================
+
+    /**
+     * Phase 9 — Materialise the same user-graph edges (CO_VISIT, CO_TASTE,
+     * VIEWED, ORDERED) into a MySQL adjacency-list table so that the
+     * {@code mysql-graph} backend (recursive CTE traversal) can run the
+     * Neo4j-vs-MySQL comparison without needing a separate ingestion path.
+     *
+     * <p>The table layout follows the design spec:
+     * <pre>
+     * CREATE TABLE t_user_graph_edge (
+     *   id BIGINT AUTO_INCREMENT PRIMARY KEY,
+     *   user_a VARCHAR(64),
+     *   user_b VARCHAR(64),
+     *   relationship_type VARCHAR(32),
+     *   weight DOUBLE,
+     *   dt VARCHAR(8),
+     *   INDEX idx_a_type (user_a, relationship_type),
+     *   INDEX idx_b_type (user_b, relationship_type)
+     * );
+     * </pre>
+     *
+     * <p>Failures here are non-fatal — Neo4j remains the source of truth. We
+     * only emit a {@code warn} so the daily DolphinScheduler run keeps going.
+     */
+    private void phase9MirrorEdgesToMysqlGraph() {
+        log.info("=== Phase 9: Mirroring graph edges into MySQL t_user_graph_edge ===");
+        Instant phaseStart = Instant.now();
+
+        try (Connection mysql = DriverManager.getConnection(mysqlUrl)) {
+            // 1. Ensure the adjacency-list table exists
+            ensureGraphEdgeTable(mysql);
+
+            // 2. Wipe this dt partition so re-runs are idempotent
+            try (PreparedStatement del = mysql.prepareStatement(
+                    "DELETE FROM t_user_graph_edge WHERE dt = ?")) {
+                del.setString(1, dt);
+                int deleted = del.executeUpdate();
+                log.info("  Cleared {} rows for dt={}", deleted, dt);
+            }
+
+            // 3. Mirror each relationship type, sourced from the same MySQL
+            //    queries used by phases 6/7/8 — keeps memory bounded and avoids
+            //    round-tripping through Neo4j.
+            int coVisit = mirrorCoVisitEdges(mysql);
+            int coTaste = mirrorCoTasteEdges(mysql);
+            int viewed  = mirrorViewedEdges(mysql);
+            int ordered = mirrorOrderedEdges(mysql);
+
+            log.info("Phase 9 completed: CO_VISIT={}, CO_TASTE={}, VIEWED={}, ORDERED={} " +
+                            "edges written to t_user_graph_edge in {} ms",
+                    coVisit, coTaste, viewed, ordered,
+                    Duration.between(phaseStart, Instant.now()).toMillis());
+        } catch (Exception e) {
+            // Whole phase is best-effort — never fail the build job over MySQL mirror.
+            log.warn("Phase 9 (MySQL graph-edge mirror) failed — Neo4j build remains valid: {}",
+                    e.getMessage(), e);
+        }
+    }
+
+    /**
+     * Create {@code t_user_graph_edge} if it does not yet exist. Failures
+     * (e.g. insufficient DDL privileges) are swallowed and surface later when
+     * the inserts fail.
+     */
+    private void ensureGraphEdgeTable(Connection mysql) {
+        String ddl = "CREATE TABLE IF NOT EXISTS t_user_graph_edge (" +
+                "  id BIGINT AUTO_INCREMENT PRIMARY KEY, " +
+                "  user_a VARCHAR(64) NOT NULL, " +
+                "  user_b VARCHAR(64) NOT NULL, " +
+                "  relationship_type VARCHAR(32) NOT NULL, " +
+                "  weight DOUBLE, " +
+                "  dt VARCHAR(8), " +
+                "  INDEX idx_uga_type (user_a, relationship_type), " +
+                "  INDEX idx_ugb_type (user_b, relationship_type)" +
+                ")";
+        try (Statement stmt = mysql.createStatement()) {
+            stmt.execute(ddl);
+            log.info("  Ensured t_user_graph_edge exists");
+        } catch (Exception e) {
+            log.warn("  CREATE TABLE IF NOT EXISTS t_user_graph_edge failed " +
+                    "(will retry on insert): {}", e.getMessage());
+        }
+    }
+
+    /**
+     * Bulk-insert a batch of edges into {@code t_user_graph_edge}. The list is
+     * cleared on success so the caller can reuse the buffer.
+     */
+    private int flushEdgeBatch(Connection mysql, List<Map<String, Object>> batch) throws Exception {
+        if (batch.isEmpty()) {
+            return 0;
+        }
+        String sql = "INSERT INTO t_user_graph_edge " +
+                "(user_a, user_b, relationship_type, weight, dt) " +
+                "VALUES (?, ?, ?, ?, ?)";
+        int inserted = 0;
+        try (PreparedStatement ps = mysql.prepareStatement(sql)) {
+            for (Map<String, Object> row : batch) {
+                ps.setString(1, (String) row.get("userA"));
+                ps.setString(2, (String) row.get("userB"));
+                ps.setString(3, (String) row.get("relType"));
+                Object w = row.get("weight");
+                if (w instanceof Number) {
+                    ps.setDouble(4, ((Number) w).doubleValue());
+                } else {
+                    ps.setDouble(4, 1.0d);
+                }
+                ps.setString(5, dt);
+                ps.addBatch();
+                inserted++;
+            }
+            ps.executeBatch();
+        }
+        batch.clear();
+        return inserted;
+    }
+
+    /**
+     * CO_VISIT mirror — same MySQL self-join as phase 6. Stored symmetrically
+     * (both directions) so the recursive CTE traversal works regardless of
+     * which side of the pair the seed user lands on.
+     */
+    private int mirrorCoVisitEdges(Connection mysql) throws Exception {
+        String sql = "SELECT o1.user_id AS user_id1, " +
+                "o2.user_id AS user_id2, " +
+                "COUNT(*) AS cnt " +
+                "FROM t_order o1 " +
+                "JOIN t_order o2 ON o1.restaurant_id = o2.restaurant_id " +
+                "  AND o1.user_id < o2.user_id " +
+                "WHERE o1.status = 'completed' AND o2.status = 'completed' " +
+                "GROUP BY o1.user_id, o2.user_id";
+
+        int total = 0;
+        List<Map<String, Object>> batch = new ArrayList<>(BATCH_SIZE);
+        try (Statement stmt = mysql.createStatement();
+             ResultSet rs = stmt.executeQuery(sql)) {
+            while (rs.next()) {
+                String u1 = rs.getString("user_id1");
+                String u2 = rs.getString("user_id2");
+                double weight = rs.getDouble("cnt");
+
+                Map<String, Object> fwd = new HashMap<>();
+                fwd.put("userA", u1);
+                fwd.put("userB", u2);
+                fwd.put("relType", "CO_VISIT");
+                fwd.put("weight", weight);
+                batch.add(fwd);
+
+                Map<String, Object> rev = new HashMap<>();
+                rev.put("userA", u2);
+                rev.put("userB", u1);
+                rev.put("relType", "CO_VISIT");
+                rev.put("weight", weight);
+                batch.add(rev);
+
+                if (batch.size() >= BATCH_SIZE) {
+                    total += flushEdgeBatch(mysql, batch);
+                }
+            }
+            total += flushEdgeBatch(mysql, batch);
+        }
+        return total;
+    }
+
+    /**
+     * CO_TASTE mirror — recompute pairwise cosine similarity on the fly. Edges
+     * are written symmetrically. The same similarity threshold (0.3) as phase 7
+     * is used so the MySQL adjacency list reflects the Neo4j graph exactly.
+     */
+    private int mirrorCoTasteEdges(Connection mysql) throws Exception {
+        // Reuse the MySQL source to avoid round-tripping through Neo4j.
+        Map<String, Map<String, Double>> userTasteVectors = loadTasteVectors(mysql);
+        List<String> userIds = new ArrayList<>(userTasteVectors.keySet());
+
+        int total = 0;
+        List<Map<String, Object>> batch = new ArrayList<>(BATCH_SIZE);
+        for (int i = 0; i < userIds.size(); i++) {
+            String u1 = userIds.get(i);
+            Map<String, Double> v1 = userTasteVectors.get(u1);
+            double norm1 = computeNorm(v1);
+            if (norm1 == 0.0) continue;
+
+            for (int j = i + 1; j < userIds.size(); j++) {
+                String u2 = userIds.get(j);
+                Map<String, Double> v2 = userTasteVectors.get(u2);
+                double norm2 = computeNorm(v2);
+                if (norm2 == 0.0) continue;
+
+                double dotProduct = 0.0;
+                for (Map.Entry<String, Double> e : v1.entrySet()) {
+                    Double v2val = v2.get(e.getKey());
+                    if (v2val != null) {
+                        dotProduct += e.getValue() * v2val;
+                    }
+                }
+                double similarity = dotProduct / (norm1 * norm2);
+                if (similarity > 0.3) {
+                    double weight = Math.round(similarity * 10000.0) / 10000.0;
+                    Map<String, Object> fwd = new HashMap<>();
+                    fwd.put("userA", u1);
+                    fwd.put("userB", u2);
+                    fwd.put("relType", "CO_TASTE");
+                    fwd.put("weight", weight);
+                    batch.add(fwd);
+
+                    Map<String, Object> rev = new HashMap<>();
+                    rev.put("userA", u2);
+                    rev.put("userB", u1);
+                    rev.put("relType", "CO_TASTE");
+                    rev.put("weight", weight);
+                    batch.add(rev);
+
+                    if (batch.size() >= BATCH_SIZE) {
+                        total += flushEdgeBatch(mysql, batch);
+                    }
+                }
+            }
+        }
+        total += flushEdgeBatch(mysql, batch);
+        return total;
+    }
+
+    /**
+     * Build per-user taste vectors from {@code t_order → t_menu_item.taste_tags}
+     * via a single grouped MySQL query (no Neo4j dependency).
+     */
+    private Map<String, Map<String, Double>> loadTasteVectors(Connection mysql) throws Exception {
+        String sql = "SELECT o.user_id AS user_id, mi.taste_tags AS taste_tags " +
+                "FROM t_order o JOIN t_menu_item mi ON mi.restaurant_id = o.restaurant_id " +
+                "WHERE o.status = 'completed' " +
+                "  AND mi.taste_tags IS NOT NULL AND mi.taste_tags <> ''";
+        Map<String, Map<String, Double>> vectors = new HashMap<>();
+        try (Statement stmt = mysql.createStatement();
+             ResultSet rs = stmt.executeQuery(sql)) {
+            while (rs.next()) {
+                String userId = rs.getString("user_id");
+                String tags = rs.getString("taste_tags");
+                if (userId == null || tags == null) continue;
+                Map<String, Double> v = vectors.computeIfAbsent(userId, k -> new HashMap<>());
+                for (String t : tags.split(",")) {
+                    t = t.trim();
+                    if (!t.isEmpty()) {
+                        v.merge(t, 1.0d, Double::sum);
+                    }
+                }
+            }
+        }
+        return vectors;
+    }
+
+    /**
+     * VIEWED mirror — user → restaurant (stored with restaurant_id as user_b so
+     * the adjacency-list shape is uniform). Only useful for "did this user view
+     * this restaurant" reachability; crowd-expansion traversals normally
+     * restrict the relationship type to CO_VISIT/CO_TASTE.
+     */
+    private int mirrorViewedEdges(Connection mysql) throws Exception {
+        String sql = "SELECT user_id, restaurant_id, COUNT(*) AS cnt " +
+                "FROM t_track_event " +
+                "WHERE user_id IS NOT NULL AND restaurant_id IS NOT NULL " +
+                "  AND event_type = 'page_view' " +
+                "GROUP BY user_id, restaurant_id";
+
+        int total = 0;
+        List<Map<String, Object>> batch = new ArrayList<>(BATCH_SIZE);
+        try (Statement stmt = mysql.createStatement();
+             ResultSet rs = stmt.executeQuery(sql)) {
+            while (rs.next()) {
+                Map<String, Object> row = new HashMap<>();
+                row.put("userA", rs.getString("user_id"));
+                row.put("userB", rs.getString("restaurant_id"));
+                row.put("relType", "VIEWED");
+                row.put("weight", (double) rs.getInt("cnt"));
+                batch.add(row);
+
+                if (batch.size() >= BATCH_SIZE) {
+                    total += flushEdgeBatch(mysql, batch);
+                }
+            }
+            total += flushEdgeBatch(mysql, batch);
+        }
+        return total;
+    }
+
+    /**
+     * ORDERED mirror — user → restaurant, weighted by order count.
+     */
+    private int mirrorOrderedEdges(Connection mysql) throws Exception {
+        String sql = "SELECT user_id, restaurant_id, COUNT(*) AS cnt " +
+                "FROM t_order " +
+                "WHERE user_id IS NOT NULL AND status = 'completed' " +
+                "GROUP BY user_id, restaurant_id";
+
+        int total = 0;
+        List<Map<String, Object>> batch = new ArrayList<>(BATCH_SIZE);
+        try (Statement stmt = mysql.createStatement();
+             ResultSet rs = stmt.executeQuery(sql)) {
+            while (rs.next()) {
+                Map<String, Object> row = new HashMap<>();
+                row.put("userA", rs.getString("user_id"));
+                row.put("userB", rs.getString("restaurant_id"));
+                row.put("relType", "ORDERED");
+                row.put("weight", (double) rs.getInt("cnt"));
+                batch.add(row);
+
+                if (batch.size() >= BATCH_SIZE) {
+                    total += flushEdgeBatch(mysql, batch);
+                }
+            }
+            total += flushEdgeBatch(mysql, batch);
+        }
+        return total;
     }
 }
