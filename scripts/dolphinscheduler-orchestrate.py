@@ -52,7 +52,7 @@ GLOBAL_PROJECT_NAME = "bigdata-mxk"
 GITLAB_URL = "http://git.bbt.sspu.edu.cn"
 GITLAB_TOKEN = "glpat-b7W9FQCbY2txrN5gle4jam86MQp1OmMH.01.0w0vwsmqy"
 GITLAB_PROJECT = "jxy1%2Fdb-course"
-GITLAB_ARTIFACT_BRANCH = "fix/remaining-issues"  # pull JARs from latest CI on this branch
+GITLAB_ARTIFACT_BRANCH = "master"  # pull JARs from latest CI on this branch
 
 # Serverless YARN cluster (10.100.1.114)
 HDFS_NN = "hdfs://10.100.1.114:9000"
