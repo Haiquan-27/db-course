@@ -1,0 +1,578 @@
+# ===== 多 crowd-api 实例部署 (按数据库后端拆分) =====
+#
+# 教学目标：让学生在前端切换不同数据库后端 (HBase / MySQL / Neo4j / Mongo) 做性能对比。
+#
+# 背景：Spring @Profile 在启动时固定，运行时不能切换；要支持前端动态切换后端，
+#       必须部署多个 crowd-api 实例 (每个激活一个 profile)，nginx 按前端选择的
+#       X-DB-Backend header 路由到对应实例。
+#
+# 本文件部署 4 个 crowd-api 实例 (公用 ns bigdata-infra-mxk)：
+#   crowd-api-hbase  → Service crowd-api-hbase-svc:8081   (SPRING_PROFILES_ACTIVE=prod,hbase)
+#   crowd-api-mysql  → Service crowd-api-mysql-svc:8081   (SPRING_PROFILES_ACTIVE=prod,mysql)
+#   crowd-api-neo4j  → Service crowd-api-neo4j-svc:8081   (SPRING_PROFILES_ACTIVE=prod,neo4j)
+#   crowd-api-mongo  → Service crowd-api-mongo-svc:8081   (SPRING_PROFILES_ACTIVE=prod,mongo)
+#
+# 另部署一个多 profile 实例 crowd-api-benchmark (hbase,mysql,neo4j,mongo) 供
+#   /api/benchmark 跨后端基准测试 (BenchmarkController 在进程内对比)，可选。
+#
+# 镜像：harbor.bbt.sspu.edu.cn/sspu/crowd-api:1.0.0
+#
+# 依赖：本文件自带 ConfigMap (db-course-backends-config) 与 Secret (db-course-backends-secrets)，
+#   避免依赖只在学生 ns (db-course-<id>) 才存在的 db-course-config / db-course-secrets。
+#   若 bigdata-infra-mxk 已有这些配置可直接复用，把 env.valueFrom 指向既有 ConfigMap/Secret。
+#
+# 数据中间件可达性注意：
+#   - hbase / mysql 后端：连公用 ns 的 mysql-svc / HBase (ZK zookeeper-svc)，已确认存在。
+#   - neo4j 后端：需要公用 ns 有 neo4j 服务。目前公用 ns 默认未部署 neo4j (neo4j 在学生 ns)。
+#                 这里把 NEO4J_URI 指向 neo4j-svc.bigdata-infra-mxk... 占位并标注 TODO，
+#                 若公用 ns 无 neo4j，对应实例会启动失败但不影响其他后端。
+#   - mongo 后端：同上，需要公用 ns 的 mongodb-svc，未部署时实例启动失败。
+#   教师部署时按需补 neo4j/mongo 服务 (或把这两个后端的 NEO4J_URI/MONGODB_URI 改成可达地址)。
+#
+# 单独 apply 方式：
+#   kubectl apply -f deploy/k8s/app/crowd-api-backends.yaml
+#
+# ============================================================
+
+---
+# ===== 共享 ConfigMap (供 4 个实例 + benchmark 实例引用) =====
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: db-course-backends-config
+  namespace: bigdata-infra-mxk
+  labels:
+    app: crowd-api
+    component: db-backend-selector
+data:
+  # 公用 ns 的 mysql / redis / kafka / hbase 都用短 FQDN
+  mysql-host: "mysql-svc.bigdata-infra-mxk.svc.sspu.local"
+  mysql-port: "3306"
+  mysql-database-crowd: "db_course_crowd"
+  redis-host: "redis-svc.bigdata-infra-mxk.svc.sspu.local"
+  redis-port: "6379"
+  kafka-bootstrap: "kafka-svc.bigdata-infra-mxk.svc.sspu.local:9092"
+  hbase-zk-quorum: "zookeeper-svc.bigdata-infra-mxk.svc.sspu.local:2181"
+  # TODO: 确认公用 ns 是否部署 neo4j / mongo；未部署时这两个后端实例会启动失败
+  neo4j-uri: "bolt://neo4j-svc.bigdata-infra-mxk.svc.sspu.local:7687"
+  mongodb-uri: "mongodb://mongodb-svc.bigdata-infra-mxk.svc.sspu.local:27017"
+
+---
+# ===== 共享 Secret (密码；生产环境应改用 sealed-secrets / external-secret) =====
+apiVersion: v1
+kind: Secret
+metadata:
+  name: db-course-backends-secrets
+  namespace: bigdata-infra-mxk
+  labels:
+    app: crowd-api
+    component: db-backend-selector
+type: Opaque
+stringData:
+  mysql-password: "root"
+  neo4j-password: "password"
+  redis-password: ""
+
+# ============================================================
+# 1) HBase 后端实例 (默认)
+# ============================================================
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: crowd-api-hbase-svc
+  namespace: bigdata-infra-mxk
+  labels:
+    app: crowd-api
+    backend: hbase
+spec:
+  type: ClusterIP
+  ports:
+    - name: http
+      port: 8081
+      targetPort: 8081
+  selector:
+    app: crowd-api-hbase
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: crowd-api-hbase
+  namespace: bigdata-infra-mxk
+  labels:
+    app: crowd-api-hbase
+    backend: hbase
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: crowd-api-hbase
+  strategy:
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  template:
+    metadata:
+      labels:
+        app: crowd-api-hbase
+        backend: hbase
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8081"
+        prometheus.io/path: "/actuator/prometheus"
+    spec:
+      containers:
+        - name: crowd-api
+          image: harbor.bbt.sspu.edu.cn/sspu/crowd-api:1.0.0
+          imagePullPolicy: Always
+          ports:
+            - containerPort: 8081
+              name: http
+          env:
+            - name: SPRING_PROFILES_ACTIVE
+              value: "prod,hbase"
+            - name: SERVER_PORT
+              value: "8081"
+            - name: MYSQL_HOST
+              valueFrom:
+                configMapKeyRef:
+                  name: db-course-backends-config
+                  key: mysql-host
+            - name: MYSQL_PORT
+              valueFrom:
+                configMapKeyRef:
+                  name: db-course-backends-config
+                  key: mysql-port
+            - name: MYSQL_DATABASE
+              valueFrom:
+                configMapKeyRef:
+                  name: db-course-backends-config
+                  key: mysql-database-crowd
+            - name: MYSQL_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: db-course-backends-secrets
+                  key: mysql-password
+            - name: REDIS_HOST
+              valueFrom:
+                configMapKeyRef:
+                  name: db-course-backends-config
+                  key: redis-host
+            - name: REDIS_PORT
+              valueFrom:
+                configMapKeyRef:
+                  name: db-course-backends-config
+                  key: redis-port
+            - name: HBASE_ZOOKEEPER_QUORUM
+              valueFrom:
+                configMapKeyRef:
+                  name: db-course-backends-config
+                  key: hbase-zk-quorum
+            - name: KAFKA_BOOTSTRAP
+              valueFrom:
+                configMapKeyRef:
+                  name: db-course-backends-config
+                  key: kafka-bootstrap
+          resources:
+            requests:
+              cpu: 500m
+              memory: 512Mi
+            limits:
+              cpu: 2000m
+              memory: 2Gi
+          livenessProbe:
+            tcpSocket:
+              port: 8081
+            initialDelaySeconds: 60
+            periodSeconds: 20
+          readinessProbe:
+            httpGet:
+              path: /actuator/health/readiness
+              port: 8081
+            initialDelaySeconds: 30
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 12
+
+# ============================================================
+# 2) MySQL 后端实例
+# ============================================================
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: crowd-api-mysql-svc
+  namespace: bigdata-infra-mxk
+  labels:
+    app: crowd-api
+    backend: mysql
+spec:
+  type: ClusterIP
+  ports:
+    - name: http
+      port: 8081
+      targetPort: 8081
+  selector:
+    app: crowd-api-mysql
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: crowd-api-mysql
+  namespace: bigdata-infra-mxk
+  labels:
+    app: crowd-api-mysql
+    backend: mysql
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: crowd-api-mysql
+  strategy:
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  template:
+    metadata:
+      labels:
+        app: crowd-api-mysql
+        backend: mysql
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8081"
+        prometheus.io/path: "/actuator/prometheus"
+    spec:
+      containers:
+        - name: crowd-api
+          image: harbor.bbt.sspu.edu.cn/sspu/crowd-api:1.0.0
+          imagePullPolicy: Always
+          ports:
+            - containerPort: 8081
+              name: http
+          env:
+            - name: SPRING_PROFILES_ACTIVE
+              value: "prod,mysql"
+            - name: SERVER_PORT
+              value: "8081"
+            - name: MYSQL_HOST
+              valueFrom:
+                configMapKeyRef:
+                  name: db-course-backends-config
+                  key: mysql-host
+            - name: MYSQL_PORT
+              valueFrom:
+                configMapKeyRef:
+                  name: db-course-backends-config
+                  key: mysql-port
+            - name: MYSQL_DATABASE
+              valueFrom:
+                configMapKeyRef:
+                  name: db-course-backends-config
+                  key: mysql-database-crowd
+            - name: MYSQL_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: db-course-backends-secrets
+                  key: mysql-password
+            - name: REDIS_HOST
+              valueFrom:
+                configMapKeyRef:
+                  name: db-course-backends-config
+                  key: redis-host
+            - name: REDIS_PORT
+              valueFrom:
+                configMapKeyRef:
+                  name: db-course-backends-config
+                  key: redis-port
+            - name: HBASE_ZOOKEEPER_QUORUM
+              valueFrom:
+                configMapKeyRef:
+                  name: db-course-backends-config
+                  key: hbase-zk-quorum
+            - name: KAFKA_BOOTSTRAP
+              valueFrom:
+                configMapKeyRef:
+                  name: db-course-backends-config
+                  key: kafka-bootstrap
+          resources:
+            requests:
+              cpu: 500m
+              memory: 512Mi
+            limits:
+              cpu: 2000m
+              memory: 2Gi
+          livenessProbe:
+            tcpSocket:
+              port: 8081
+            initialDelaySeconds: 60
+            periodSeconds: 20
+          readinessProbe:
+            httpGet:
+              path: /actuator/health/readiness
+              port: 8081
+            initialDelaySeconds: 30
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 12
+
+# ============================================================
+# 3) Neo4j 后端实例
+# TODO: 需要公用 ns 部署 neo4j 服务，否则实例启动失败 (NEO4J_URI 连不上)
+# 教师可改 NEO4J_URI 指向可达的 neo4j 实例后再 apply 本段
+# ============================================================
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: crowd-api-neo4j-svc
+  namespace: bigdata-infra-mxk
+  labels:
+    app: crowd-api
+    backend: neo4j
+spec:
+  type: ClusterIP
+  ports:
+    - name: http
+      port: 8081
+      targetPort: 8081
+  selector:
+    app: crowd-api-neo4j
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: crowd-api-neo4j
+  namespace: bigdata-infra-mxk
+  labels:
+    app: crowd-api-neo4j
+    backend: neo4j
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: crowd-api-neo4j
+  strategy:
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  template:
+    metadata:
+      labels:
+        app: crowd-api-neo4j
+        backend: neo4j
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8081"
+        prometheus.io/path: "/actuator/prometheus"
+    spec:
+      containers:
+        - name: crowd-api
+          image: harbor.bbt.sspu.edu.cn/sspu/crowd-api:1.0.0
+          imagePullPolicy: Always
+          ports:
+            - containerPort: 8081
+              name: http
+          env:
+            - name: SPRING_PROFILES_ACTIVE
+              value: "prod,neo4j"
+            - name: SERVER_PORT
+              value: "8081"
+            - name: MYSQL_HOST
+              valueFrom:
+                configMapKeyRef:
+                  name: db-course-backends-config
+                  key: mysql-host
+            - name: MYSQL_PORT
+              valueFrom:
+                configMapKeyRef:
+                  name: db-course-backends-config
+                  key: mysql-port
+            - name: MYSQL_DATABASE
+              valueFrom:
+                configMapKeyRef:
+                  name: db-course-backends-config
+                  key: mysql-database-crowd
+            - name: MYSQL_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: db-course-backends-secrets
+                  key: mysql-password
+            - name: REDIS_HOST
+              valueFrom:
+                configMapKeyRef:
+                  name: db-course-backends-config
+                  key: redis-host
+            - name: REDIS_PORT
+              valueFrom:
+                configMapKeyRef:
+                  name: db-course-backends-config
+                  key: redis-port
+            # TODO: 公用 ns 默认无 neo4j，需教师先部署 neo4j 或改为可达地址
+            - name: NEO4J_URI
+              valueFrom:
+                configMapKeyRef:
+                  name: db-course-backends-config
+                  key: neo4j-uri
+            - name: NEO4J_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: db-course-backends-secrets
+                  key: neo4j-password
+            - name: KAFKA_BOOTSTRAP
+              valueFrom:
+                configMapKeyRef:
+                  name: db-course-backends-config
+                  key: kafka-bootstrap
+          resources:
+            requests:
+              cpu: 500m
+              memory: 512Mi
+            limits:
+              cpu: 2000m
+              memory: 2Gi
+          livenessProbe:
+            tcpSocket:
+              port: 8081
+            initialDelaySeconds: 60
+            periodSeconds: 20
+          readinessProbe:
+            httpGet:
+              path: /actuator/health/readiness
+              port: 8081
+            initialDelaySeconds: 30
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 12
+
+# ============================================================
+# 4) Mongo 后端实例
+# TODO: 需要公用 ns 部署 mongodb 服务，否则实例启动失败 (MONGODB_URI 连不上)
+# 教师可改 MONGODB_URI 指向可达的 mongo 实例后再 apply 本段
+# ============================================================
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: crowd-api-mongo-svc
+  namespace: bigdata-infra-mxk
+  labels:
+    app: crowd-api
+    backend: mongo
+spec:
+  type: ClusterIP
+  ports:
+    - name: http
+      port: 8081
+      targetPort: 8081
+  selector:
+    app: crowd-api-mongo
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: crowd-api-mongo
+  namespace: bigdata-infra-mxk
+  labels:
+    app: crowd-api-mongo
+    backend: mongo
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: crowd-api-mongo
+  strategy:
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  template:
+    metadata:
+      labels:
+        app: crowd-api-mongo
+        backend: mongo
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8081"
+        prometheus.io/path: "/actuator/prometheus"
+    spec:
+      containers:
+        - name: crowd-api
+          image: harbor.bbt.sspu.edu.cn/sspu/crowd-api:1.0.0
+          imagePullPolicy: Always
+          ports:
+            - containerPort: 8081
+              name: http
+          env:
+            - name: SPRING_PROFILES_ACTIVE
+              value: "prod,mongo"
+            - name: SERVER_PORT
+              value: "8081"
+            - name: MYSQL_HOST
+              valueFrom:
+                configMapKeyRef:
+                  name: db-course-backends-config
+                  key: mysql-host
+            - name: MYSQL_PORT
+              valueFrom:
+                configMapKeyRef:
+                  name: db-course-backends-config
+                  key: mysql-port
+            - name: MYSQL_DATABASE
+              valueFrom:
+                configMapKeyRef:
+                  name: db-course-backends-config
+                  key: mysql-database-crowd
+            - name: MYSQL_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: db-course-backends-secrets
+                  key: mysql-password
+            - name: REDIS_HOST
+              valueFrom:
+                configMapKeyRef:
+                  name: db-course-backends-config
+                  key: redis-host
+            - name: REDIS_PORT
+              valueFrom:
+                configMapKeyRef:
+                  name: db-course-backends-config
+                  key: redis-port
+            # TODO: 公用 ns 默认无 mongodb，需教师先部署 mongo 或改为可达地址
+            - name: MONGODB_URI
+              valueFrom:
+                configMapKeyRef:
+                  name: db-course-backends-config
+                  key: mongodb-uri
+            - name: KAFKA_BOOTSTRAP
+              valueFrom:
+                configMapKeyRef:
+                  name: db-course-backends-config
+                  key: kafka-bootstrap
+          resources:
+            requests:
+              cpu: 500m
+              memory: 512Mi
+            limits:
+              cpu: 2000m
+              memory: 2Gi
+          livenessProbe:
+            tcpSocket:
+              port: 8081
+            initialDelaySeconds: 60
+            periodSeconds: 20
+          readinessProbe:
+            httpGet:
+              path: /actuator/health/readiness
+              port: 8081
+            initialDelaySeconds: 30
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 12
+
+# ============================================================
+# 5) [可选] Benchmark 实例：同时激活多 profile，供 /api/benchmark 跨后端进程内对比
+#    nginx strategy 把 /api/benchmark 路由到 crowd-api-hbase-svc (默认)；
+#    若希望专用实例，把 nginx map $crowd_api_benchmark 改成本服务的 svc。
+# ============================================================
+# (此处不另起实例，沿用 crowd-api-hbase-svc 作为 benchmark 入口以节省资源。
+#  如需独立 benchmark 实例，复制上面 hbase Deployment，把 SPRING_PROFILES_ACTIVE
+#  改为 "prod,hbase,mysql,neo4j,mongo" 并换名即可。)
