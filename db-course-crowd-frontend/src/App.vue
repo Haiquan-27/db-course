@@ -119,52 +119,8 @@
               </div>
             </el-tooltip>
           </div>
-          <!-- 数据库后端选择器 (教学入口：切换不同存储后端做对比) -->
-          <div class="db-backend-selector">
-            <el-tooltip
-              placement="bottom"
-              :show-after="300"
-            >
-              <template #content>
-                <div style="max-width: 280px; line-height: 1.6;">
-                  切换人群包 API 的存储后端。每个后端对应一个独立的 crowd-api 实例
-                  (Spring 启动时激活一个 @Profile)。<br />
-                  选择后所有请求会带 <code>X-DB-Backend</code> header，
-                  nginx 据此路由到对应实例，便于教学时对比 4 种数据库的查询性能。
-                </div>
-              </template>
-              <div class="db-backend-wrap">
-                <span class="db-backend-label">
-                  <el-icon :size="14"><Coin /></el-icon>
-                  <span class="db-backend-label-text">数据库后端</span>
-                </span>
-                <el-select
-                  v-model="dbBackendProxy"
-                  size="small"
-                  class="db-backend-select"
-                  @change="handleBackendChange"
-                >
-                  <el-option
-                    v-for="b in DB_BACKENDS"
-                    :key="b.value"
-                    :label="b.label"
-                    :value="b.value"
-                  >
-                    <span style="float: left">{{ b.label }}</span>
-                    <span class="db-backend-option-desc">{{ b.desc }}</span>
-                  </el-option>
-                </el-select>
-                <el-tag
-                  size="small"
-                  :type="backendTagType"
-                  effect="dark"
-                  class="db-backend-tag"
-                >
-                  {{ dbBackendStore.current.label }}
-                </el-tag>
-              </div>
-            </el-tooltip>
-          </div>
+          <!-- 数据库后端选择器 (教学入口：3 组对比选项卡) -->
+          <DbBackendTabs />
           <div class="header-time">{{ currentTime }}</div>
           <el-dropdown trigger="click">
             <span class="user-avatar">
@@ -191,20 +147,18 @@
 <script setup>
 import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { useRoute } from 'vue-router'
-import { Promotion, Odometer, TrendCharts, Histogram, MapLocation, Fold, Expand, Coin, User, DataLine } from '@element-plus/icons-vue'
+import { Promotion, Odometer, TrendCharts, Histogram, MapLocation, Fold, Expand, User, DataLine } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
-import { useDbBackendStore, DB_BACKENDS } from './stores/dbBackend'
 import { useStudentIdStore } from './stores/studentId'
-import { useDashboardStore } from './stores/dashboard'
+import DbBackendTabs from './components/DbBackendTabs.vue'
 
 const route = useRoute()
 const isCollapsed = ref(false)
 const currentTime = ref('')
 const avatarUrl = ref('')
 
-const dbBackendStore = useDbBackendStore()
+// 数据库后端的 store / dashboard 刷新逻辑已下沉到 DbBackendTabs 组件
 const studentIdStore = useStudentIdStore()
-const dashboardStore = useDashboardStore()
 
 // 学生 ID v-model 代理
 const studentIdProxy = computed({
@@ -217,28 +171,8 @@ function handleStudentIdChange() {
   }
 }
 
-// v-model 代理：写入走 store.set，读出走 store.backend
-const dbBackendProxy = computed({
-  get: () => dbBackendStore.backend,
-  set: (v) => dbBackendStore.set(v)
-})
-
-const backendTagType = computed(() => {
-  const map = { hbase: 'success', mysql: 'primary', neo4j: 'warning', mongo: 'info' }
-  return map[dbBackendStore.backend] || 'info'
-})
-
-async function handleBackendChange(value) {
-  dbBackendStore.set(value)
-  const label = dbBackendStore.current.label
-  ElMessage.success(`已切换数据库后端：${label}`)
-  // 切换后重新发请求验证路由生效 (列表刷新；失败也不阻塞 UI)
-  try {
-    await dashboardStore.fetchStats()
-  } catch (e) {
-    // 错误已在 request.js 响应拦截器里提示
-  }
-}
+// v-model 代理、TagType、handleBackendChange 已迁移到 DbBackendTabs 组件
+// (切换后端后的 dashboard 刷新也在组件内通过 dashboardStore 触发)
 
 const sidebarWidth = computed(() => isCollapsed.value ? '64px' : '220px')
 
@@ -473,11 +407,7 @@ body {
   gap: 16px;
 }
 
-/* 数据库后端选择器 */
-.db-backend-selector {
-  display: flex;
-  align-items: center;
-}
+/* 数据库后端选择器 UI 已下沉到 DbBackendTabs 组件 */
 
 /* 学生 ID 输入 */
 .student-id-wrap {
@@ -509,52 +439,6 @@ body {
 .id-ph {
   color: #c0c4cc;
   font-style: italic;
-}
-
-.db-backend-wrap {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 4px 10px;
-  background: linear-gradient(135deg, rgba(64,158,255,0.06), rgba(64,158,255,0.02));
-  border: 1px solid rgba(64,158,255,0.18);
-  border-radius: 8px;
-  cursor: default;
-}
-
-.db-backend-label {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 12px;
-  color: #606266;
-  font-weight: 500;
-}
-
-.db-backend-label-text {
-  white-space: nowrap;
-}
-
-.db-backend-select {
-  width: 110px;
-}
-
-.db-backend-select :deep(.el-input__wrapper) {
-  box-shadow: none !important;
-  background: transparent;
-}
-
-.db-backend-tag {
-  flex-shrink: 0;
-  font-weight: 600;
-  letter-spacing: 0.3px;
-}
-
-.db-backend-option-desc {
-  float: right;
-  font-size: 12px;
-  color: #909399;
-  margin-left: 12px;
 }
 
 .header-time {
