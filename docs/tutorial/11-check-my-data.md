@@ -181,13 +181,13 @@ kubectl -n bigdata-infra-mxk exec deploy/mysql -- \
   "SELECT crowd_id, user_count FROM t_crowd_meta LIMIT 5;"
 
 # HBase 隔离
-kubectl -n bigdata-infra-mxk exec deploy/hbase -- hbase shell -n -e "scan 'crowd:t01_packet', {LIMIT => 3}"
-kubectl -n bigdata-infra-mxk exec deploy/hbase -- hbase shell -n -e "scan 'crowd:li_si_packet', {LIMIT => 3}"
+kubectl -n bigdata-infra-mxk exec sts/hbase -- hbase shell -n -e "scan 'crowd:t01_packet', {LIMIT => 3}"
+kubectl -n bigdata-infra-mxk exec sts/hbase -- hbase shell -n -e "scan 'crowd:li_si_packet', {LIMIT => 3}"
 
 # Kafka 隔离（不同 topic）
-kubectl -n bigdata-infra-mxk exec deploy/kafka -- \
+kubectl -n bigdata-infra-mxk exec sts/kafka -- \
   kafka-topics --bootstrap-server localhost:9092 --describe --topic track-raw-t01
-kubectl -n bigdata-infra-mxk exec deploy/kafka -- \
+kubectl -n bigdata-infra-mxk exec sts/kafka -- \
   kafka-topics --bootstrap-server localhost:9092 --describe --topic track-raw-li_si
 
 # Neo4j 隔离（按 student_id 属性）
