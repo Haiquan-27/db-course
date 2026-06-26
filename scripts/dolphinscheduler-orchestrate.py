@@ -42,8 +42,11 @@ import ssl
 
 DS_URL = "http://dolphinscheduler.bbt.sspu.edu.cn/dolphinscheduler"
 TOKEN = "7688403157ba1d4f13048d00f7c332c6"
-PROJECT_CODE = 176241325779040
-PROJECT_NAME = "bigdata-mxk"
+
+# Legacy / global teacher project (kept for the --global backwards-compat path).
+# Per-student runs override PROJECT_NAME / get_project_code() via --student-id.
+GLOBAL_PROJECT_CODE = 176241325779040
+GLOBAL_PROJECT_NAME = "bigdata-mxk"
 
 # GitLab CI artifacts (worker pulls JARs from here)
 GITLAB_URL = "http://git.bbt.sspu.edu.cn"
@@ -57,10 +60,11 @@ YARN_RM = "10.100.1.114:8032"
 SPARK_JAR_PATH = "hdfs://10.100.1.114:9000/tmp/db-course-spark.jar"
 
 # K8s internal services (cross-namespace: DS workers in dolphinscheduler ns, services in bigdata-infra-mxk)
+# These are the SHARED infrastructure connection strings — same for every student.
+# Per-student isolation is achieved via db/table/topic/key/group naming, not via separate instances.
 _NS = "bigdata-infra-mxk.svc.cluster.local"
 HIVE_MS = f"thrift://hive-metastore-svc.{_NS}:9083"
 KAFKA_BROKERS = f"kafka-svc.{_NS}:9092"
-MYSQL_URL = f"jdbc:mysql://mysql-svc.{_NS}:3306/db_course_dining?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Shanghai"
 MYSQL_USER = "dbcourse"
 MYSQL_PASS = "dbcourse123"
 NEO4J_URI = f"bolt://graphdb-svc.{_NS}:7687"
@@ -72,6 +76,136 @@ REDIS_HOST = f"redis-svc.{_NS}"
 REDIS_PORT = "6379"
 FLINK_JM = f"flink-jobmanager.{_NS}:8081"
 CROWD_API = f"http://crowd-api-svc.{_NS}:8081"
+
+# ============================================================
+# Per-student resource naming (driven by --student-id <id>)
+# ============================================================
+# All middleware is shared (one instance). Isolation is by name:
+#   Kafka topic        track-raw-<id> / track-clean-<id>
+#   MySQL db           db_course_crowd_<id> / db_course_dining_<id>
+#   HBase table        crowd:<id>_packet / crowd:<id>_tag
+#   Hive db            <id>_ods / <id>_dws / <id>_ads
+#   Redis key prefix   track:counter:total:<id>:<dt>
+#   Flink group        flink-track-etl-<id>
+#   Spark jar (HDFS)   /db-course/<id>/jars/db-course-spark-1.0.0.jar
+#   DS project         db-course-<id>
+# Global (no student) names below keep the legacy single-tenant behavior when
+# SID is empty.
+SID = ""  # set from --student-id in main(); module-level for template builders
+
+MYSQL_DB_CROWD = "db_course_crowd"          # legacy; becomes db_course_crowd_<id>
+MYSQL_DB_DINING = "db_course_dining"         # legacy; becomes db_course_dining_<id>
+
+def _student_suffix(student_id):
+    """Return '' for the global/legacy path, '_<id>' for an individual student.
+
+    Keeping this as a helper means every builder stays consistent and a future
+    naming tweak only changes one place.
+    """
+    return f"_{student_id}" if student_id else ""
+
+
+# Below: these getters are evaluated by the workflow builders at call time so
+# they always pick up the current module-level SID.  All callers in this file
+# were using f-strings over the old module-level MYSQL_URL constant; the
+# getters replace that single constant with per-student URLs.
+
+def get_kafka_raw_topic():
+    # Naming convention from the plan: track-raw-<id> (dash separator).
+    return f"track-raw-{SID}" if SID else "track-raw"
+
+def get_kafka_clean_topic():
+    return f"track-clean-{SID}" if SID else "track-clean"
+
+def get_mysql_db_crowd():
+    # MySQL db names cannot contain '-' so we use underscore: db_course_crowd_<id>.
+    return f"db_course_crowd{_student_suffix(SID)}"
+
+def get_mysql_db_dining():
+    return f"db_course_dining{_student_suffix(SID)}"
+
+def get_mysql_url_crowd():
+    # MySQL is shared; per-student isolation is the *database name* in the URL.
+    return (f"jdbc:mysql://mysql-svc.{_NS}:3306/{get_mysql_db_crowd()}"
+            f"?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Shanghai")
+
+def get_mysql_url_dining():
+    return (f"jdbc:mysql://mysql-svc.{_NS}:3306/{get_mysql_db_dining()}"
+            f"?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Shanghai")
+
+def get_mysql_url_legacy_dining():
+    """Legacy MYSQL_URL helper (used by the old single-tenant default MySQL sink target).
+
+    For per-student runs this is the dining DB; for the global teacher run it
+    is exactly the original MYSQL_URL constant value.
+    """
+    if SID:
+        return (f"jdbc:mysql://mysql-svc.{_NS}:3306/db_course_dining_{SID}"
+                f"?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Shanghai")
+    return (f"jdbc:mysql://mysql-svc.{_NS}:3306/db_course_dining"
+            f"?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Shanghai")
+
+def get_hbase_table_packet():
+    """Table name (no namespace) CrowdComputeJob writes to: <id>_packet / crowd_packet."""
+    return f"{SID}_packet" if SID else "crowd_packet"
+
+def get_hbase_table_tag():
+    return f"{SID}_tag" if SID else "crowd_tag"
+
+def get_hbase_table_als_rec():
+    """ALS HBase table for per-student isolation."""
+    return f"{SID}_als_rec" if SID else "als_rec"
+
+def get_flink_group_id():
+    # Flink consumer group uses dashes to match the topic naming.
+    return f"flink-track-etl-{SID}" if SID else "flink-track-etl"
+
+def get_hive_db_ods():
+    return f"{SID}_ods" if SID else "ods"
+
+def get_hive_db_dws():
+    return f"{SID}_dws" if SID else "dws"
+
+def get_hive_db_ads():
+    return f"{SID}_ads" if SID else "ads"
+
+def get_hdfs_track_event_path():
+    """Flink/Hive ODS path for the per-student events directory."""
+    if SID:
+        return f"{HDFS_NN}/db-course/{SID}/warehouse/ods/track_event"
+    return f"{HDFS_NN}/warehouse/ods/track_event"
+
+def get_spark_jar_hdfs_path():
+    if SID:
+        return f"{HDFS_NN}/db-course/{SID}/jars/db-course-spark-1.0.0.jar"
+    return SPARK_JAR_PATH
+
+def get_project_name():
+    if SID:
+        return f"db-course-{SID}"
+    return GLOBAL_PROJECT_NAME
+
+def get_project_code():
+    """Resolve the project code from --student-id.
+
+    For per-student runs we look up the project by name (created earlier by
+    ds-onboard-student.py).  For the global path we use the well-known code.
+    Returns None if the student project can't be found — main() will abort.
+    """
+    if not SID:
+        return GLOBAL_PROJECT_CODE
+    name = get_project_name()
+    res = api_get(f"/projects/query-by-name", params={"projectName": name})
+    if res.get("code") == 0 and res.get("data"):
+        return res["data"].get("code")
+    # Some DS 3.2 builds expose it as /projects/list or via list+search
+    res = api_get("/projects/list", params={"searchVal": name, "pageSize": 50})
+    if res.get("code") == 0 and res.get("data"):
+        rows = res["data"] if isinstance(res["data"], list) else res["data"].get("totalList", [])
+        for row in rows or []:
+            if row.get("name") == name:
+                return row.get("code")
+    return None
 
 # ============================================================
 # API Helpers
@@ -342,7 +476,7 @@ def make_location(task_code, x, y):
 # ============================================================
 
 def gen_task_codes(count):
-    result = api_get(f"/projects/{PROJECT_CODE}/task-definition/gen-task-codes", params={"genNum": count})
+    result = api_get(f"/projects/{get_project_code()}/task-definition/gen-task-codes", params={"genNum": count})
     if result.get("code") == 0:
         return result["data"]
     else:
@@ -351,7 +485,7 @@ def gen_task_codes(count):
 
 def create_process_definition(name, description, task_relations, task_definitions, locations, timeout=0):
     """Create a process definition (workflow) in DolphinScheduler 3.2."""
-    result = api_post(f"/projects/{PROJECT_CODE}/process-definition", params={
+    result = api_post(f"/projects/{get_project_code()}/process-definition", params={
         "name": name,
         "description": description,
         "globalParams": "[]",
@@ -374,7 +508,7 @@ def create_process_definition(name, description, task_relations, task_definition
 
 def find_process_definition(name):
     """Find a process definition by name."""
-    result = api_get(f"/projects/{PROJECT_CODE}/process-definition/query-by-name", params={"name": name})
+    result = api_get(f"/projects/{get_project_code()}/process-definition/query-by-name", params={"name": name})
     if result.get("code") == 0 and result.get("data"):
         return result["data"]
     return None
@@ -382,7 +516,7 @@ def find_process_definition(name):
 
 def delete_process_definition(code):
     """Delete a process definition by code."""
-    result = api_delete(f"/projects/{PROJECT_CODE}/process-definition/{code}")
+    result = api_delete(f"/projects/{get_project_code()}/process-definition/{code}")
     if result.get("code") == 0:
         print(f"  Deleted workflow code={code}")
         return True
@@ -393,7 +527,7 @@ def delete_process_definition(code):
 
 def release_process(code, name):
     """Release (online) a process definition."""
-    result = api_post(f"/projects/{PROJECT_CODE}/process-definition/{code}/release", params={
+    result = api_post(f"/projects/{get_project_code()}/process-definition/{code}/release", params={
         "releaseState": "ONLINE",
         "name": name,
     })
@@ -411,7 +545,7 @@ def create_schedule(process_code, cron_expression, start_time=None, end_time=Non
     if end_time is None:
         end_time = "2027-06-16 00:00:00"
 
-    result = api_post(f"/projects/{PROJECT_CODE}/schedules", data={
+    result = api_post(f"/projects/{get_project_code()}/schedules", data={
         "processDefinitionCode": str(process_code),
         "schedule": json.dumps({
             "startTime": start_time,
@@ -435,7 +569,7 @@ def create_schedule(process_code, cron_expression, start_time=None, end_time=Non
 
 
 def online_schedule(schedule_id):
-    result = api_post(f"/projects/{PROJECT_CODE}/schedules/{schedule_id}/online", data={})
+    result = api_post(f"/projects/{get_project_code()}/schedules/{schedule_id}/online", data={})
     if result.get("code") == 0:
         print(f"  Online schedule: {schedule_id}")
         return True
@@ -515,64 +649,69 @@ export SPARK_HOME=/opt
 HDFS="{HDFS_NN}"
 WH="$HDFS/user/hive/warehouse"
 
+# Per-student Hive databases (legacy/global path keeps ods/dws/ads).
+ODS="{get_hive_db_ods()}"
+DWS="{get_hive_db_dws()}"
+ADS="{get_hive_db_ads()}"
+
 $SPARK_HOME/bin/spark-sql --master local[4] \
   --conf spark.hadoop.fs.defaultFS=$HDFS \
   --conf spark.hadoop.hive.metastore.uris={HIVE_MS} \
   --conf spark.sql.warehouse.dir=$WH \
   --conf spark.sql.catalogImplementation=hive \
   -e "
-DROP DATABASE IF EXISTS ods CASCADE;
-DROP DATABASE IF EXISTS dws CASCADE;
-DROP DATABASE IF EXISTS ads CASCADE;
-CREATE DATABASE ods LOCATION '$WH/ods.db';
-CREATE DATABASE dws LOCATION '$WH/dws.db';
-CREATE DATABASE ads LOCATION '$WH/ads.db';
+DROP DATABASE IF EXISTS $ODS CASCADE;
+DROP DATABASE IF EXISTS $DWS CASCADE;
+DROP DATABASE IF EXISTS $ADS CASCADE;
+CREATE DATABASE $ODS LOCATION '$WH/$ODS.db';
+CREATE DATABASE $DWS LOCATION '$WH/$DWS.db';
+CREATE DATABASE $ADS LOCATION '$WH/$ADS.db';
 
-CREATE TABLE IF NOT EXISTS ods.ods_track_event (
+CREATE TABLE IF NOT EXISTS $ODS.ods_track_event (
   event_id STRING, device_id STRING, user_id STRING, event_type STRING,
   page_url STRING, element_id STRING, restaurant_id STRING, duration_ms INT,
   city STRING, district STRING, device_type STRING, os_type STRING,
   extra_data STRING, event_time STRING, ip STRING, user_agent STRING
 ) PARTITIONED BY (dt STRING, hour STRING) STORED AS ORC
-LOCATION '$WH/ods.db/ods_track_event';
+LOCATION '$WH/$ODS.db/ods_track_event';
 
-CREATE TABLE IF NOT EXISTS ods.t_restaurant (
+CREATE TABLE IF NOT EXISTS $ODS.t_restaurant (
   restaurant_id STRING, name STRING, cuisine_type STRING, price_level INT,
   city STRING, district STRING, tags STRING, avg_rating DOUBLE
-) STORED AS ORC LOCATION '$WH/ods.db/t_restaurant';
+) STORED AS ORC LOCATION '$WH/$ODS.db/t_restaurant';
 
-CREATE TABLE IF NOT EXISTS ods.t_menu_item (
+CREATE TABLE IF NOT EXISTS $ODS.t_menu_item (
   dish_id STRING, restaurant_id STRING, name STRING, taste_tags STRING,
   cuisine_tag STRING, meal_time_tag STRING, scene_tag STRING, tags STRING, price DOUBLE
-) STORED AS ORC LOCATION '$WH/ods.db/t_menu_item';
+) STORED AS ORC LOCATION '$WH/$ODS.db/t_menu_item';
 
-CREATE TABLE IF NOT EXISTS ods.t_order (
+CREATE TABLE IF NOT EXISTS $ODS.t_order (
   order_id STRING, user_id STRING, device_id STRING, restaurant_id STRING,
   total_amount DOUBLE, actual_amount DOUBLE, status STRING, create_time STRING
-) STORED AS ORC LOCATION '$WH/ods.db/t_order';
+) STORED AS ORC LOCATION '$WH/$ODS.db/t_order';
 
-CREATE TABLE IF NOT EXISTS dws.dws_user_tag (
+CREATE TABLE IF NOT EXISTS $DWS.dws_user_tag (
   user_id STRING, device_id STRING, cuisine_tags STRING, taste_tags STRING,
   active_meal STRING, price_level INT, order_freq STRING, meal_scene STRING,
   device_type STRING, os_type STRING, total_events_30d BIGINT,
   total_orders_30d BIGINT, total_spend_30d DOUBLE, avg_order_value DOUBLE,
   city STRING, district STRING, tag_gen_date STRING
 ) PARTITIONED BY (dt STRING) STORED AS ORC
-LOCATION '$WH/dws.db/dws_user_tag';
+LOCATION '$WH/$DWS.db/dws_user_tag';
 
-CREATE TABLE IF NOT EXISTS ads.ads_crowd_packet (
+CREATE TABLE IF NOT EXISTS $ADS.ads_crowd_packet (
   crowd_id STRING, user_id STRING, device_id STRING, crowd_name STRING,
   tags STRING, add_time TIMESTAMP
 ) PARTITIONED BY (dt STRING) STORED AS ORC
-LOCATION '$WH/ads.db/ads_crowd_packet';
+LOCATION '$WH/$ADS.db/ads_crowd_packet';
 
-CREATE TABLE IF NOT EXISTS ads.ads_als_rec (
+CREATE TABLE IF NOT EXISTS $ADS.ads_als_rec (
   user_id STRING, device_id STRING, restaurant_id STRING,
   predicted_score DOUBLE, rank INT
 ) PARTITIONED BY (dt STRING) STORED AS ORC
-LOCATION '$WH/ads.db/ads_als_rec';
+LOCATION '$WH/$ADS.db/ads_als_rec';
 "
-echo "Hive tables created/verified."
+echo "Hive tables created/verified for $ODS/$DWS/$ADS."
 '''
 
     tasks = [
@@ -625,7 +764,8 @@ $SPARK_HOME/bin/spark-submit $SPARK_YARN_BASE \
   --conf spark.jars.ivy=/tmp/ivy \
   --class com.db.course.spark.KafkaToOdsJob \
   $SPARK_JAR \
-  --dt $DT --bootstrap-servers {KAFKA_BROKERS} --topic track-raw
+  --dt $DT --bootstrap-servers {KAFKA_BROKERS} --topic {get_kafka_raw_topic()} \
+  --ods-db {get_hive_db_ods()} --student-id {SID}
 echo "KafkaToOdsJob completed (exit=$?)"
 '''
 
@@ -638,7 +778,7 @@ echo "KafkaToOdsJob completed (exit=$?)"
 
     return create_process_definition(
         name="kafka-to-ods",
-        description="Kafka→ODS: KafkaToOdsJob on YARN, 消费track-raw写入Hive ODS",
+        description=f"Kafka→ODS: KafkaToOdsJob on YARN, 消费{get_kafka_raw_topic()}写入Hive {get_hive_db_ods()}",
         task_relations=task_relations,
         task_definitions=tasks,
         locations=locations,
@@ -663,18 +803,19 @@ set -e
 export JAVA_HOME=/opt/java/openjdk
 export SPARK_HOME=/opt
 
-# Recreate ods.t_menu_item with meal_time_tag column.
+# Recreate <hive_ods>.t_menu_item with meal_time_tag column.
 # ALTER TABLE ADD COLUMNS doesn't support AFTER in Hive, and positional
 # INSERT INTO would misalign if we just append the column at the end.
 # Dropping and recreating is safe because mysql-to-ods-dim will immediately
 # repopulate the table via INSERT OVERWRITE.
-echo "=== Migrating Hive schema: recreating ods.t_menu_item with meal_time_tag ==="
+HIVE_ODS={get_hive_db_ods()}
+echo "=== Migrating Hive schema: recreating $HIVE_ODS.t_menu_item with meal_time_tag ==="
 $SPARK_HOME/bin/spark-sql --master local[2] \
   --conf spark.hadoop.fs.defaultFS={HDFS_NN} \
   --conf spark.hadoop.hive.metastore.uris={HIVE_MS} \
   --conf spark.sql.warehouse.dir={HDFS_NN}/user/hive/warehouse \
   --conf spark.sql.catalogImplementation=hive \
-  -e "DROP TABLE IF EXISTS ods.t_menu_item; CREATE TABLE ods.t_menu_item (dish_id STRING, restaurant_id STRING, name STRING, taste_tags STRING, cuisine_tag STRING, meal_time_tag STRING, scene_tag STRING, tags STRING, price DOUBLE) STORED AS ORC LOCATION '{HDFS_NN}/user/hive/warehouse/ods.db/t_menu_item';"
+  -e "DROP TABLE IF EXISTS $HIVE_ODS.t_menu_item; CREATE TABLE $HIVE_ODS.t_menu_item (dish_id STRING, restaurant_id STRING, name STRING, taste_tags STRING, cuisine_tag STRING, meal_time_tag STRING, scene_tag STRING, tags STRING, price DOUBLE) STORED AS ORC LOCATION '{HDFS_NN}/user/hive/warehouse/$HIVE_ODS.db/t_menu_item';"
 echo "Schema migration completed (exit=$?)"
 '''
 
@@ -697,8 +838,8 @@ echo "=== Running MySQLToOdsJob (dimension sync) for dt=$DT ==="
 $SPARK_HOME/bin/spark-submit $SPARK_YARN_BASE \
   --class com.db.course.spark.MySQLToOdsJob \
   $SPARK_JAR --dt $DT \
-  --mysql-url "jdbc:mysql://mysql-svc.{_NS}:3306/db_course_dining" \
-  --mysql-user {MYSQL_USER} --mysql-password {MYSQL_PASS} --hive-db ods
+  --mysql-url "{get_mysql_url_dining()}" \
+  --mysql-user {MYSQL_USER} --mysql-password {MYSQL_PASS} --hive-db {get_hive_db_ods()} --student-id {SID}
 echo "MySQLToOdsJob completed (exit=$?)"
 '''
 
@@ -752,7 +893,7 @@ ci_pull "db-course-spark/target/db-course-spark-1.0.0.jar" "backend-build" "$SPA
 echo "=== Running TagExtractionJob for dt=$DT ==="
 $SPARK_HOME/bin/spark-submit $SPARK_YARN_BASE \
   --class com.db.course.spark.TagExtractionJob \
-  $SPARK_JAR --dt $DT --hive-db dws
+  $SPARK_JAR --dt $DT --hive-db {get_hive_db_dws()} --ods-db {get_hive_db_ods()} --student-id {SID}
 echo "TagExtractionJob completed (exit=$?)"
 '''
 
@@ -814,10 +955,10 @@ echo "=== Running CrowdComputeJob for dt=$DT ==="
 $SPARK_HOME/bin/spark-submit $SPARK_YARN_BASE \
   --class com.db.course.spark.CrowdComputeJob \
   $SPARK_JAR --dt ${{DT}} \
-  --hbase-namespace default --hbase-table crowd_packet \
+  --hbase-namespace default --hbase-table {get_hbase_table_packet()} \
   --hbase-zookeeper-quorum {HBASE_ZK} --zookeeper-znode-parent {HBASE_ZK_ZNODE} \
-  --mysql-url "{MYSQL_URL}" --mysql-user {MYSQL_USER} --mysql-password {MYSQL_PASS} \
-  --hive-db dws --ads-db ads
+  --mysql-url "{get_mysql_url_crowd()}" --mysql-user {MYSQL_USER} --mysql-password {MYSQL_PASS} \
+  --hive-db {get_hive_db_dws()} --ads-db {get_hive_db_ads()} --student-id {SID}
 echo "CrowdComputeJob completed (exit=$?)"
 '''
 
@@ -862,12 +1003,16 @@ NEO4J_JAR=/tmp/db-course-neo4j.jar
 ci_pull "db-course-neo4j/target/db-course-neo4j-1.0.0.jar" "backend-build" "$NEO4J_JAR"
 
 echo "=== Running GraphBuildJob for dt=$DT ==="
+# NOTE: GraphBuildJob reads dining tables from the student's MySQL db.
+# Neo4j node-level student isolation (label/property) is handled inside the
+# Neo4j jobs themselves — out of scope here; we only point GraphBuildJob at
+# the right MySQL database name.
 $JAVA_HOME/bin/java -jar $NEO4J_JAR \
   --dt $DT \
   --neo4j-uri {NEO4J_URI} \
   --neo4j-user {NEO4J_USER} \
   --neo4j-password {NEO4J_PASS} \
-  --mysql-url "jdbc:mysql://mysql-svc.{_NS}:3306/db_course_dining?user={MYSQL_USER}&password={MYSQL_PASS}&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Shanghai"
+  --mysql-url "jdbc:mysql://mysql-svc.{_NS}:3306/{get_mysql_db_dining()}?user={MYSQL_USER}&password={MYSQL_PASS}&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Shanghai"
 echo "GraphBuildJob completed (exit=$?)"
 '''
 
@@ -935,7 +1080,8 @@ $SPARK_HOME/bin/spark-submit $SPARK_YARN_BASE \
   --class com.db.course.spark.ALSRecJob \
   $SPARK_JAR --dt ${{DT}} \
   --rec-window 30 --als-rank 10 --als-iter 10 --top-n 50 \
-  --hbase-namespace default --hbase-table-crowd crowd_packet --hbase-table-als als_rec \
+  --hbase-namespace default --hbase-table-crowd {get_hbase_table_packet()} --hbase-table-als {get_hbase_table_als_rec()} \
+  --hive-ads-db {get_hive_db_ads()} --student-id {SID} \
   --hbase-zookeeper-quorum {HBASE_ZK} --zookeeper-znode-parent {HBASE_ZK_ZNODE}
 echo "ALSRecJob completed (exit=$?)"
 '''
@@ -976,11 +1122,13 @@ DT=$(date +%Y%m%d)
 NEO4J_JAR=/tmp/db-course-neo4j.jar
 ci_pull "db-course-neo4j/target/db-course-neo4j-1.0.0.jar" "backend-build" "$NEO4J_JAR"
 
-CROWD_ID=$(mysql -h mysql-svc.bigdata-infra-mxk.svc.cluster.local -u {MYSQL_USER} -p{MYSQL_PASS} db_course_dining -N -e \
+# t_crowd_meta lives in the crowd db (CrowdComputeJob writes it there).
+# Per-student isolation: db name carries the student id.
+CROWD_ID=$(mysql -h mysql-svc.bigdata-infra-mxk.svc.cluster.local -u {MYSQL_USER} -p{MYSQL_PASS} {get_mysql_db_crowd()} -N -e \
   "SELECT crowd_id FROM t_crowd_meta WHERE storage_type='hbase' ORDER BY gen_time DESC LIMIT 1" 2>/dev/null)
 
 if [ -z "$CROWD_ID" ]; then
-  echo "No crowd_id found in t_crowd_meta. Skipping crowd expand."
+  echo "No crowd_id found in {get_mysql_db_crowd()}.t_crowd_meta. Skipping crowd expand."
   exit 0
 fi
 
@@ -993,7 +1141,7 @@ echo "  Output crowd: $OUTPUT_ID"
 $JAVA_HOME/bin/java -cp $NEO4J_JAR \
   com.db.course.neo4j.job.CrowdExpandProcedure \
   "$CROWD_ID" 2 co_visit 500000 "$OUTPUT_ID" \
-  --hbase-table default:crowd_packet \
+  --hbase-table default:{get_hbase_table_packet()} \
   --hbase-zk-quorum {HBASE_ZK} \
   --neo4j-uri {NEO4J_URI} \
   --neo4j-user {NEO4J_USER} \
@@ -1139,7 +1287,7 @@ SUBMIT_RESP=$(curl -sf -X POST "$FLINK_JM/jars/$JAR_ID/run" \
   -H "Content-Type: application/json" \
   -d '{{
     "entryClass": "com.db.course.flink.TrackEventEtlJob",
-    "programArgs": "--bootstrap-servers {KAFKA_BROKERS} --topic track-raw --sink-topic track-clean --output-path {HDFS_NN}/warehouse/ods/track_event --start-position latest --group-id flink-track-etl --mysql-url {MYSQL_URL} --mysql-user {MYSQL_USER} --mysql-password {MYSQL_PASS}",
+    "programArgs": "--bootstrap-servers {KAFKA_BROKERS} --topic {get_kafka_raw_topic()} --sink-topic {get_kafka_clean_topic()} --output-path {get_hdfs_track_event_path()} --start-position latest --group-id {get_flink_group_id()} --student-id {SID} --mysql-url {get_mysql_url_dining()} --mysql-user {MYSQL_USER} --mysql-password {MYSQL_PASS}",
     "parallelism": 4,
     "allowNonRestoredState": true
   }}' 2>/dev/null)
@@ -1221,12 +1369,12 @@ else
 fi
 '''
 
-    verify_data_shell = r'''#!/bin/bash
+    verify_data_shell = rf'''#!/bin/bash
 set -e
 
 echo "=== Verifying generated data ==="
 
-mysql -h mysql-svc.bigdata-infra-mxk.svc.cluster.local -u {MYSQL_USER} -p{MYSQL_PASS} db_course_dining -e "
+mysql -h mysql-svc.bigdata-infra-mxk.svc.cluster.local -u {MYSQL_USER} -p{MYSQL_PASS} {get_mysql_db_dining()} -e "
 SELECT 'restaurants' AS tbl, COUNT(*) AS cnt FROM t_restaurant
 UNION ALL
 SELECT 'menu_items', COUNT(*) FROM t_menu_item
@@ -1272,7 +1420,7 @@ echo "Data verification completed."
 def clean_existing_workflows():
     """Delete all existing workflows in the project."""
     print("\n=== Cleaning existing workflows ===")
-    result = api_get(f"/projects/{PROJECT_CODE}/process-definition", params={
+    result = api_get(f"/projects/{get_project_code()}/process-definition", params={
         "searchVal": "", "pageNo": 1, "pageSize": 100
     })
     if result.get("code") == 0 and result["data"].get("totalList"):
@@ -1281,7 +1429,7 @@ def clean_existing_workflows():
             name = wf["name"]
             release_state = wf.get("releaseState")
             if release_state == "ONLINE":
-                api_post(f"/projects/{PROJECT_CODE}/process-definition/{code}/release", params={
+                api_post(f"/projects/{get_project_code()}/process-definition/{code}/release", params={
                     "releaseState": "OFFLINE",
                     "name": name,
                 })
@@ -1294,20 +1442,57 @@ def clean_existing_workflows():
 # ============================================================
 
 def main():
-    parser = argparse.ArgumentParser(description="Orchestrate DB Course big data pipeline in DolphinScheduler")
+    parser = argparse.ArgumentParser(
+        description="Orchestrate DB Course big data pipeline in DolphinScheduler. "
+                    "Pass --student-id <id> to generate per-student workflows "
+                    "(track-raw-<id>, db_course_crowd_<id>, crowd:<id>_packet, ...) "
+                    "inside project db-course-<id>. Omit it for the legacy "
+                    "single-tenant (global teacher) run.")
+    parser.add_argument("--student-id", default="",
+                        help="Student id (e.g. t01). Drives Kafka topic / MySQL db / "
+                             "HBase table / Hive db / Redis key / Flink group / DS project "
+                             "naming. Empty = legacy global run.")
     parser.add_argument("--skip-schedule", action="store_true", help="Skip schedule creation")
     parser.add_argument("--skip-release", action="store_true", help="Skip workflow release/online")
     parser.add_argument("--clean", action="store_true", help="Delete all existing workflows first")
     args = parser.parse_args()
 
+    # ---- Per-student naming: publish --student-id into the module-level SID so
+    # every getter (get_kafka_raw_topic / get_mysql_url_crowd / etc.) and the
+    # rf-string workflow templates resolve to the per-student resources.
+    # We assign via the module global so the helper functions pick it up.
+    global SID
+    SID = (args.student_id or "").strip()
+
     print("=" * 70)
     print("  DolphinScheduler Orchestration for DB Course Big Data Pipeline")
     print(f"  YARN: {YARN_RM}  |  HDFS: {HDFS_NN}")
+    if SID:
+        print(f"  Student ID:  {SID}")
+        print(f"  Project:     {get_project_name()}")
+        print(f"  Kafka topic: {get_kafka_raw_topic()} / {get_kafka_clean_topic()}")
+        print(f"  Flink group: {get_flink_group_id()}")
+        print(f"  MySQL:       {get_mysql_db_dining()} / {get_mysql_db_crowd()}")
+        print(f"  HBase:       default:{get_hbase_table_packet()} / default:{get_hbase_table_tag()}")
+        print(f"  Hive:        {get_hive_db_ods()} / {get_hive_db_dws()} / {get_hive_db_ads()}")
+        print(f"  Spark jar:   {get_spark_jar_hdfs_path()}")
+    else:
+        print("  Mode: GLOBAL (legacy single-tenant, no --student-id)")
     print("=" * 70)
+
+    # Resolve the target DS project code now (after SID is set). For per-student
+    # runs the project is assumed to already exist (created by
+    # ds-onboard-student.py); abort with a clear hint if it's missing.
+    project_code = get_project_code()
+    if project_code is None:
+        print(f"\n  ERROR: DolphinScheduler project {get_project_name()!r} not found.")
+        if SID:
+            print(f"  Run ds-onboard-student.py {SID} first to create the project + user.")
+        sys.exit(1)
 
     # Step 0: Verify connectivity
     print("\n=== Verifying DolphinScheduler connectivity ===")
-    result = api_get(f"/projects/{PROJECT_CODE}", params={})
+    result = api_get(f"/projects/{project_code}", params={})
     if result.get("code") == 0:
         print(f"  Connected to project: {result['data']['name']} (code={result['data']['code']})")
     else:

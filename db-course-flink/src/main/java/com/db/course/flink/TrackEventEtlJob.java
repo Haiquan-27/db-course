@@ -57,6 +57,10 @@ public class TrackEventEtlJob {
         Properties kafkaProps = new Properties();
         kafkaProps.setProperty("bootstrap.servers",
                 params.get("bootstrap-servers", "kafka-svc.bigdata-infra-mxk.svc.cluster.local:9092"));
+        // Per-student isolation: --student-id drives Redis key prefix (track:counter:total:<studentId>:<dt>)
+        // and is independent of the Kafka consumer group (--group-id).
+        String studentId = params.get("student-id", "");
+
         kafkaProps.setProperty("group.id",
                 params.get("group-id", "flink-track-etl"));
         kafkaProps.setProperty("auto.offset.reset", "latest");
@@ -137,8 +141,11 @@ public class TrackEventEtlJob {
                 .uid("hdfs-sink");
 
         // === Sink 3: Redis counters ===
+        // studentId injects the per-student key prefix so counters don't collide
+        // across students sharing the same Redis instance. Empty studentId falls
+        // back to the legacy key (track:counter:total:<dt>) for backward compatibility.
         cleaned.map(new TrackEventToCounterMapper())
-                .addSink(new RedisCounterSink())
+                .addSink(new RedisCounterSink(studentId))
                 .name("Redis Counter Sink")
                 .uid("redis-sink");
 
