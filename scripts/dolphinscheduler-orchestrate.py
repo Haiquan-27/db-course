@@ -62,7 +62,7 @@ SPARK_JAR_PATH = "hdfs://10.100.1.114:9000/tmp/db-course-spark.jar"
 # K8s internal services (cross-namespace: DS workers in dolphinscheduler ns, services in bigdata-infra-mxk)
 # These are the SHARED infrastructure connection strings — same for every student.
 # Per-student isolation is achieved via db/table/topic/key/group naming, not via separate instances.
-_NS = "bigdata-infra-mxk.svc.cluster.local"
+_NS = "bigdata-infra-mxk.svc.sspu.local"
 HIVE_MS = f"thrift://hive-metastore-svc.{_NS}:9083"
 KAFKA_BROKERS = f"kafka-svc.{_NS}:9092"
 MYSQL_USER = "dbcourse"
@@ -1345,7 +1345,7 @@ def create_data_generator_workflow():
 
     codes = gen_task_codes(2)
 
-    data_gen_shell = r'''#!/bin/bash
+    data_gen_shell = rf'''#!/bin/bash
 set -e
 
 echo "=== Running Data Generator ==="
@@ -1353,14 +1353,14 @@ echo "=== Running Data Generator ==="
 if command -v node &> /dev/null; then
   echo "Node.js found, running data generator..."
   cd /opt/data-generator
-  node master-coordinator.js --profile demo --api-base http://dining-api-svc:8080 --mode http
+  node master-coordinator.js --profile demo --api-base http://dining-api-svc.{_NS}:8080 --mode http
   echo "Data generator completed (exit=$?)"
 else
   echo "Node.js not found. Attempting Docker-based execution..."
   if command -v docker &> /dev/null; then
     docker run --rm --network host \
       harbor.bbt.sspu.edu.cn/sspu/data-generator:latest \
-      --profile demo --api-base http://dining-api-svc:8080 --mode http
+      --profile demo --api-base http://dining-api-svc.{_NS}:8080 --mode http
     echo "Data generator completed via Docker (exit=$?)"
   else
     echo "ERROR: Neither Node.js nor Docker is available."
