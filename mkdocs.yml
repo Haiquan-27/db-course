@@ -6,9 +6,9 @@ site_url: https://db-course.pages.bbt.sspu.edu.cn
 # GitLab Pages 要求输出到 public/ 目录
 site_dir: public
 
-# Material 主题
+# ReadTheDocs 主题 (GitLab Pages)
 theme:
-  name: material
+  name: readthedocs
   language: zh
   features:
     - navigation.instant
@@ -20,6 +20,7 @@ theme:
     - search.suggest
     - search.highlight
     - content.code.annotate
+    - content.code.copy
     - content.tabs.link
   palette:
     - media: "(prefers-color-scheme: light)"
