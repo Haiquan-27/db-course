@@ -301,6 +301,14 @@ object CrowdComputeJob {
       // =====================================================================
       updateCrowdMetaInMysql(crowdResults, dt, mysqlUrl, mysqlUser, mysqlPass)
 
+      // =====================================================================
+      // Step 6b: Backfill t_crowd_user detail rows in MySQL
+      // (mirrors HBase crowd:*_packet data so the MySQL CrowdQuery backend has
+      //  real per-user rows to paginate over -- the slow LIMIT/OFFSET path that
+      //  is the teaching point of the mysql profile). Non-fatal on failure.
+      // =====================================================================
+      backfillCrowdUsersToMysql(crowdResults, dt, mysqlUrl, mysqlUser, mysqlPass)
+
       println(s"[CrowdComputeJob] Successfully completed for dt=$dt")
 
       // =====================================================================
@@ -680,6 +688,136 @@ object CrowdComputeJob {
     } finally {
       if (pstmt != null) try { pstmt.close() } catch { case _: Exception => }
       if (conn != null) try { conn.close() } catch { case _: Exception => }
+    }
+  }
+
+  // ==========================================================================
+  // Backfill MySQL t_crowd_user (mirror of HBase crowd packet detail rows)
+  // ==========================================================================
+
+  /**
+   * Mirror the in-memory crowd packet results into MySQL `t_crowd_user`.
+   *
+   * Why this exists: the MySQL CrowdQuery backend (`CrowdQueryServiceMysqlImpl`)
+   * paginates over `t_crowd_user` with `LIMIT/OFFSET` + `ORDER BY user_id`. On an
+   * empty table the query returns in milliseconds and the "MySQL vs HBase"
+   * comparison has no teaching value. By backfilling one row per matched user
+   * (mirroring what HBase/Hive received), large crowds produce real big-table
+   * pagination latency -- the slow path students are meant to observe.
+   *
+   * Strategy:
+   *   - INSERT IGNORE INTO t_crowd_user (crowd_id, user_id, device_id, tags, add_time)
+   *     The table PK is an auto-increment `id`; INSERT IGNORE tolerates re-runs
+   *     producing duplicate (crowd_id, user_id) pairs without erroring. (Each
+   *     run uses a fresh crowd_id because of the random hex suffix, so dups only
+   *     occur if the same job is replayed.)
+   *   - JDBC batch insert, 1000 rows per executeBatch().
+   *   - Per-crowd: clear existing rows for this crowd_id first (so reruns don't
+   *     double up if a stable id was somehow reused), then bulk-insert.
+   *   - All failures are swallowed (warn only) -- this step must never fail the
+   *     Spark job. Hive/HBase are the source of truth; MySQL mirror is a bonus.
+   *
+   * Rows written per crowd == crowd.count (the same number HBase/Hive got).
+   */
+  private def backfillCrowdUsersToMysql(
+    results: Seq[CrowdResult],
+    dt: String,
+    mysqlUrl: String,
+    mysqlUser: String,
+    mysqlPass: String
+  ): Unit = {
+    if (results.isEmpty) {
+      println("[CrowdComputeJob] No crowd results to backfill into t_crowd_user.")
+      return
+    }
+
+    val batchSize = 1000
+    var conn: JdbcConnection = null
+    var totalInserted: Long = 0L
+    var crowdsWritten = 0
+
+    try {
+      conn = DriverManager.getConnection(mysqlUrl, mysqlUser, mysqlPass)
+      // Avoid loading every row into memory at commit -- flush batches as we go.
+      conn.setAutoCommit(false)
+
+      // INSERT IGNORE: tolerant of duplicate (crowd_id, user_id) on replay.
+      // Columns match t_crowd_user DDL exactly (id is auto-increment PK).
+      val insertSql =
+        """
+          |INSERT IGNORE INTO t_crowd_user (crowd_id, user_id, device_id, tags, add_time)
+          |VALUES (?, ?, ?, ?, ?)
+          |""".stripMargin
+
+      val nowTs = Timestamp.valueOf(LocalDateTime.now())
+
+      results.foreach { cr =>
+        var pstmt: PreparedStatement = null
+        try {
+          // Wipe any prior rows for this crowd_id (defensive: idempotent reruns
+          // for the same crowd_id; harmless for fresh crowd_ids).
+          val del = conn.prepareStatement("DELETE FROM t_crowd_user WHERE crowd_id = ?")
+          try {
+            del.setString(1, cr.crowdId)
+            del.executeUpdate()
+          } finally del.close()
+
+          pstmt = conn.prepareStatement(insertSql)
+
+          // Collect the matched users from the in-DataFrame (same rows that went
+          // to Hive/HBase). df is small enough to collect because each crowd is
+          // a filtered slice; if a crowd is huge this is bounded by Spark driver
+          // memory and the batched insert dominates wall time, not the collect.
+          val rows = cr.df.select("user_id", "device_id", "tags").collect()
+          var inBatch = 0
+
+          rows.foreach { row =>
+            val userId = row.getAs[String]("user_id")
+            val deviceId = Option(row.getAs[String]("device_id")).orNull
+            val tags = Option(row.getAs[String]("tags")).orNull
+
+            pstmt.setString(1, cr.crowdId)
+            pstmt.setString(2, userId)
+            pstmt.setString(3, deviceId)
+            pstmt.setString(4, tags)
+            pstmt.setTimestamp(5, nowTs)
+            pstmt.addBatch()
+            inBatch += 1
+
+            if (inBatch >= batchSize) {
+              val r = pstmt.executeBatch()
+              conn.commit()
+              totalInserted += r.count(_ > 0)
+              pstmt.clearBatch()
+              inBatch = 0
+            }
+          }
+
+          if (inBatch > 0) {
+            val r = pstmt.executeBatch()
+            conn.commit()
+            totalInserted += r.count(_ > 0)
+          }
+
+          crowdsWritten += 1
+          println(s"[CrowdComputeJob] t_crowd_user backfill: ${cr.crowdId} <- ${rows.length} rows")
+        } catch {
+          case e: Exception =>
+            // Per-crowd failure: roll back this crowd only, keep going.
+            try { conn.rollback() } catch { case _: Exception => }
+            println(s"[CrowdComputeJob] WARN t_crowd_user backfill failed for crowd ${cr.crowdId}: ${e.getMessage}")
+        } finally {
+          if (pstmt != null) try { pstmt.close() } catch { case _: Exception => }
+        }
+      }
+
+      println(s"[CrowdComputeJob] t_crowd_user backfill done: crowds=$crowdsWritten, rows~=$totalInserted")
+    } catch {
+      case e: Exception =>
+        // Whole-step failure (e.g. can't reach MySQL, table missing): non-fatal.
+        println(s"[CrowdComputeJob] WARN t_crowd_user backfill skipped (non-fatal): ${e.getMessage}")
+    } finally {
+      if (conn != null) try { conn.setAutoCommit(true); conn.close() } catch { case _: Exception => }
     }
   }
 
