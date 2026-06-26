@@ -110,7 +110,13 @@
         LIMIT #{limit}
     </select>
 
-    <!-- ========== JSON_EXTRACT Ad Creative Queries (mysql-json profile) ========== -->
+    <!-- ========== JSON_EXTRACT Ad Creative Queries (mysql-json profile) ==========
+         The ad creative document is stored in t_ad_creative with three JSON columns
+         (content / targeting / stats), mirroring the MongoDB document structure.
+         JSON_EXTRACT pulls out nested fields; we UNQUOTE scalars and CAST them to
+         typed columns so MyBatis can populate the nested Content/Targeting/Stats
+         associations via the nested resultMap below. Arrays (images, crowd_ids,
+         cities, meal_times) are returned as JSON text and parsed with a TypeHandler. -->
 
     <resultMap id="adCreativeResultMap" type="com.db.course.crowd.model.AdCreative">
         <id property="id" column="id" />
@@ -121,58 +127,71 @@
         <result property="status" column="status" />
         <result property="createTime" column="create_time" />
         <result property="updateTime" column="update_time" />
+        <association property="content" javaType="com.db.course.crowd.model.AdCreative$Content">
+            <result property="type" column="content_type" />
+            <result property="text" column="content_text" />
+            <result property="video" column="content_video" />
+            <result property="landingUrl" column="content_landing_url" />
+            <result property="images"
+                    column="content_images"
+                    typeHandler="com.db.course.crowd.mapper.handler.ImageSpecListJsonTypeHandler" />
+        </association>
+        <association property="targeting" javaType="com.db.course.crowd.model.AdCreative$Targeting">
+            <result property="crowdIds"
+                    column="target_crowd_ids"
+                    typeHandler="com.db.course.crowd.mapper.handler.StringListJsonTypeHandler" />
+            <result property="cities"
+                    column="target_cities"
+                    typeHandler="com.db.course.crowd.mapper.handler.StringListJsonTypeHandler" />
+            <result property="mealTimes"
+                    column="target_meal_times"
+                    typeHandler="com.db.course.crowd.mapper.handler.StringListJsonTypeHandler" />
+            <result property="budgetType" column="target_budget_type" />
+            <result property="bidPrice" column="target_bid_price" />
+        </association>
+        <association property="stats" javaType="com.db.course.crowd.model.AdCreative$Stats">
+            <result property="impressions" column="stats_impressions" />
+            <result property="clicks" column="stats_clicks" />
+            <result property="orders" column="stats_orders" />
+            <result property="spend" column="stats_spend" />
+            <result property="ctr" column="stats_ctr" />
+        </association>
     </resultMap>
 
+    <sql id="adCreativeJsonColumns">
+        id,
+        ad_id,
+        advertiser_id,
+        campaign_id,
+        title,
+        CAST(JSON_UNQUOTE(JSON_EXTRACT(content, '$.type'))        AS CHAR)      AS content_type,
+        CAST(JSON_UNQUOTE(JSON_EXTRACT(content, '$.text'))        AS CHAR)      AS content_text,
+        CAST(JSON_UNQUOTE(JSON_EXTRACT(content, '$.video'))       AS CHAR)      AS content_video,
+        CAST(JSON_UNQUOTE(JSON_EXTRACT(content, '$.landing_url')) AS CHAR)      AS content_landing_url,
+        JSON_EXTRACT(content, '$.images')                                       AS content_images,
+        CAST(JSON_UNQUOTE(JSON_EXTRACT(targeting, '$.budget_type')) AS CHAR)    AS target_budget_type,
+        CAST(JSON_UNQUOTE(JSON_EXTRACT(targeting, '$.bid_price'))  AS DECIMAL(8,2)) AS target_bid_price,
+        JSON_EXTRACT(targeting, '$.crowd_ids')                                  AS target_crowd_ids,
+        JSON_EXTRACT(targeting, '$.cities')                                     AS target_cities,
+        JSON_EXTRACT(targeting, '$.meal_times')                                 AS target_meal_times,
+        CAST(JSON_UNQUOTE(JSON_EXTRACT(stats, '$.impressions')) AS UNSIGNED)    AS stats_impressions,
+        CAST(JSON_UNQUOTE(JSON_EXTRACT(stats, '$.clicks'))      AS UNSIGNED)    AS stats_clicks,
+        CAST(JSON_UNQUOTE(JSON_EXTRACT(stats, '$.orders'))      AS UNSIGNED)    AS stats_orders,
+        CAST(JSON_UNQUOTE(JSON_EXTRACT(stats, '$.spend'))       AS DECIMAL(12,2)) AS stats_spend,
+        CAST(JSON_UNQUOTE(JSON_EXTRACT(stats, '$.ctr'))         AS DECIMAL(8,4)) AS stats_ctr,
+        status,
+        create_time,
+        update_time
+    </sql>
+
     <select id="selectAdCreativeByAdId" resultMap="adCreativeResultMap">
-        SELECT
-            id,
-            ad_id,
-            advertiser_id,
-            campaign_id,
-            title,
-            JSON_EXTRACT(content, '$.type') AS content_type,
-            JSON_EXTRACT(content, '$.images') AS content_images,
-            JSON_EXTRACT(content, '$.text') AS content_text,
-            JSON_EXTRACT(content, '$.landing_url') AS landing_url,
-            JSON_EXTRACT(targeting, '$.crowd_ids') AS target_crowd_ids,
-            JSON_EXTRACT(targeting, '$.cities') AS target_cities,
-            JSON_EXTRACT(targeting, '$.budget_type') AS budget_type,
-            JSON_EXTRACT(targeting, '$.bid_price') AS bid_price,
-            JSON_EXTRACT(stats, '$.impressions') AS impressions,
-            JSON_EXTRACT(stats, '$.clicks') AS clicks,
-            JSON_EXTRACT(stats, '$.orders') AS orders,
-            JSON_EXTRACT(stats, '$.spend') AS spend,
-            JSON_EXTRACT(stats, '$.ctr') AS ctr,
-            status,
-            create_time,
-            update_time
+        SELECT <include refid="adCreativeJsonColumns" />
         FROM t_ad_creative
         WHERE ad_id = #{adId}
     </select>
 
     <select id="selectAdCreativesByAdvertiser" resultMap="adCreativeResultMap">
-        SELECT
-            id,
-            ad_id,
-            advertiser_id,
-            campaign_id,
-            title,
-            JSON_EXTRACT(content, '$.type') AS content_type,
-            JSON_EXTRACT(content, '$.images') AS content_images,
-            JSON_EXTRACT(content, '$.text') AS content_text,
-            JSON_EXTRACT(content, '$.landing_url') AS landing_url,
-            JSON_EXTRACT(targeting, '$.crowd_ids') AS target_crowd_ids,
-            JSON_EXTRACT(targeting, '$.cities') AS target_cities,
-            JSON_EXTRACT(targeting, '$.budget_type') AS budget_type,
-            JSON_EXTRACT(targeting, '$.bid_price') AS bid_price,
-            JSON_EXTRACT(stats, '$.impressions') AS impressions,
-            JSON_EXTRACT(stats, '$.clicks') AS clicks,
-            JSON_EXTRACT(stats, '$.orders') AS orders,
-            JSON_EXTRACT(stats, '$.spend') AS spend,
-            JSON_EXTRACT(stats, '$.ctr') AS ctr,
-            status,
-            create_time,
-            update_time
+        SELECT <include refid="adCreativeJsonColumns" />
         FROM t_ad_creative
         WHERE advertiser_id = #{advertiserId}
         ORDER BY create_time DESC
