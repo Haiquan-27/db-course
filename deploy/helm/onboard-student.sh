@@ -43,15 +43,17 @@ DS_ONBOARD="$REPO_ROOT/scripts/ds-onboard-student.py"
 
 # 公用层部署/StatefulSet 名（参考 deploy/helm/db-course/templates/infra/*.yaml）
 HBASE_DEPLOY="${HBASE_DEPLOY:-hbase-master}"     # StatefulSet name=hbase-master
-HDFS_DEPLOY="${HDFS_DEPLOY:-hdfs}"               # StatefulSet name=hdfs
+HDFS_DEPLOY="${HDFS_DEPLOY:-hdfs-nn}"            # StatefulSet name=hdfs-nn (ns serverless-yarn)
+HDFS_NS="${HDFS_NS:-serverless-yarn}"            # HDFS 所在 ns（公用 YARN 集群）
 KAFKA_DEPLOY="${KAFKA_DEPLOY:-kafka}"            # StatefulSet name=kafka
 MYSQL_DEPLOY="${MYSQL_DEPLOY:-mysql}"            # StatefulSet name=mysql
-MONGO_DEPLOY="${MONGO_DEPLOY:-mongodb}"          # StatefulSet name=mongodb (neo4j-mongodb.yaml)
+MONGO_DEPLOY="${MONGO_DEPLOY:-mongodb}"          # StatefulSet name=mongodb
+KAFKA_TOPICS_CMD="${KAFKA_TOPICS_CMD:-kafka-topics}"  # confluent cp-kafka 用 kafka-topics（无 .sh）
 
-# 中间件凭证（与 neo4j-mongodb.yaml / db-course-backends-secrets 一致）
-MYSQL_ROOT_PW="${MYSQL_ROOT_PW:-root}"
-MONGO_ROOT_USER="${MONGO_ROOT_USER:-root}"
-MONGO_ROOT_PW="${MONGO_ROOT_PW:-root}"
+# 中间件凭证（与 db-course-secrets 一致）
+MYSQL_ROOT_PW="${MYSQL_ROOT_PW:-dbcourse123}"    # root 实际密码 = mysql-password 值
+MONGO_ROOT_USER="${MONGO_ROOT_USER:-admin}"
+MONGO_ROOT_PW="${MONGO_ROOT_PW:-mongodb123}"
 
 # 公用 HBase ZK（与 values.yaml hbase.zkQuorum 一致）
 HBASE_ZK="${HBASE_ZK:-zookeeper-svc.bigdata-infra-mxk.svc.sspu.local:2181}"
@@ -140,11 +142,11 @@ do_deploy() {
   else
     # --if-not-exists 幂等
     kubectl -n "$NS" exec "$kafka_pod" -- \
-      kafka-topics.sh --bootstrap-server localhost:9092 \
+      ${KAFKA_TOPICS_CMD} --bootstrap-server localhost:9092 \
         --create --if-not-exists --topic "${KAFKA_RAW}" --partitions 3 --replication-factor 1 \
       || warn "Kafka topic ${KAFKA_RAW} 创建失败"
     kubectl -n "$NS" exec "$kafka_pod" -- \
-      kafka-topics.sh --bootstrap-server localhost:9092 \
+      ${KAFKA_TOPICS_CMD} --bootstrap-server localhost:9092 \
         --create --if-not-exists --topic "${KAFKA_CLEAN}" --partitions 3 --replication-factor 1 \
       || warn "Kafka topic ${KAFKA_CLEAN} 创建失败"
     echo "  Kafka topic 已创建"
@@ -153,11 +155,15 @@ do_deploy() {
   # ----- 4) HDFS 目录 -----
   log "[4/6] HDFS: 建目录 ${HDFS_ROOT}/{warehouse,hive-warehouse,jars}"
   local hdfs_pod
-  hdfs_pod="$(pod_of "$HDFS_DEPLOY")"
+  hdfs_pod="$(kubectl -n "$HDFS_NS" get pods -l "app=${HDFS_DEPLOY}" -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || true)"
   if [[ -z "$hdfs_pod" ]]; then
-    warn "找不到 ${HDFS_DEPLOY} pod，跳过 HDFS 建目录"
+    # fallback: 尝试 sts pod 名（hdfs-nn-0）
+    hdfs_pod="$(kubectl -n "$HDFS_NS" get pods 2>/dev/null | grep "^${HDFS_DEPLOY}" | head -1 | awk '{print $1}')"
+  fi
+  if [[ -z "$hdfs_pod" ]]; then
+    warn "找不到 ${HDFS_DEPLOY} pod (ns ${HDFS_NS})，跳过 HDFS 建目录"
   else
-    kubectl -n "$NS" exec "$hdfs_pod" -- bash -c '
+    kubectl -n "$HDFS_NS" exec "$hdfs_pod" -- bash -c '
       set -e
       export HADOOP_USER_NAME=hdfs
       for d in warehouse hive-warehouse jars; do
@@ -257,10 +263,10 @@ do_uninstall() {
   kafka_pod="$(pod_of "$KAFKA_DEPLOY")"
   if [[ -n "$kafka_pod" ]]; then
     kubectl -n "$NS" exec "$kafka_pod" -- \
-      kafka-topics.sh --bootstrap-server localhost:9092 --delete --if-exists --topic "${KAFKA_RAW}" \
+      ${KAFKA_TOPICS_CMD} --bootstrap-server localhost:9092 --delete --if-exists --topic "${KAFKA_RAW}" \
       || warn "Kafka topic ${KAFKA_RAW} 删除失败"
     kubectl -n "$NS" exec "$kafka_pod" -- \
-      kafka-topics.sh --bootstrap-server localhost:9092 --delete --if-exists --topic "${KAFKA_CLEAN}" \
+      ${KAFKA_TOPICS_CMD} --bootstrap-server localhost:9092 --delete --if-exists --topic "${KAFKA_CLEAN}" \
       || warn "Kafka topic ${KAFKA_CLEAN} 删除失败"
     echo "  Kafka topic 已删"
   else
@@ -344,7 +350,7 @@ do_status() {
   kafka_pod="$(pod_of "$KAFKA_DEPLOY")"
   if [[ -n "$kafka_pod" ]]; then
     kubectl -n "$NS" exec "$kafka_pod" -- \
-      kafka-topics.sh --bootstrap-server localhost:9092 --list 2>/dev/null | grep -E "track-(raw|clean)-${ID}" \
+      ${KAFKA_TOPICS_CMD} --bootstrap-server localhost:9092 --list 2>/dev/null | grep -E "track-(raw|clean)-${ID}" \
       || echo "  (no topics matching track-*-${ID})"
   else
     warn "${KAFKA_DEPLOY} pod 不可达"
