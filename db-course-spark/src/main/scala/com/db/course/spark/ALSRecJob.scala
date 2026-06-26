@@ -11,6 +11,7 @@ import org.apache.spark.sql.expressions.Window
 import org.apache.spark.sql.functions._
 import org.apache.spark.storage.StorageLevel
 
+import java.sql.{Connection => JdbcConnection, DriverManager, PreparedStatement}
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import scala.collection.mutable.ListBuffer
@@ -149,6 +150,24 @@ object ALSRecJob {
         case e: Exception =>
           println(s"[ALSRecJob] HBase write failed (non-fatal): ${e.getMessage}")
           println(s"[ALSRecJob] Hive ADS data is still available.")
+      }
+
+      // ===================================================================
+      // Step 7b: Backfill recommendations into MySQL ads_als_rec (non-fatal)
+      // ===================================================================
+      // Closes the HBase-vs-MySQL benchmark loop: the @Profile("mysql")
+      // RecQueryServiceMysqlImpl paginates over ads_als_rec, so without this
+      // backfill the MySQL backend always returns an empty list and the
+      // teaching comparison has no value. Mirrors writeToHive/writeToHBase.
+      if (mysqlUrl.nonEmpty) {
+        try {
+          backfillAlsRecToMysql(recsDF, dt, mysqlUrl, mysqlUser, mysqlPass)
+        } catch {
+          case e: Exception =>
+            println(s"[ALSRecJob] MySQL backfill failed (non-fatal): ${e.getMessage}")
+        }
+      } else {
+        println(s"[ALSRecJob] MySQL backfill skipped (--mysql-url not provided)")
       }
 
       println(s"[ALSRecJob] Successfully completed for dt=$dt")
@@ -658,6 +677,154 @@ object ALSRecJob {
         throw e
     } finally {
       grouped.unpersist()
+    }
+  }
+
+  // ========================================================================
+  // MySQL ads_als_rec backfill (non-fatal)
+  // ========================================================================
+
+  /**
+   * Mirror ALS recommendations into the MySQL `ads_als_rec` table so the
+   * `@Profile("mysql")` RecQueryServiceMysqlImpl has real data to paginate.
+   *
+   * Why this exists: the MySQL ALS query backend paginates over ads_als_rec
+   * (`SELECT ... FROM ads_als_rec WHERE user_id=? AND dt=? ORDER BY rank LIMIT ?`).
+   * Without this backfill the MySQL backend always returns an empty list and
+   * the HBase-vs-MySQL teaching comparison has no value. Mirrors what Hive/HBase
+   * received, so each store sees the same number of recommendation rows.
+   *
+   * Strategy (same shape as CrowdComputeJob.backfillCrowdUsersToMysql):
+   *   - CREATE TABLE IF NOT EXISTS ads_als_rec (...) so the job is self-bootstrapping.
+   *   - DELETE WHERE dt=? first for idempotent reruns of the same day's partition,
+   *     then bulk INSERT.
+   *   - JDBC batch insert, 1000 rows per executeBatch().
+   *   - All failures are swallowed (warn only) -- this step must never fail the
+   *     Spark job. Hive/HBase are the source of truth; MySQL mirror is a bonus.
+   *
+   * Columns match RecQueryServiceMysqlImpl.QUERY exactly:
+   *   user_id, restaurant_id, predicted_rating, rank, data_source,
+   *   model_version, rec_gen_date  (+ dt as the partition/mirror column).
+   */
+  private def backfillAlsRecToMysql(
+      recsDF: DataFrame,
+      dt: String,
+      mysqlUrl: String,
+      mysqlUser: String,
+      mysqlPass: String
+  ): Unit = {
+    val batchSize = 1000
+    var conn: JdbcConnection = null
+    var totalInserted: Long = 0L
+
+    try {
+      conn = DriverManager.getConnection(mysqlUrl, mysqlUser, mysqlPass)
+      conn.setAutoCommit(false)
+
+      // --- Bootstrap the table if missing (idempotent). Column names/types
+      // mirror the Hive ads.ads_als_rec DDL + the MySQL reader's SELECT list.
+      val createSql =
+        """
+          |CREATE TABLE IF NOT EXISTS ads_als_rec (
+          |  id               BIGINT AUTO_INCREMENT PRIMARY KEY,
+          |  user_id          VARCHAR(128) NOT NULL,
+          |  restaurant_id    VARCHAR(128) NOT NULL,
+          |  predicted_rating DOUBLE       NOT NULL,
+          |  `rank`           INT          NOT NULL,
+          |  data_source      VARCHAR(64),
+          |  model_version    VARCHAR(64),
+          |  rec_gen_date     VARCHAR(16),
+          |  dt               VARCHAR(16)  NOT NULL,
+          |  KEY idx_user_dt (user_id, dt),
+          |  KEY idx_dt (dt)
+          |) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+          |""".stripMargin
+
+      var stmt = conn.createStatement()
+      try {
+        stmt.executeUpdate(createSql)
+        conn.commit()
+      } finally stmt.close()
+
+      // --- Idempotent reruns for this partition: wipe before re-insert.
+      var delStmt = conn.prepareStatement("DELETE FROM ads_als_rec WHERE dt = ?")
+      try {
+        delStmt.setString(1, dt)
+        delStmt.executeUpdate()
+        conn.commit()
+      } finally delStmt.close()
+
+      // --- Bulk insert. `rank` is a reserved word in MySQL → backtick-quote it.
+      val insertSql =
+        """
+          |INSERT INTO ads_als_rec
+          |  (user_id, restaurant_id, predicted_rating, `rank`,
+          |   data_source, model_version, rec_gen_date, dt)
+          |VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+          |""".stripMargin
+
+      // Collect recommendations to the driver. The recommendation set is
+      // (numUsers x topN) and is already materialised in recsDF; for typical
+      // teaching-scale inputs (≤ a few hundred k rows) this fits driver memory
+      // and the batched insert dominates wall time, not the collect.
+      val rows = recsDF.select(
+          "user_key", "restaurant_id", "predicted_rating",
+          "rank", "data_source", "model_version", "rec_gen_date"
+        ).collect()
+
+      var pstmt: PreparedStatement = null
+      try {
+        pstmt = conn.prepareStatement(insertSql)
+        var inBatch = 0
+
+        rows.foreach { row =>
+          val userId = row.getAs[String]("user_key")
+          val restaurantId = row.getAs[String]("restaurant_id")
+          // ALS predicted_rating is a float in the model; cast to Double for DOUBLE col.
+          val predictedRating = row.getAs[Double]("predicted_rating")
+          val rank = row.getAs[Int]("rank")
+          val dataSource = Option(row.getAs[String]("data_source")).orNull
+          val modelVersion = Option(row.getAs[String]("model_version")).orNull
+          val recGenDate = Option(row.getAs[String]("rec_gen_date")).orNull
+
+          pstmt.setString(1, userId)
+          pstmt.setString(2, restaurantId)
+          pstmt.setDouble(3, predictedRating)
+          pstmt.setInt(4, rank)
+          pstmt.setString(5, dataSource)
+          pstmt.setString(6, modelVersion)
+          pstmt.setString(7, recGenDate)
+          pstmt.setString(8, dt)
+          pstmt.addBatch()
+          inBatch += 1
+
+          if (inBatch >= batchSize) {
+            val r = pstmt.executeBatch()
+            conn.commit()
+            totalInserted += r.count(_ > 0)
+            pstmt.clearBatch()
+            inBatch = 0
+          }
+        }
+
+        if (inBatch > 0) {
+          val r = pstmt.executeBatch()
+          conn.commit()
+          totalInserted += r.count(_ > 0)
+        }
+
+        println(s"[ALSRecJob] ads_als_rec backfill done: rows~=$totalInserted for dt=$dt")
+      } finally {
+        if (pstmt != null) try { pstmt.close() } catch { case _: Exception => }
+      }
+    } catch {
+      case e: Exception =>
+        // Whole-step failure (e.g. can't reach MySQL, permission denied):
+        // non-fatal. Hive/HBase are source of truth.
+        try { if (conn != null) conn.rollback() } catch { case _: Exception => }
+        println(s"[ALSRecJob] WARN ads_als_rec backfill skipped (non-fatal): ${e.getMessage}")
+    } finally {
+      if (conn != null) try { conn.setAutoCommit(true); conn.close() } catch { case _: Exception => }
     }
   }
 
