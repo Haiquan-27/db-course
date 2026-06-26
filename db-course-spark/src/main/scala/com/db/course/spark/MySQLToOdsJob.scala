@@ -75,11 +75,9 @@ object MySQLToOdsJob {
         "student_id" -> studentId,
         "source_mysql" -> mysqlUrl,
         "hive_db" -> hiveDb,
-        "tables" -> JobRunStatsWriter.summaryJson(
-          "t_restaurant" -> restaurantRows,
-          "t_menu_item" -> menuItemRows,
-          "t_order" -> orderRows
-        ).stripPrefix("{").stripSuffix("}"),
+        "t_restaurant" -> restaurantRows,
+        "t_menu_item" -> menuItemRows,
+        "t_order" -> orderRows,
         "finished_at" -> JobRunStatsWriter.nowTs
       )
       JobRunStatsWriter.insertJobRunStats(

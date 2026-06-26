@@ -56,6 +56,10 @@
           <el-icon><Odometer /></el-icon>
           <template #title>数据看板</template>
         </el-menu-item>
+        <el-menu-item index="/dashboard/my-data">
+          <el-icon><DataLine /></el-icon>
+          <template #title>我的数据量</template>
+        </el-menu-item>
         <el-menu-item index="/dashboard/heatmap">
           <el-icon><MapLocation /></el-icon>
           <template #title>页面热力图</template>
@@ -89,6 +93,32 @@
           </el-breadcrumb>
         </div>
         <div class="header-right">
+          <!-- 学生 ID 输入 (全局，替代 SSO；后端拼表名 db_course_crowd_<id> 等) -->
+          <div class="student-id-wrap">
+            <el-tooltip placement="bottom" :show-after="300">
+              <template #content>
+                <div style="max-width: 260px; line-height: 1.6;">
+                  输入你的 ID（如 t01）。所有请求会带 <code>X-Student-Id</code> header，
+                  后端据此拼出你的库名/表名/topic/目录
+                  (<code>db_course_crowd_<span class="id-ph">你的ID</span></code> /
+                  <code>crowd:<span class="id-ph">你的ID</span>_packet</code> /
+                  <code>track-raw-<span class="id-ph">你的ID</span></code> 等)，
+                  实现"全公用中间件 + 按 ID 隔离数据"。
+                </div>
+              </template>
+              <div class="student-id-inner">
+                <el-icon :size="14"><User /></el-icon>
+                <span class="student-id-label">我的ID</span>
+                <el-input
+                  v-model="studentIdProxy"
+                  size="small"
+                  placeholder="如 t01"
+                  class="student-id-input"
+                  @change="handleStudentIdChange"
+                />
+              </div>
+            </el-tooltip>
+          </div>
           <!-- 数据库后端选择器 (教学入口：切换不同存储后端做对比) -->
           <div class="db-backend-selector">
             <el-tooltip
@@ -161,9 +191,10 @@
 <script setup>
 import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { useRoute } from 'vue-router'
-import { Promotion, Odometer, TrendCharts, Histogram, MapLocation, Fold, Expand, Coin } from '@element-plus/icons-vue'
+import { Promotion, Odometer, TrendCharts, Histogram, MapLocation, Fold, Expand, Coin, User, DataLine } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import { useDbBackendStore, DB_BACKENDS } from './stores/dbBackend'
+import { useStudentIdStore } from './stores/studentId'
 import { useDashboardStore } from './stores/dashboard'
 
 const route = useRoute()
@@ -172,7 +203,19 @@ const currentTime = ref('')
 const avatarUrl = ref('')
 
 const dbBackendStore = useDbBackendStore()
+const studentIdStore = useStudentIdStore()
 const dashboardStore = useDashboardStore()
+
+// 学生 ID v-model 代理
+const studentIdProxy = computed({
+  get: () => studentIdStore.id,
+  set: (v) => studentIdStore.set(v)
+})
+function handleStudentIdChange() {
+  if (studentIdStore.hasId) {
+    ElMessage.success(`已设置 ID: ${studentIdStore.id}`)
+  }
+}
 
 // v-model 代理：写入走 store.set，读出走 store.backend
 const dbBackendProxy = computed({
@@ -434,6 +477,38 @@ body {
 .db-backend-selector {
   display: flex;
   align-items: center;
+}
+
+/* 学生 ID 输入 */
+.student-id-wrap {
+  display: flex;
+  align-items: center;
+}
+.student-id-inner {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  background: linear-gradient(135deg, rgba(103,194,58,0.06), rgba(103,194,58,0.02));
+  border: 1px solid rgba(103,194,58,0.18);
+  border-radius: 8px;
+}
+.student-id-label {
+  font-size: 12px;
+  color: #606266;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.student-id-input {
+  width: 110px;
+}
+.student-id-input :deep(.el-input__wrapper) {
+  box-shadow: none !important;
+  background: transparent;
+}
+.id-ph {
+  color: #c0c4cc;
+  font-style: italic;
 }
 
 .db-backend-wrap {
