@@ -175,7 +175,7 @@ data:
     # ===== 点餐前端 =====
     server {
         listen 8080;
-        server_name dine.cdp.bbt.sspu.edu.cn;
+        server_name dine.cdp.bbt.sspu.edu.cn test2.bbt.sspu.edu.cn;
 
         set $dining_api dining-api-svc.bigdata-infra-mxk.svc.sspu.local:8080;
         set $dining_fe dining-frontend-svc.bigdata-infra-mxk.svc.sspu.local:80;
@@ -198,7 +198,7 @@ data:
     # ===== 广告后台 + 看板 =====
     server {
         listen 8080;
-        server_name ad.cdp.bbt.sspu.edu.cn dashboard.cdp.bbt.sspu.edu.cn;
+        server_name ad.cdp.bbt.sspu.edu.cn dashboard.cdp.bbt.sspu.edu.cn test3.bbt.sspu.edu.cn;
 
         set $crowd_fe crowd-frontend-svc.bigdata-infra-mxk.svc.sspu.local:80;
         resolver 10.45.0.10 valid=30s;
