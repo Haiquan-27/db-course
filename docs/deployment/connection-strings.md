@@ -222,11 +222,12 @@ flink run -m yarn-cluster -d -p 4 -yjm 1024 -ytm 2048 -yqu root.default \
 
 **学生所有 Spark/Flink 作业必须通过 DolphinScheduler 调度，不在本地直跑。** DS workflow 按 `<id>` 参数化所有资源名，确保隔离。
 
-Onboarding 时 `ds-onboard-student.py <id>` 自动：
+Onboarding 由两条脚本协作完成（`bash deploy/helm/onboard-student.sh <id>` 一键调用）：
 
-1. 创建 DS 用户 `student-<id>` + project `db-course-<id>`
-2. 创建命名资源（MySQL 库、HBase 表、Kafka topic、HDFS 目录、Hive 库、MongoDB db）
-3. 生成并部署参数化 workflow（topic/mysql/hbase/flink group/hive 库/jar 路径全部按 `<id>` 拼接）
+- `deploy/helm/onboard-student.sh <id>`：在公用 ns `bigdata-infra-mxk` 的中间件 Pod 里创建命名资源——MySQL 库 `db_course_{dining,crowd}_<id>` / HBase 表 `crowd:<id>_{tag,packet}` / Kafka topic `track-{raw,clean}-<id>` / HDFS 目录 `/db-course/<id>/` / MongoDB db `db_<id>`。Neo4j 靠 `student_id` 属性隔离（Community 单 db，无需建库）；Hive 库 `<id>_{ods,dws,ads}` 由 Spark 作业首次运行时自动建。
+- `scripts/ds-onboard-student.py <id>`：创建 DS 用户 `student-<id>` + project `db-course-<id>`，再调 `scripts/dolphinscheduler-orchestrate.py --student-id <id>` 生成并部署参数化 workflow（topic/mysql/hbase/flink group/hive 库/jar 路径全部按 `<id>` 拼接）。
+
+> **关键**：onboarding **不创建 namespace、不部署任何中间件**，全部在公用实例里按命名规则隔离。
 
 workflow 内参数化替换对照：
 
@@ -240,7 +241,3 @@ workflow 内参数化替换对照：
 | Hive 库 | `<id>_ods` / `<id>_dws` / `<id>_ads` | `t01_ods` / `t01_dws` / `t01_ads` |
 | Spark `--student-id` | `<id>` | `t01` |
 | HDFS jar 路径 | `/db-course/<id>/jars/` | `/db-course/t01/jars/` |
-
----
-
-Co-Authored-By: Claude <noreply@anthropic.com>

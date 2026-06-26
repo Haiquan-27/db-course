@@ -203,20 +203,21 @@ kubectl apply -f deploy/k8s/app/crowd-api-backends.yaml   # crowd-api-{hbase,mys
 每个学生用自己的 ID onboarding，**不会创建 namespace**，只创建逻辑命名资源：
 
 ```bash
-python3 scripts/ds-onboard-student.py <你的ID>    # 例如 t01 / zhangsan
+bash deploy/helm/onboard-student.sh <你的ID>    # 例如 t01 / zhangsan
 ```
 
-onboarding 会：
+该脚本（详见 [使用手册 §4](../deployment/handbook.md#4-学生onboarding按-id-创建命名资源)）一次完成：
 
-1. 创建 DolphinScheduler 用户 `student-<id>` + project `db-course-<id>`
-2. 在公用 MySQL 建库 `db_course_dining_<id>` / `db_course_crowd_<id>`（含 schema）
-3. 在公用 HBase 建表 `crowd:<id>_tag` / `crowd:<id>_packet`
-4. 在公用 Kafka 建 topic `track-raw-<id>` / `track-clean-<id>`
-5. 在公用 HDFS 建目录 `/db-course/<id>/`
-6. 在公用 Hive 建库 `<id>_ods` / `<id>_dws` / `<id>_ads`
-7. 在公用 MongoDB 建库 `db_<id>`
-8. 在公用 Neo4j 加 `student_id` 属性标记
-9. 生成并部署参数化 workflow 到 DS project `db-course-<id>`（topic/mysql/hbase/flink group/hive 库/jar 路径全部按 `<id>` 拼接）
+1. 在公用 MySQL 建库 `db_course_dining_<id>` / `db_course_crowd_<id>`（`CREATE DATABASE IF NOT EXISTS`，幂等）
+2. 在公用 HBase 建表 `crowd:<id>_tag` / `crowd:<id>_packet`（已存在则忽略）
+3. 在公用 Kafka 建 topic `track-raw-<id>` / `track-clean-<id>`（`--if-not-exists`）
+4. 在公用 HDFS 建目录 `/db-course/<id>/{warehouse,hive-warehouse,jars}`
+5. 在公用 MongoDB 建库 `db_<id>`
+6. （Neo4j 靠 `student_id` 属性隔离，Community 单 db 无需建库；Hive 库 `<id>_ods/dws/ads` 由 Spark 作业首次运行时自动建）
+7. 调 `scripts/ds-onboard-student.py <id>`：创建 DolphinScheduler 用户 `student-<id>` + project `db-course-<id>` + 参数化 workflow（topic/mysql/hbase/flink group/hive 库/jar 路径全部按 `<id>` 拼接）
+
+!!! note "不会创建 namespace"
+    onboarding **不创建** namespace、**不部署** 任何中间件——所有命名资源都在公用 ns `bigdata-infra-mxk` 的中间件 Pod 内创建。`kubectl get ns` 不会出现 `db-course-<id>`。
 
 学生拿到 DS 账号后登录，在自己 project 里触发/调度作业。**所有 spark/flink 作业必须通过 DS workflow 运行**（教学规范 + 可追溯 + 统一 `--student-id`）。
 
