@@ -17,17 +17,16 @@
 #
 # 镜像：harbor.bbt.sspu.edu.cn/sspu/crowd-api:1.0.0
 #
+# 依赖: neo4j/mongo 见 neo4j-mongodb.yaml (kubectl apply -f deploy/k8s/app/neo4j-mongodb.yaml)
+#
+# 数据中间件可达性：
+#   - hbase / mysql 后端：连公用 ns 的 mysql-svc / HBase (ZK zookeeper-svc)。
+#   - neo4j 后端：公用层 neo4j/mongo 由 neo4j-mongodb.yaml 部署 (neo4j-svc.bigdata-infra-mxk)。
+#   - mongo 后端：同上，公用层 mongodb-svc.bigdata-infra-mxk (root:root)。
+#
 # 依赖：本文件自带 ConfigMap (db-course-backends-config) 与 Secret (db-course-backends-secrets)，
 #   避免依赖只在学生 ns (db-course-<id>) 才存在的 db-course-config / db-course-secrets。
 #   若 bigdata-infra-mxk 已有这些配置可直接复用，把 env.valueFrom 指向既有 ConfigMap/Secret。
-#
-# 数据中间件可达性注意：
-#   - hbase / mysql 后端：连公用 ns 的 mysql-svc / HBase (ZK zookeeper-svc)，已确认存在。
-#   - neo4j 后端：需要公用 ns 有 neo4j 服务。目前公用 ns 默认未部署 neo4j (neo4j 在学生 ns)。
-#                 这里把 NEO4J_URI 指向 neo4j-svc.bigdata-infra-mxk... 占位并标注 TODO，
-#                 若公用 ns 无 neo4j，对应实例会启动失败但不影响其他后端。
-#   - mongo 后端：同上，需要公用 ns 的 mongodb-svc，未部署时实例启动失败。
-#   教师部署时按需补 neo4j/mongo 服务 (或把这两个后端的 NEO4J_URI/MONGODB_URI 改成可达地址)。
 #
 # 单独 apply 方式：
 #   kubectl apply -f deploy/k8s/app/crowd-api-backends.yaml
@@ -53,9 +52,9 @@ data:
   redis-port: "6379"
   kafka-bootstrap: "kafka-svc.bigdata-infra-mxk.svc.sspu.local:9092"
   hbase-zk-quorum: "zookeeper-svc.bigdata-infra-mxk.svc.sspu.local:2181"
-  # TODO: 确认公用 ns 是否部署 neo4j / mongo；未部署时这两个后端实例会启动失败
+  # 公用层 neo4j/mongo 由 neo4j-mongodb.yaml 部署
   neo4j-uri: "bolt://neo4j-svc.bigdata-infra-mxk.svc.sspu.local:7687"
-  mongodb-uri: "mongodb://mongodb-svc.bigdata-infra-mxk.svc.sspu.local:27017"
+  mongodb-uri: "mongodb://root:root@mongodb-svc.bigdata-infra-mxk.svc.sspu.local:27017"
 
 ---
 # ===== 共享 Secret (密码；生产环境应改用 sealed-secrets / external-secret) =====
@@ -317,8 +316,7 @@ spec:
 
 # ============================================================
 # 3) Neo4j 后端实例
-# TODO: 需要公用 ns 部署 neo4j 服务，否则实例启动失败 (NEO4J_URI 连不上)
-# 教师可改 NEO4J_URI 指向可达的 neo4j 实例后再 apply 本段
+# 公用层 neo4j/mongo 由 neo4j-mongodb.yaml 部署
 # ============================================================
 ---
 apiVersion: v1
@@ -407,7 +405,7 @@ spec:
                 configMapKeyRef:
                   name: db-course-backends-config
                   key: redis-port
-            # TODO: 公用 ns 默认无 neo4j，需教师先部署 neo4j 或改为可达地址
+            # 公用层 neo4j/mongo 由 neo4j-mongodb.yaml 部署
             - name: NEO4J_URI
               valueFrom:
                 configMapKeyRef:
@@ -446,8 +444,7 @@ spec:
 
 # ============================================================
 # 4) Mongo 后端实例
-# TODO: 需要公用 ns 部署 mongodb 服务，否则实例启动失败 (MONGODB_URI 连不上)
-# 教师可改 MONGODB_URI 指向可达的 mongo 实例后再 apply 本段
+# 公用层 neo4j/mongo 由 neo4j-mongodb.yaml 部署
 # ============================================================
 ---
 apiVersion: v1
@@ -536,7 +533,7 @@ spec:
                 configMapKeyRef:
                   name: db-course-backends-config
                   key: redis-port
-            # TODO: 公用 ns 默认无 mongodb，需教师先部署 mongo 或改为可达地址
+            # 公用层 neo4j/mongo 由 neo4j-mongodb.yaml 部署
             - name: MONGODB_URI
               valueFrom:
                 configMapKeyRef:

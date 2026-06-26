@@ -1,0 +1,264 @@
+# ===== 公用 ns (bigdata-infra-mxk) Neo4j + MongoDB 部署 =====
+#
+# 用途：为 crowd-api-backends.yaml 里的 crowd-api-neo4j / crowd-api-mongo 两个
+#       后端实例提供数据中间件 (公用 ns 此前只有 HBase/MySQL/Kafka/Redis)。
+#
+# 部署：
+#   kubectl apply -f deploy/k8s/app/neo4j-mongodb.yaml
+#
+# 凭证（教学环境固定值，与 crowd-api-backends.yaml 的 ConfigMap/Secret 对齐）：
+#   Neo4j:    user=neo4j password=password  (NEO4J_AUTH=neo4j/password)
+#   MongoDB:  root user=root password=root  (MONGODB_URI=mongodb://root:root@...)
+#
+# 选择 Mongo 启用 root 认证 (而非 --noauth) 的原因：
+#   1) mongo:7.x 镜像默认即要求认证，--keyFile/--noauth 在单机教学环境里反而需额外配置；
+#   2) 与 chart 学生层 tenant/mongo.yaml 行为一致（那里用 MONGO_INITDB_ROOT_*）；
+#   3) 连接串带凭证更规范，避免未来误把库暴露成无认证状态。
+#
+# StorageClass: nfs-client (与公用层其他 infra 一致)。
+# Node 亲和：preferred node-type=cpu (与公用层其他 infra 一致)。
+# ============================================================
+
+---
+# ===== Neo4j Service =====
+apiVersion: v1
+kind: Service
+metadata:
+  name: neo4j-svc
+  namespace: bigdata-infra-mxk
+  labels:
+    app: neo4j
+spec:
+  type: ClusterIP
+  ports:
+    - name: http
+      port: 7474
+      targetPort: 7474
+    - name: bolt
+      port: 7687
+      targetPort: 7687
+    - name: prometheus
+      port: 2004
+      targetPort: 2004
+  selector:
+    app: neo4j
+---
+# ===== Neo4j StatefulSet =====
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: neo4j
+  namespace: bigdata-infra-mxk
+  labels:
+    app: neo4j
+spec:
+  serviceName: neo4j-svc
+  replicas: 1
+  selector:
+    matchLabels:
+      app: neo4j
+  template:
+    metadata:
+      labels:
+        app: neo4j
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "2004"
+        prometheus.io/path: "/metrics"
+    spec:
+      affinity:
+        nodeAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              preference:
+                matchExpressions:
+                  - key: node-type
+                    operator: In
+                    values:
+                      - cpu
+      containers:
+        - name: neo4j
+          image: neo4j:5.14.0-community
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 7474
+              name: http
+            - containerPort: 7687
+              name: bolt
+            - containerPort: 2004
+              name: prometheus
+          env:
+            # 与 crowd-api-backends-secrets 的 neo4j-password=password 一致
+            - name: NEO4J_AUTH
+              value: "neo4j/password"
+            # 资源调小 (公用层共享，避免占满节点)；教学数据规模不需要 8G heap
+            - name: NEO4J_dbms_memory_heap_max__size
+              value: "1G"
+            - name: NEO4J_dbms_memory_heap_initial__size
+              value: "512M"
+            - name: NEO4J_dbms_memory_pagecache_size
+              value: "512M"
+            - name: NEO4J_dbms_databases_default__to__read__only
+              value: "false"
+            - name: NEO4J_dbms_security_procedures_unrestricted
+              value: "apoc.*,gds.*"
+            - name: NEO4J_dbms_security_auth__enabled
+              value: "true"
+            # 暴露 prometheus metrics on :2004
+            - name: NEO4J_server_metrics_prometheus_enabled
+              value: "true"
+            - name: NEO4J_server_metrics_prometheus_endpoint
+              value: "0.0.0.0:2004"
+          volumeMounts:
+            - name: data
+              mountPath: /data
+            - name: logs
+              mountPath: /logs
+          resources:
+            requests:
+              cpu: 500m
+              memory: 1Gi
+            limits:
+              cpu: 2000m
+              memory: 4Gi
+          livenessProbe:
+            tcpSocket:
+              port: 7687
+            initialDelaySeconds: 60
+            periodSeconds: 20
+            timeoutSeconds: 10
+          readinessProbe:
+            tcpSocket:
+              port: 7687
+            initialDelaySeconds: 30
+            periodSeconds: 15
+            timeoutSeconds: 5
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes:
+          - ReadWriteOnce
+        storageClassName: nfs-client
+        resources:
+          requests:
+            storage: 10Gi
+    - metadata:
+        name: logs
+      spec:
+        accessModes:
+          - ReadWriteOnce
+        storageClassName: nfs-client
+        resources:
+          requests:
+            storage: 10Gi
+
+---
+# ===== MongoDB Service =====
+apiVersion: v1
+kind: Service
+metadata:
+  name: mongodb-svc
+  namespace: bigdata-infra-mxk
+  labels:
+    app: mongodb
+spec:
+  type: ClusterIP
+  ports:
+    - name: mongodb
+      port: 27017
+      targetPort: 27017
+  selector:
+    app: mongodb
+---
+# ===== MongoDB StatefulSet =====
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: mongodb
+  namespace: bigdata-infra-mxk
+  labels:
+    app: mongodb
+spec:
+  serviceName: mongodb-svc
+  replicas: 1
+  selector:
+    matchLabels:
+      app: mongodb
+  template:
+    metadata:
+      labels:
+        app: mongodb
+      annotations:
+        # 内置 mongod 不暴露 prometheus 端口；若需采集，另部 mongodb-exporter sidecar
+        # 并把 port 改成 9216。此处保留 annotation 占位以便 exporter 接入。
+        prometheus.io/scrape: "false"
+        prometheus.io/port: "9216"
+        prometheus.io/path: "/metrics"
+    spec:
+      affinity:
+        nodeAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              preference:
+                matchExpressions:
+                  - key: node-type
+                    operator: In
+                    values:
+                      - cpu
+      containers:
+        - name: mongodb
+          image: mongo:7.0.4
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 27017
+              name: mongodb
+          env:
+            # 启用 root 认证 (方案 a)；与 crowd-api-mongo 的
+            # MONGODB_URI=mongodb://root:root@mongodb-svc...:27017 对齐
+            - name: MONGO_INITDB_DATABASE
+              value: "crowd"
+            - name: MONGO_INITDB_ROOT_USERNAME
+              value: "root"
+            - name: MONGO_INITDB_ROOT_PASSWORD
+              value: "root"
+          volumeMounts:
+            - name: data
+              mountPath: /data/db
+          resources:
+            requests:
+              cpu: 500m
+              memory: 1Gi
+            limits:
+              cpu: 2000m
+              memory: 4Gi
+          livenessProbe:
+            exec:
+              command:
+                - mongosh
+                - --eval
+                - "db.adminCommand('ping')"
+            initialDelaySeconds: 60
+            periodSeconds: 20
+            timeoutSeconds: 15
+            failureThreshold: 5
+          readinessProbe:
+            exec:
+              command:
+                - mongosh
+                - --eval
+                - "db.adminCommand('ping')"
+            initialDelaySeconds: 30
+            periodSeconds: 15
+            timeoutSeconds: 15
+            failureThreshold: 5
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes:
+          - ReadWriteOnce
+        storageClassName: nfs-client
+        resources:
+          requests:
+            storage: 10Gi
