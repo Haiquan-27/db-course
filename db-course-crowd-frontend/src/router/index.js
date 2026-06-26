@@ -52,6 +52,12 @@ const routes = [
     meta: { title: '页面热力图' }
   },
   {
+    path: '/dashboard/my-data',
+    name: 'MyDataBoard',
+    component: () => import('../views/dashboard/MyDataBoard.vue'),
+    meta: { title: '我的数据量' }
+  },
+  {
     path: '/benchmark',
     name: 'StorageBenchmark',
     component: () => import('../views/StorageBenchmark.vue'),
