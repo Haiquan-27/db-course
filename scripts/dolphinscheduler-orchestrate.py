@@ -111,18 +111,20 @@ def _student_suffix(student_id):
 # getters replace that single constant with per-student URLs.
 
 def get_kafka_raw_topic():
-    # Naming convention from the plan: track-raw-<id> (dash separator).
-    return f"track-raw-{SID}" if SID else "track-raw"
+    # Kafka topic is shared — dining-api's Flume sidecar writes to "track-raw"
+    # (shared), so all Spark/Flink jobs read from the shared topic.
+    return "track-raw"
 
 def get_kafka_clean_topic():
-    return f"track-clean-{SID}" if SID else "track-clean"
+    return "track-clean"
 
 def get_mysql_db_crowd():
-    # MySQL db names cannot contain '-' so we use underscore: db_course_crowd_<id>.
+    # Write target — student-specific (crowd results).
     return f"db_course_crowd{_student_suffix(SID)}"
 
 def get_mysql_db_dining():
-    return f"db_course_dining{_student_suffix(SID)}"
+    # Read source — shared (dining-api writes here, all students read from it).
+    return "db_course_dining"
 
 def get_mysql_url_crowd():
     # MySQL is shared; per-student isolation is the *database name* in the URL.
