@@ -39,8 +39,9 @@ PROJECT_PREFIX = os.environ.get("DS_PROJECT_PREFIX", "db-course")
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 ORCHESTRATE_SCRIPT = os.path.join(SCRIPT_DIR, "dolphinscheduler-orchestrate.py")
 
-# Default tenant for student users (DS ships a "default" tenant out of the box).
-DS_TENANT_ID = int(os.environ.get("DS_TENANT_ID", "1"))
+# Default tenant for student users. DS 3.3 accepts tenantId=-1 (admin uses -1 too);
+# the tenant dir is only touched on resource.storage.type != NONE, which is now LOCAL.
+DS_TENANT_ID = int(os.environ.get("DS_TENANT_ID", "-1"))
 
 # Initial password for student DS accounts (DS 3.3 requires non-empty).
 # Students should change it on first login. Override via DS_STUDENT_INIT_PASSWORD env.
@@ -112,36 +113,34 @@ def find_project_by_name(project_name):
 
 
 def grant_project_to_user(project_code, user_id):
-    """Grant a project to a user.
+    """Grant a project to a user (DolphinScheduler 3.3).
 
-    DolphinScheduler 3.2 has a few grant surfaces and the exact endpoint can
-    vary between point releases. We try the documented paths in order and
-    degrade gracefully (try/except + clear log) so onboarding is never blocked
-    by a DS version mismatch — the project will still be usable by admins.
+    DS 3.3 exposes a single canonical grant endpoint:
+        POST /users/grant-project-by-code
+            userId=<user_id>&projectCode=<project_code>&perm=7
+    perm=7 = AUTHORIZE_WRITABLE_PERM (read + write). We do not probe legacy
+    fallback endpoints (/projects/<code>/grant, /projects/grant) because they
+    don't exist in 3.3 and would only produce confusing failure logs.
 
-    Returns True on the first successful grant, False if every attempt failed.
+    Returns True on success, False if the grant failed.
     """
-    attempts = [
-        # 1. /projects/{code}/grant — explicit grant endpoint (DS 3.2 GA).
-        ("POST", f"/projects/{project_code}/grant", {"userId": user_id}),
-        # 2. /projects/grant — some 3.x builds take code in the body.
-        ("POST", "/projects/grant", {"projectCode": project_code, "userId": user_id}),
-        # 3. /user/update — re-PUT the user with projectCodes appended (rare).
-        #    Skipped: would clobber existing grants; left as a comment.
-    ]
-    for method, path, payload in attempts:
-        try:
-            res = api(method, path, data=payload)
-            if res.get("code") == 0:
-                print(f"  [grant] OK via {method} {path}: userId={user_id}, projectCode={project_code}")
-                return True
-            # Log and try the next variant; DS returns non-zero codes for
-            # unknown endpoints which we treat as "try next".
-            print(f"  [grant] {method} {path} -> code={res.get('code')} {_short(res.get('msg'))}")
-        except Exception as e:
-            print(f"  [grant] {method} {path} raised {e}")
-    print(f"  [grant] WARNING: no grant variant succeeded (DS version mismatch?).")
-    print(f"  [grant] Admin can grant manually in DS UI: project code={project_code} → user id={user_id}.")
+    method = "POST"
+    path = "/users/grant-project-by-code"
+    payload = {
+        "userId": user_id,
+        "projectCode": project_code,
+        "perm": 7,  # AUTHORIZE_WRITABLE_PERM
+    }
+    try:
+        res = api(method, path, data=payload)
+        if res.get("code") == 0:
+            print(f"  [grant] OK via {method} {path}: userId={user_id}, projectCode={project_code}, perm=7")
+            return True
+        print(f"  [grant] {method} {path} -> code={res.get('code')} {_short(res.get('msg'))}")
+    except Exception as e:
+        print(f"  [grant] {method} {path} raised {e}")
+    print(f"  [grant] WARNING: grant failed. Admin can grant manually in DS UI:")
+    print(f"  [grant]   project code={project_code} → user id={user_id} (perm=7).")
     return False
 
 
@@ -193,7 +192,7 @@ def main():
         print(f"[dry-run] user    = {username}")
         print(f"[dry-run] project = {project}")
         print(f"[dry-run] tenant  = {DS_TENANT_ID}")
-        print(f"[dry-run] would grant project to user (DS 3.2 /projects/<code>/grant)")
+        print(f"[dry-run] would grant project to user (DS 3.3 /users/grant-project-by-code)")
         print(f"[dry-run] would call: {sys.executable} {ORCHESTRATE_SCRIPT} --student-id {sid} --skip-schedule")
         if not DS_TOKEN:
             print("[WARN] DS_TOKEN not set in environment; only dry-run is possible.")
