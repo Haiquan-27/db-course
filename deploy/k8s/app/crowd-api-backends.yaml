@@ -21,8 +21,8 @@
 #
 # 数据中间件可达性：
 #   - hbase / mysql 后端：连公用 ns 的 mysql-svc / HBase (ZK zookeeper-svc)。
-#   - neo4j 后端：公用层 neo4j/mongo 由 neo4j-mongodb.yaml 部署 (neo4j-svc.bigdata-infra-mxk)。
-#   - mongo 后端：同上，公用层 mongodb-svc.bigdata-infra-mxk (root:root)。
+#   - neo4j 后端：复用现有公用 neo4j (Service=graphdb-svc.bigdata-infra-mxk, NEO4J_AUTH=neo4j/password)。
+#   - mongo 后端：复用现有公用 mongo (mongodb-svc, user=admin/pass=mongodb123)。
 #
 # 依赖：本文件自带 ConfigMap (db-course-backends-config) 与 Secret (db-course-backends-secrets)，
 #   避免依赖只在学生 ns (db-course-<id>) 才存在的 db-course-config / db-course-secrets。
@@ -52,9 +52,9 @@ data:
   redis-port: "6379"
   kafka-bootstrap: "kafka-svc.bigdata-infra-mxk.svc.sspu.local:9092"
   hbase-zk-quorum: "zookeeper-svc.bigdata-infra-mxk.svc.sspu.local:2181"
-  # 公用层 neo4j/mongo 由 neo4j-mongodb.yaml 部署
-  neo4j-uri: "bolt://neo4j-svc.bigdata-infra-mxk.svc.sspu.local:7687"
-  mongodb-uri: "mongodb://root:root@mongodb-svc.bigdata-infra-mxk.svc.sspu.local:27017"
+  # 复用现有公用 neo4j (Service=graphdb-svc, pwd=password) / mongo (user=admin/mongodb123)
+  neo4j-uri: "bolt://graphdb-svc.bigdata-infra-mxk.svc.sspu.local:7687"
+  mongodb-uri: "mongodb://admin:mongodb123@mongodb-svc.bigdata-infra-mxk.svc.sspu.local:27017"
 
 ---
 # ===== 共享 Secret (密码；生产环境应改用 sealed-secrets / external-secret) =====

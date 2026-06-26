@@ -42,6 +42,10 @@ ORCHESTRATE_SCRIPT = os.path.join(SCRIPT_DIR, "dolphinscheduler-orchestrate.py")
 # Default tenant for student users (DS ships a "default" tenant out of the box).
 DS_TENANT_ID = int(os.environ.get("DS_TENANT_ID", "1"))
 
+# Initial password for student DS accounts (DS 3.3 requires non-empty).
+# Students should change it on first login. Override via DS_STUDENT_INIT_PASSWORD env.
+DS_STUDENT_INIT_PASSWORD = os.environ.get("DS_STUDENT_INIT_PASSWORD", "dbcourse123")
+
 ctx = ssl.create_default_context()
 ctx.check_hostname = False
 ctx.verify_mode = ssl.CERT_NONE
@@ -205,9 +209,9 @@ def main():
         print(f"  user already exists (id={existing_user.get('id')}) — skipping create")
         user_id = existing_user.get("id")
     else:
-        r = api("POST", "/users/create-or-update", data={
+        r = api("POST", "/users/create", data={
             "userName": username,
-            "userPassword": "",          # DS will generate / require reset on first login
+            "userPassword": DS_STUDENT_INIT_PASSWORD,  # initial password (DS 3.3 requires non-empty)
             "tenantId": DS_TENANT_ID,
             "email": f"{username}@db-course.local",
             "phone": "",
