@@ -171,7 +171,7 @@ HBase / MySQL / Neo4j / Mongo
 | Neo4j | `neo4j` | `crowd-api-neo4j` | `neo4j` | Neo4j（公用或学生 ns 私有，可配置） |
 | Mongo | `mongo` | `crowd-api-mongo` | `mongo` | MongoDB（公用或学生 ns 私有，可配置） |
 
-> 想做"学生私有 vs 公用"对比：把 `crowd-api-neo4j` / `crowd-api-mongo` 的环境变量（如 `NEO4J_URI` / `MONGO_URI`）指向学生 ns 的私有实例 FQDN（见 [连接串](./connection-strings.md#4-学生独立-ns-中间件连接串)），重启对应 Deployment。
+> 想做"私有 vs 公用"对比：把 `crowd-api-neo4j` / `crowd-api-mongo` 的环境变量（如 `NEO4J_URI` / `MONGO_URI`）指向对应实例 FQDN（见 [连接串](./connection-strings.md#2-fqdn)），重启对应 Deployment。
 
 ### 5.4 命令行验证
 
@@ -234,7 +234,7 @@ kubectl exec hdfs-namenode-0 -n bigdata-infra-mxk -- \
 
 ### 6.4 在 DolphinScheduler 编排 workflow
 
-在 project `db-course-t01` 中新建 workflow，添加 **SHELL 任务**，任务脚本里写 `spark-submit` 或 `flink run` 命令。完整命令模板见 [`connection-strings.md`](./connection-strings.md#6-spark-submit-完整模板)。
+在 project `db-course-t01` 中新建 workflow，添加 **SHELL 任务**，任务脚本里写 `spark-submit` 或 `flink run` 命令。完整命令模板见 [`connection-strings.md`](./connection-strings.md#6-spark-submit)。
 
 关键提示：
 
@@ -322,7 +322,7 @@ Kafka topic `track-raw-t01` 与 DolphinScheduler project `db-course-t01` 视情�
   kubectl -n bigdata-infra-mxk get deploy,svc -l app=crowd-api
   # 应看到 crowd-api-hbase / mysql / neo4j / mongo 四套
   ```
-- 检查 nginx-strategy 是否包含 `$http_x_db_backend` → upstream 映射（见 [连接串 §3](./connection-strings.md#3-前端数据库后端切换x-db-backend-header)）。
+- 检查 nginx-strategy 是否包含 `$http_x_db_backend` → upstream 映射（见 [连接串 §4](./connection-strings.md#4-x-db-backend-header-id)）。
 - 手动带 header 验证：`curl -H "X-DB-Backend: neo4j" https://crowd.cdp.bbt.sspu.edu.cn/api/v1/crowd/packets`。
 
 ### 8.6 init hooks Job 失败

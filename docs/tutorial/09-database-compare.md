@@ -467,7 +467,7 @@ WHERE ad_id = ?;
 |------|------|------|
 | 切换前端下拉后延迟无变化 | nginx 未按 header 路由 | 检查 `deploy/k8s/nginx-strategy/` 的 `map $http_x_db_backend`；浏览器 DevTools 看 Request Headers 是否带 `X-DB-Backend` |
 | Neo4j 后端返回空 | 图未构建 | 跑 `neo4j-graph-build` workflow（见 [教程 10](10-bigdata-pipeline-walkthrough.md) 阶段 5） |
-| Mongo 后端连不上学生私有实例 | crowd-api-mongo 默认连公用 Mongo | 改 `crowd-api-mongo` 的 `MONGODB_URI` 指向学生 ns FQDN（见 [连接串](../deployment/connection-strings.md#4-学生独立-ns-中间件连接串)） |
+| Mongo 后端连不上 | crowd-api-mongo 默认连公用 Mongo | 改 `crowd-api-mongo` 的 `MONGODB_URI` 指向 FQDN（见 [连接串](../deployment/connection-strings.md#2-fqdn)） |
 | MySQL-graph 报"表不存在" | `t_user_graph_edge` 未灌数 | 由 `neo4j-graph-build` 同时回写，或手动从 CO_VISIT 关系导出 |
 | HBase 查询返回 0 | RowKey 前缀对不上 | 确认 `reverseCrowdId()` 与 Spark `CrowdComputeJob` 写入的 RowKey 反转规则一致 |
 

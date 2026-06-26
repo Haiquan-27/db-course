@@ -3,9 +3,9 @@
 > 目标：**端到端走通**"数据生成 → 业务写入 → 日志采集 → 消息缓冲 → 流式 ETL → 批处理 → 人群包落库 → 服务展示"的完整大数据链路，理解每个阶段**做什么、数据形态如何变化、在哪验证**。本教程把前 9 篇串成一条流水线。
 
 !!! tip "前置条件"
-    - 完成教程 1 的集群 onboarding（你有 namespace `db-course-<sso>` 与 DS project `db-course-<sso>`）。
-    - 公用层（`bigdata-infra-mxk`）的 hdfs/yarn/kafka/hbase/zookeeper/dolphinscheduler 已 Ready。
-    - 拿到自己的 SSO（示例统一用 `t01`，请替换成你自己的）。
+    - 完成教程 1 的集群 onboarding（你有 DS project `db-course-<id>` 与命名资源）。
+    - 公用层（`bigdata-infra-mxk`）的全部中间件已 Ready。
+    - 拿到自己的 ID（示例统一用 `t01`，请替换成你自己的）。
 
 ---
 
@@ -53,12 +53,12 @@ flowchart LR
 | ① 生成 | HTTP 请求（page_view/click/order/pay 等事件） | data-generator（Node.js） |
 | ② 业务写入 | 关系表行（`t_order`/`t_user`）+ 日志行（JSON 一行） | dining-api → MySQL + `events.log` |
 | ③ 采集 | Flume Event（headers + body 字节） | Flume sidecar |
-| ④ 消息 | Kafka record（key/value 字节，topic=`track-raw-<sso>`） | Kafka |
+| ④ 消息 | Kafka record（key/value 字节，topic=`track-raw-<id>`） | Kafka |
 | ⑤ 流式 ETL | HDFS 文件（JSON 文本，按 `yyyyMMdd/HH` 分桶） | Flink on YARN → HDFS |
 | ⑥ 批 ODS | Hive 表（`ods.ods_track_event`，ORC+SNAPPY，分区 `dt/hour`） | Spark on YARN → Hive |
 | ⑦ 维表同步 | Hive 表（`ods.t_restaurant/t_menu_item/t_order`，ORC） | Spark MySQLToOdsJob → Hive |
 | ⑧ 标签计算 | Hive 表（`dws.dws_user_tag`，50+ 列宽表，分区 `dt`） | Spark TagExtractionJob → Hive |
-| ⑨ 人群包 | Hive ADS（`ads.ads_crowd_packet`）+ HBase（`crowd:<sso>_packet`）+ MySQL（`t_crowd_meta`） | Spark CrowdComputeJob → 三 sink |
+| ⑨ 人群包 | Hive ADS（`ads.ads_crowd_packet`）+ HBase（`crowd:<id>_packet`）+ MySQL（`t_crowd_meta`） | Spark CrowdComputeJob → 三 sink |
 | ⑩ 图构建 | Neo4j 节点（User/Restaurant）+ 关系（CO_VISIT/CO_TASTE） | Neo4j GraphBuildJob → Neo4j |
 | ⑪ 服务读取 | REST JSON 响应 | crowd-api → 前端 |
 
@@ -118,7 +118,7 @@ kubectl -n bigdata-infra-mxk exec deploy/dining-api -- \
 
 **做什么**：dining-api 处理前端业务请求，做两件事：
 
-1. **业务数据落 MySQL**（库 `db_course_dining_<sso>`）：`t_user` / `t_restaurant` / `t_menu_item` / `t_order` / `t_order_item` 等。
+1. **业务数据落 MySQL**（库 `db_course_dining_<id>`）：`t_user` / `t_restaurant` / `t_menu_item` / `t_order` / `t_order_item` 等。
 2. **行为埋点写日志**：通过 `@TrackEventLog` 注解 + Logback，把 page_view/click/search/cart/order/pay 等事件追加到 `/var/log/db-course/track/events.log`（一行一个 JSON）。
 
 **关键设计**：dining 与 crowd 两个系统之间**唯一**的耦合点就是这个日志文件——模拟工业界"业务/分析解耦"。
@@ -146,7 +146,7 @@ kubectl -n bigdata-infra-mxk exec deploy/dining-api -- \
 
 ## 4. 阶段 3: 日志采集（Flume sidecar → Kafka）
 
-**做什么**：dining-api Pod 内的 **Flume sidecar 容器**（同名 `flume`）tail `events.log`，把每行作为一个 Event 推到 Kafka topic `track-raw-<sso>`。
+**做什么**：dining-api Pod 内的 **Flume sidecar 容器**（同名 `flume`）tail `events.log`，把每行作为一个 Event 推到 Kafka topic `track-raw-<id>`。
 
 **在哪看**：
 
@@ -170,7 +170,7 @@ a1.channels.c1.type = file
 a1.channels.c1.checkpoint = /opt/flume/checkpoint
 a1.channels.c1.dataDirs = /opt/flume/data
 
-# Sink: KafkaSink → topic track-raw-<sso>
+# Sink: KafkaSink → topic track-raw-<id>
 a1.sinks.k1.type = org.apache.flume.sink.kafka.KafkaSink
 a1.sinks.k1.kafka.bootstrap.servers = kafka-svc.bigdata-infra-mxk.svc.sspu.local:9092
 a1.sinks.k1.kafka.topic = track-raw-t01
@@ -193,13 +193,13 @@ kubectl -n bigdata-infra-mxk exec deploy/kafka -- bash -c \
 **数据形态变化**：日志行 → Flume Event（headers + body 字节）→ Kafka record（key/value）。
 
 !!! warning "本地 vs 集群的 Flume 差异"
-    `config/flume-track.conf`（独立 spooldir 版）读**目录**里的已完工文件，bootstrap 写 `localhost:9092`，topic 是 `track-raw`（无 sso 后缀）——仅供本地 standalone 调试。集群部署的 sidecar 用 TAILDIR 读**文件**增量，topic 是 `track-raw-<sso>`（带 sso 隔离）。
+    `config/flume-track.conf`（独立 spooldir 版）读**目录**里的已完工文件，bootstrap 写 `localhost:9092`，topic 是 `track-raw`（无 id 后缀）——仅供本地 standalone 调试。集群部署的 sidecar 用 TAILDIR 读**文件**增量，topic 是 `track-raw-<id>`（带 id 隔离）。
 
 ---
 
 ## 5. 阶段 4: 流式 ETL（Flink on YARN）
 
-**做什么**：Flink 作业消费 Kafka `track-raw-<sso>`，做 enrich（UA 解析、IP→城市）、去重、聚合，落到多个 sink（HDFS / Kafka clean topic / Redis / MySQL 实时统计）。
+**做什么**：Flink 作业消费 Kafka `track-raw-<id>`，做 enrich（UA 解析、IP→城市）、去重、聚合，落到多个 sink（HDFS / Kafka clean topic / Redis / MySQL 实时统计）。
 
 **在哪看**：`db-course-flink/src/main/java/com/db/course/flink/`，入口 `TrackEventEtlJob.java`。
 
@@ -235,6 +235,7 @@ flink run -m yarn-cluster -d -p 4 -yjm 1024 -ytm 2048 -yqu root.default \
   --output-path hdfs://hdfs-namenode-svc.bigdata-infra-mxk.svc.sspu.local:9000/db-course/t01/warehouse/ods/track_event \
   --start-position group-offsets \
   --group-id flink-track-etl-t01 \
+  --student-id t01 \
   --mysql-url "jdbc:mysql://mysql-svc.bigdata-infra-mxk.svc.sspu.local:3306/db_course_crowd_t01" \
   --mysql-user root --mysql-password root
 ```
@@ -300,7 +301,7 @@ CF: cf
 
 ### 6.4 spark-submit 模板（提交到公用 YARN）
 
-完整模板见 [`connection-strings.md` §6](../deployment/connection-strings.md#6-spark-submit-完整模板)。以 `CrowdComputeJob` 为例：
+完整模板见 [`connection-strings.md` §6](../deployment/connection-strings.md#6-spark-submit)。以 `CrowdComputeJob` 为例：
 
 ```bash
 spark-submit --master yarn --deploy-mode cluster \
@@ -314,6 +315,7 @@ spark-submit --master yarn --deploy-mode cluster \
   --class com.db.course.spark.CrowdComputeJob \
   hdfs://hdfs-namenode-svc.bigdata-infra-mxk.svc.sspu.local:9000/db-course/t01/jars/db-course-spark.jar \
   --dt $(date +%Y%m%d) \
+  --student-id t01 \
   --hbase-namespace crowd \
   --hbase-table t01_packet \
   --mysql-url "jdbc:mysql://mysql-svc.bigdata-infra-mxk.svc.sspu.local:3306/db_course_crowd_t01?useSSL=false&serverTimezone=Asia/Shanghai" \
@@ -335,7 +337,7 @@ EOF
 # 3. MySQL 元数据
 kubectl -n bigdata-infra-mxk exec deploy/mysql -- \
   mysql -uroot -proot db_course_crowd_t01 -e \
-  "SELECT crowd_id, name, user_count, storage_type FROM t_crowd_meta ORDER BY create_time DESC LIMIT 5;"
+  "SELECT crowd_id, name, user_count, storage_type FROM t_crowd_meta ORDER BY gen_time DESC LIMIT 5;"
 ```
 
 **数据形态变化**：Hive ORC 宽表 → HBase 列族行（RowKey 反转 + salt）+ Hive ADS + MySQL 元数据。
@@ -364,13 +366,14 @@ kubectl -n bigdata-infra-mxk cp db-course-neo4j/target/neo4j-graph-build-1.0.0.j
 kubectl -n bigdata-infra-mxk exec hdfs-namenode-0 -- \
   hdfs dfs -put /tmp/neo4j-graph-build-1.0.0.jar /db-course/t01/jars/
 
-# 在公用 ns 的一个有 java 8 的 Pod 内执行（Neo4j 驱动直连）
+# 在公用 ns 的一个有 java 8 的 Pod 内执行（Neo4j 驱动直连公用 Neo4j）
 kubectl -n bigdata-infra-mxk exec -it deploy/dolphinscheduler-worker -- bash -c '
   export JAVA_HOME=/usr/lib/jvm/java-1.8.0-openjdk-amd64
   hdfs dfs -get /db-course/t01/jars/neo4j-graph-build-1.0.0.jar /tmp/
   $JAVA_HOME/bin/java -jar /tmp/neo4j-graph-build-1.0.0.jar \
     --dt $(date +%Y%m%d) \
-    --neo4j-uri bolt://neo4j-svc.db-course-t01.svc.sspu.local:7687 \
+    --student-id t01 \
+    --neo4j-uri bolt://neo4j-svc.bigdata-infra-mxk.svc.sspu.local:7687 \
     --neo4j-user neo4j --neo4j-password password \
     --mysql-url "jdbc:mysql://mysql-svc.bigdata-infra-mxk.svc.sspu.local:3306/db_course_dining_t01"
 '
@@ -378,7 +381,7 @@ kubectl -n bigdata-infra-mxk exec -it deploy/dolphinscheduler-worker -- bash -c 
 
 ### 7.2 人群扩展（`CrowdExpandProcedure`）
 
-从种子人群包出发，沿 `CO_VISIT` 或 `CO_TASTE` 边做 N 度扩展，结果回写 HBase `crowd:<sso>_packet`（生成新的扩展人群包）。
+从种子人群包出发，沿 `CO_VISIT` 或 `CO_TASTE` 边做 N 度扩展，结果回写 HBase `crowd:<id>_packet`（生成新的扩展人群包）。
 
 ```bash
 # 调用图扩展（参数: seed_crowd_id depth type limit output_id）
@@ -389,10 +392,10 @@ java -cp neo4j-graph-build-1.0.0.jar com.db.course.neo4j.job.CrowdExpandProcedur
 **验证**：
 
 ```bash
-# 1. Neo4j 节点与边数
-kubectl -n db-course-t01 exec deploy/neo4j -- cypher-shell -u neo4j -p password \
-  "MATCH (n) RETURN labels(n)[0] AS type, COUNT(*) AS cnt ORDER BY cnt DESC;"
-kubectl -n db-course-t01 exec deploy/neo4j -- cypher-shell -u neo4j -p password \
+# 1. Neo4j 节点与边数（公用 Neo4j，按 student_id 隔离）
+kubectl -n bigdata-infra-mxk exec deploy/neo4j -- cypher-shell -u neo4j -p password \
+  "MATCH (n) WHERE n.student_id='t01' RETURN labels(n)[0] AS type, COUNT(*) AS cnt ORDER BY cnt DESC;"
+kubectl -n bigdata-infra-mxk exec deploy/neo4j -- cypher-shell -u neo4j -p password \
   "MATCH ()-[r]->() RETURN type(r) AS rel, COUNT(*) AS cnt ORDER BY cnt DESC LIMIT 10;"
 
 # 2. 扩展后 HBase 里出现了新 crowd_id
@@ -413,7 +416,7 @@ EOF
 
 | 后端 | 读哪 | 服务接口 | Profile |
 |------|------|---------|---------|
-| HBase | `crowd:<sso>_packet` | `CrowdQueryService` | `hbase` |
+| HBase | `crowd:<id>_packet` | `CrowdQueryService` | `hbase` |
 | MySQL | `t_crowd_meta` / `t_crowd_user` | `CrowdQueryService` | `mysql` |
 | Neo4j | 节点 + CO_VISIT/CO_TASTE 边 | `GraphQueryService` | `neo4j` |
 | Mongo | `ad_creatives` 集合 | `AdCreativeReadService` | `mongo` |
@@ -450,7 +453,7 @@ done
 ### 9.1 DS 访问与项目
 
 - **URL**：`http://dolphinscheduler.bbt.sspu.edu.cn/dolphinscheduler`
-- **学生 project**：`db-course-<sso>`（onboarding 时由 `scripts/ds-onboard-student.py <sso>` 创建）
+- **学生 project**：`db-course-<id>`（onboarding 时由 `scripts/ds-onboard-student.py <id>` 创建）
 - **教师公用 project**：`bigdata-mxk`（`scripts/dolphinscheduler-orchestrate.py --clean` 部署整套）
 
 ### 9.2 公用层预置 workflow（教师侧）
@@ -481,7 +484,7 @@ done
 4. **跑批**：依次手动运行 `kafka-to-ods` → `tag-extraction` → `crowd-compute` → `neo4j-graph-build` → `crowd-expand`。
 5. **校验**：每步完成后用阶段 5/6/7 的验证命令检查产出。
 
-**SHELL 任务模板**（粘贴 spark-submit 命令即可，完整模板见 [`connection-strings.md` §6](../deployment/connection-strings.md#6-spark-submit-完整模板)）。
+**SHELL 任务模板**（粘贴 spark-submit 命令即可，完整模板见 [`connection-strings.md` §6](../deployment/connection-strings.md#6-spark-submit)）。
 
 !!! tip "DS API Token"
     DS API 鉴权用 token。学生侧脚本通过环境变量 `DS_URL` / `DS_TOKEN` 注入。若报 `token invalid`：在 DS UI 重新生成 token，再 `export DS_TOKEN=<new>` 后重跑 `ds-onboard-student.py`。
@@ -523,7 +526,7 @@ done
 # 而不是 mysql-svc:3306
 ```
 
-完整对照见 [`connection-strings.md` §4](../deployment/connection-strings.md#4-学生独立-ns-中间件连接串)。
+完整对照见 [`connection-strings.md` §5](../deployment/connection-strings.md#5)。
 
 ### 11.2 DNS 后缀是 `svc.sspu.local`，不是默认的 `cluster.local`
 
@@ -555,11 +558,11 @@ kubectl -n bigdata-infra-mxk exec hdfs-namenode-0 -- \
 
 **解决**：先跑 `mysql-to-ods-dim` 再跑 `tag-extraction`。
 
-### 11.5 HBase 表名带 sso 前缀
+### 11.5 HBase 表名带 id 前缀
 
 **症状**：CrowdComputeJob 写入失败或 crowd-api 查询返回空。
 
-**原因**：默认 `--hbase-table crowd_packet` 是公用命名空间下的总表；学生隔离用 `crowd:<sso>_packet`（namespace `crowd`，表名 `<sso>_packet`）。
+**原因**：默认 `--hbase-table crowd_packet` 是公用命名空间下的总表；学生隔离用 `crowd:<id>_packet`（namespace `crowd`，表名 `<id>_packet`）。
 
 **解决**：
 
@@ -594,10 +597,10 @@ kubectl -n bigdata-infra-mxk exec hdfs-namenode-0 -- \
 #!/bin/bash
 # 在公用 ns 的 dolphinscheduler-worker Pod 内执行
 set -e
-SSO=t01
+ID=t01
 DT=$(date +%Y%m%d)
 HDFS_NS=hdfs://hdfs-namenode-svc.bigdata-infra-mxk.svc.sspu.local:9000
-JARS=/db-course/$SSO/jars
+JARS=/db-course/$ID/jars
 
 # ① 数据生成（demo, 1000 用户）
 node /opt/data-generator/master-coordinator.js --profile demo --mode http &
@@ -612,12 +615,12 @@ sleep 60
 # ⑤ Spark 批：建表 → 维表 → ODS → 标签 → 人群包
 spark-sql -f config/hive-ddl.sql
 spark-submit --master yarn --deploy-mode cluster ... --class com.db.course.spark.MySQLToOdsJob $JARS/db-course-spark.jar --dt $DT
-spark-submit --master yarn --deploy-mode cluster ... --class com.db.course.spark.KafkaToOdsJob $JARS/db-course-spark.jar --dt $DT --topic track-raw-$SSO
+spark-submit --master yarn --deploy-mode cluster ... --class com.db.course.spark.KafkaToOdsJob $JARS/db-course-spark.jar --dt $DT --topic track-raw-$ID
 spark-submit --master yarn --deploy-mode cluster ... --class com.db.course.spark.TagExtractionJob $JARS/db-course-spark.jar --dt $DT
-spark-submit --master yarn --deploy-mode cluster ... --class com.db.course.spark.CrowdComputeJob $JARS/db-course-spark.jar --dt $DT --hbase-table ${SSO}_packet
+spark-submit --master yarn --deploy-mode cluster ... --class com.db.course.spark.CrowdComputeJob $JARS/db-course-spark.jar --dt $DT --student-id $ID --hbase-table ${ID}_packet
 
 # ⑥ Neo4j 图构建
-$JAVA_HOME/bin/java -jar $JARS/neo4j-graph-build.jar --dt $DT --neo4j-uri bolt://neo4j-svc.db-course-$SSO.svc.sspu.local:7687 ...
+$JAVA_HOME/bin/java -jar $JARS/neo4j-graph-build.jar --dt $DT --neo4j-uri bolt://neo4j-svc.bigdata-infra-mxk.svc.sspu.local:7687 --student-id $ID ...
 
 # ⑦ 服务验证
 for b in hbase mysql neo4j mongo; do
