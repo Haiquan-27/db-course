@@ -61,6 +61,10 @@ object CrowdComputeJob {
       "jdbc:mysql://localhost:3306/db_course?useSSL=false&serverTimezone=Asia/Shanghai")
     val mysqlUser = parsedArgs.getOrElse("--mysql-user", "root")
     val mysqlPass = parsedArgs.getOrElse("--mysql-password", "root")
+    // student id is carried for logging/identification only; database isolation
+    // is by db name in --mysql-url (db_course_crowd_<id>). No student_id column.
+    val studentId = parsedArgs.getOrElse("--student-id", "")
+    val jobStartMs = System.currentTimeMillis()
 
     // derandomize: 4 hex chars for crowd ID
     val randomHex = Random.nextInt(0x10000).toHexString
@@ -278,6 +282,8 @@ object CrowdComputeJob {
       // Step 4: Write to Hive ads_crowd_packet table
       // =====================================================================
       writeToHive(spark, crowdResults, adsDb, dt)
+      // Total output rows = sum of per-crowd user counts (also what Hive/HBase received).
+      val totalOutputRows = crowdResults.map(_.count).sum
 
       // =====================================================================
       // Step 5: Write to HBase (graceful fallback on failure)
@@ -296,6 +302,28 @@ object CrowdComputeJob {
       updateCrowdMetaInMysql(crowdResults, dt, mysqlUrl, mysqlUser, mysqlPass)
 
       println(s"[CrowdComputeJob] Successfully completed for dt=$dt")
+
+      // =====================================================================
+      // Step 7: Record one row in t_job_run_stats (non-fatal on failure)
+      // =====================================================================
+      val durationMs = System.currentTimeMillis() - jobStartMs
+      val summary = JobRunStatsWriter.summaryJson(
+        "student_id" -> studentId,
+        "crowd_types" -> crowdResults.size,
+        "hive_db" -> adsDb,
+        "hbase_table" -> hbaseNsTable,
+        "finished_at" -> JobRunStatsWriter.nowTs
+      )
+      JobRunStatsWriter.insertJobRunStats(
+        JobRunStatsWriter.openConnection(mysqlUrl, mysqlUser, mysqlPass),
+        jobName = "CrowdComputeJob",
+        dt = dt,
+        inputRows = totalUsers,
+        outputRows = totalOutputRows,
+        targetStore = "hive/hbase",
+        durationMs = durationMs,
+        summary = summary
+      )
 
     } finally {
       if (userTags != null) userTags.unpersist()
