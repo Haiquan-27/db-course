@@ -1,9 +1,9 @@
-# 教程 10: 大数据全流程实操
+# 教程 3: 大数据全流程实操
 
 > 目标：**端到端走通**"数据生成 → 业务写入 → 日志采集 → 消息缓冲 → 流式 ETL → 批处理 → 人群包落库 → 服务展示"的完整大数据链路，理解每个阶段**做什么、数据形态如何变化、在哪验证**。本教程把前 9 篇串成一条流水线。
 
 !!! tip "前置条件"
-    - 完成教程 1 的集群 onboarding（你有 DS project `db-course-<id>` 与命名资源）。
+    - 完成教程 1 的环境验证（你有 DS project `db-course-<id>` 与命名资源）。
     - 公用层（`bigdata-infra-mxk`）的全部中间件已 Ready。
     - 拿到自己的 ID（示例统一用 `t01`，请替换成你自己的）。
 
@@ -412,7 +412,7 @@ EOF
 
 **做什么**：公用层 4 个 `crowd-api-{hbase,mysql,neo4j,mongo}` 实例从各自存储读出结果，对外暴露统一 REST API；前端通过 `X-DB-Backend` header 切换后端对比。
 
-**对应关系**（详见 [教程 9](09-database-compare.md)）：
+**对应关系**（详见 [教程 2](02-database-compare.md)）：
 
 | 后端 | 读哪 | 服务接口 | Profile |
 |------|------|---------|---------|
@@ -440,7 +440,7 @@ for b in hbase mysql; do
 done
 ```
 
-**前端操作**：在 crowd-frontend（`https://<id>-crowd.cdp.bbt.sspu.edu.cn`）顶部下拉切换后端，做查询/导出/扩展，对比响应。详细对比实验见 [教程 9](09-database-compare.md) §6。
+**前端操作**：在 crowd-frontend（`https://<id>-crowd.cdp.bbt.sspu.edu.cn`）顶部下拉切换后端，做查询/导出/扩展，对比响应。详细对比实验见 [教程 2](02-database-compare.md) §6。
 
 **数据形态变化**：存储内部格式（HBase Cell / 关系行 / 图节点 / BSON 文档）→ 统一 REST JSON 响应。
 
@@ -637,8 +637,8 @@ echo "DONE"
 
 完成全流程跑通后：
 
-- 回到 [教程 9: 数据库特性对比实验](09-database-compare.md) 做更深入的对比实验，体会每段流水线"为什么用这个数据库"。
-- 阅读 [系统架构总览](../architecture/overview.md) 理解整体设计原则（Lambda 架构、跨系统解耦、`@Profile` 切换）。
+- 回到 [教程 2: 数据库对比实验](02-database-compare.md) 做更深入的对比实验，体会每段流水线"为什么用这个数据库"。
+- 阅读 [教程 7: 点餐平台](07-dining-platform.md) 了解系统 A，或 [系统架构总览](../architecture/overview.md) 了解整体设计 理解整体设计原则（Lambda 架构、跨系统解耦、`@Profile` 切换）。
 - 阅读 [Helm 多租户部署设计](../superpowers/specs/2026-06-24-helm-multi-tenant-deployment-design.md) 了解底层隔离机制。
 
 ---

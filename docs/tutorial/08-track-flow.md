@@ -1,4 +1,4 @@
-# 教程 3: 埋点数据流 — 浏览器到数据仓库的完整旅程
+# 教程 8: 埋点数据流 — 浏览器到数据仓库的完整旅程
 
 > 目标: 理解一条埋点事件从用户浏览器出发，经过 API → 日志 → Flume → Kafka → Flink → HDFS → Hive 的完整数据流。
 
@@ -488,4 +488,4 @@ docker exec db-course-redis redis-cli GET "track:counter:page_view:20260605" && 
 
 ## 下一步
 
-了解了完整数据流后，进入 [教程 4: Hive 数据仓库](04-hive-warehouse.md) 学习 ODS/DWD/DWS/ADS 四层架构。
+了解了完整数据流后，进入 [教程 9: Hive 数据仓库](09-hive-warehouse.md) 学习 ODS/DWD/DWS/ADS 四层架构。

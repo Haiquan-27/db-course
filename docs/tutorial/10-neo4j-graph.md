@@ -1,4 +1,4 @@
-# 教程 6: Neo4j 图扩展 — 图关系人群扩展
+# 教程 10: Neo4j 图扩展 — 图关系人群扩展
 
 > 目标: 理解 Neo4j 图模型设计、图构建流程、N度人群扩展算法，以及图数据库相比关系型数据库在关系查询上的优势。
 
@@ -425,4 +425,4 @@ mvn spring-boot:run -pl db-course-crowd \
 
 ## 下一步
 
-完成图扩展后，进入 [教程 7: 存储性能对比实验](07-storage-compare.md) 学习 @Profile 切换和 Benchmark。
+完成图扩展后，进入 [教程 2: 数据库对比实验](02-database-compare.md) 学习 @Profile 切换和 Benchmark。

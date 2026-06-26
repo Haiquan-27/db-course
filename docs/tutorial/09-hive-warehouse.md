@@ -1,4 +1,4 @@
-# 教程 4: Hive 数据仓库 — ODS/DWD/DWS/ADS 四层架构
+# 教程 9: Hive 数据仓库 — ODS/DWD/DWS/ADS 四层架构
 
 > 目标: 理解数据仓库的四层分层设计、各层表的用途、分区策略、存储格式选择，以及如何通过 SQL 查询各层数据。
 
@@ -471,4 +471,4 @@ parquet-tools schema /warehouse/ods/track_event/dt=20260605/hour=18/part-*.parqu
 
 ## 下一步
 
-完成数据仓库后，进入 [教程 5: Spark 人群计算](05-spark-crowd.md) 学习如何从 Hive 读取数据并计算人群包。
+完成数据仓库后，进入 [教程 4: Spark 人群计算](04-spark-crowd.md) 学习如何从 Hive 读取数据并计算人群包。

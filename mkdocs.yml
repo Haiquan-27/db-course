@@ -51,17 +51,17 @@ nav:
     - 模拟支付设计: superpowers/specs/2026-06-15-mock-payment-design.md
     - 模拟支付实现计划: superpowers/plans/2026-06-15-mock-payment.md
   - 教学实验:
-    - 01. 环境搭建: tutorial/01-setup.md
-    - 02. 点餐平台: tutorial/02-dining-platform.md
-    - 03. 埋点数据流: tutorial/03-track-flow.md
-    - 04. 数据仓库: tutorial/04-hive-warehouse.md
-    - 05. Spark 人群计算: tutorial/05-spark-crowd.md
-    - 06. Neo4j 图扩展: tutorial/06-neo4j-graph.md
-    - 07. 存储性能对比: tutorial/07-storage-compare.md
-    - 08. 数据生成器: tutorial/08-data-generator.md
-    - 09. 数据库特性对比: tutorial/09-database-compare.md
-    - 10. 大数据全流程实操: tutorial/10-bigdata-pipeline-walkthrough.md
-    - 11. 查看我的数据: tutorial/11-check-my-data.md
+    - 01. 系统概览与实验准备: tutorial/01-system-overview.md
+    - 02. 数据库对比实验: tutorial/02-database-compare.md
+    - 03. 大数据全流程实操: tutorial/03-bigdata-pipeline-walkthrough.md
+    - 04. Spark 人群计算: tutorial/04-spark-crowd.md
+    - 05. 数据生成器: tutorial/05-data-generator.md
+    - 06. 查看我的数据: tutorial/06-check-my-data.md
+    - 07. 点餐平台: tutorial/07-dining-platform.md
+    - 08. 埋点数据流: tutorial/08-track-flow.md
+    - 09. Hive 数据仓库: tutorial/09-hive-warehouse.md
+    - 10. Neo4j 图扩展: tutorial/10-neo4j-graph.md
+    - 11. 环境搭建与部署: tutorial/11-environment-setup.md
   - 部署与运维:
     - 使用手册: deployment/handbook.md
     - 中间件连接串: deployment/connection-strings.md

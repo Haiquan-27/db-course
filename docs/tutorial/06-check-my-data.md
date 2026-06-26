@@ -1,4 +1,4 @@
-# 教程 11: 查看我的数据
+# 教程 6: 查看我的数据
 
 > 目标：**一条命令看全自己在各存储中的数据量**——提交 spark/flink 作业后，直观确认数据已落库。
 
@@ -214,6 +214,6 @@ kubectl -n bigdata-infra-mxk exec deploy/neo4j -- cypher-shell -u neo4j -p passw
 
 ## 下一步
 
-- 回到 [教程 9: 数据库特性对比实验](09-database-compare.md) 对比不同数据库的性能
+- 回到 [教程 2: 数据库对比实验](02-database-compare.md) 对比不同数据库的性能
 - 阅读 [中间件连接串](../deployment/connection-strings.md) 了解所有连接串模板
-- 阅读 [教程 10: 大数据全流程实操](10-bigdata-pipeline-walkthrough.md) 理解数据从生成到展示的完整链路
+- 阅读 [教程 3: 大数据全流程实操](03-bigdata-pipeline-walkthrough.md) 理解数据从生成到展示的完整链路

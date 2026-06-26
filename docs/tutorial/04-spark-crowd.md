@@ -1,4 +1,4 @@
-# 教程 5: Spark 人群计算 — 标签提取与人群包生成
+# 教程 4: Spark 人群计算 — 标签提取与人群包生成
 
 > 目标: 理解 Spark 从 Hive 读取数据、提取用户标签、计算人群包、并通过 BulkLoad 写入 HBase 的完整流程。
 
@@ -573,4 +573,4 @@ curl "http://localhost:8081/api/benchmark/crowd-query?crowd_id=crowd_dinner_spic
 
 ## 下一步
 
-人群计算完成后，进入 [教程 6: Neo4j 图扩展](06-neo4j-graph.md) 学习图关系人群扩展。
+人群计算完成后，进入 [教程 10: Neo4j 图扩展](10-neo4j-graph.md) 学习图关系人群扩展。

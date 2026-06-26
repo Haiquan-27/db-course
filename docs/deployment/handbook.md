@@ -328,7 +328,7 @@ kubectl -n bigdata-infra-mxk exec <neo4j-pod> -- cypher-shell \
 
 - 检查 FQDN 后缀：本集群是 `svc.sspu.local`，**不是**默认的 `svc.cluster.local`。
 - 错误示例：Spark driver 里 `mysql-svc:3306` 解析失败 → 改成公用 MySQL FQDN `mysql-svc.bigdata-infra-mxk.svc.sspu.local:3306`。
-- 所有中间件都在公用 ns，FQDN 一律 `*.bigdata-infra-mxk.svc.sspu.local`（详见 [连接串 §2](./connection-strings.md#2-公用层连接串fqdn全租户共享)）。
+- 所有中间件都在公用 ns，FQDN 一律 `*.bigdata-infra-mxk.svc.sspu.local`（详见 [连接串 §2](./connection-strings.md#2-fqdn)）。
 - 在 Pod 内验证：`kubectl exec <pod> -n bigdata-infra-mxk -- nslookup mysql-svc.bigdata-infra-mxk.svc.sspu.local`
 
 ### 8.2 DolphinScheduler 鉴权失败
@@ -345,7 +345,7 @@ kubectl -n bigdata-infra-mxk exec <neo4j-pod> -- cypher-shell \
   # 应看到 crowd-api-hbase / mysql / neo4j / mongo 四套
   ```
 - 确认公用 Neo4j / MongoDB 已部署：`kubectl -n bigdata-infra-mxk get sts neo4j mongodb`（`crowd-api-neo4j` / `crowd-api-mongo` 依赖）。
-- 检查 nginx-strategy 是否包含 `$http_x_db_backend` → upstream 映射（见 [连接串 §4](./connection-strings.md#4-前端数据库后端切换x-db-backend-header--全局-id-机制)）。
+- 检查 nginx-strategy 是否包含 `$http_x_db_backend` → upstream 映射（见 [连接串 §4](./connection-strings.md#4-x-db-backend-header-id)）。
 - 手动带 header 验证：`curl -H "X-DB-Backend: neo4j" https://crowd.cdp.bbt.sspu.edu.cn/api/v1/crowd/packets`。
 
 ### 8.4 onboarding 命名资源初始化失败

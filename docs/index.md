@@ -148,17 +148,17 @@ mvn spring-boot:run -pl db-course-crowd -Dspring-boot.run.profiles=mysql-json   
 | [使用手册](deployment/handbook.md) | 教师部署、学生 onboarding（命名资源 + DS 账号）、数据库后端切换、作业提交、卸载、故障排查 |
 | [中间件连接串](deployment/connection-strings.md) | 公用 FQDN、4 个 crowd-api 实例、X-DB-Backend / X-Student-Id、按 `<id>` 命名隔离、spark/flink 提交模板 |
 | [设计规格说明书](specs.md) | 完整设计规格 (3130 行) |
-| [01. 环境搭建](tutorial/01-setup.md) | 前置条件、本地中间件、集群 onboarding、**数据库后端切换 + 全局 ID** |
-| [02. 点餐平台](tutorial/02-dining-platform.md) | 系统A API、数据库、缓存、埋点 SDK |
-| [03. 埋点数据流](tutorial/03-track-flow.md) | Flume→Kafka→Flink→HDFS→Hive 全链路 |
-| [04. 数据仓库](tutorial/04-hive-warehouse.md) | ODS/DWD/DWS/ADS 四层架构 |
-| [05. Spark 人群计算](tutorial/05-spark-crowd.md) | 标签提取、15 种人群包、BulkLoad |
-| [06. Neo4j 图扩展](tutorial/06-neo4j-graph.md) | 图模型、CO_VISIT、N 度扩展 |
-| [07. 存储性能对比](tutorial/07-storage-compare.md) | @Profile 切换、Benchmark API、性能分析 |
-| [08. 数据生成器](tutorial/08-data-generator.md) | 种子数据、马尔可夫链、Playwright 自动化 |
-| [09. 数据库特性对比实验](tutorial/09-database-compare.md) | 前端选择器 + HBase/MySQL/Neo4j/Mongo 底层差异 |
-| [10. 大数据全流程实操](tutorial/10-bigdata-pipeline-walkthrough.md) | 端到端走通 生成→采集→缓冲→ETL→批→落库→展示 |
-| [11. 查看我的数据](tutorial/11-check-my-data.md) | `student-data-volume.sh` + "我的数据量"看板 |
+| [01. 系统概览与实验准备](tutorial/01-system-overview.md) | 系统架构、我的资源、数据库后端切换、快速验证 |
+| [02. 数据库对比实验](tutorial/02-database-compare.md) | @Profile 切换 + Benchmark + HBase/MySQL/Neo4j/Mongo 深度对比 |
+| [03. 大数据全流程实操](tutorial/03-bigdata-pipeline-walkthrough.md) | 端到端走通 生成→采集→缓冲→ETL→批→落库→展示 |
+| [04. Spark 人群计算](tutorial/04-spark-crowd.md) | 标签提取、人群包计算、BulkLoad |
+| [05. 数据生成器](tutorial/05-data-generator.md) | 种子数据、马尔可夫链、Playwright 自动化 |
+| [06. 查看我的数据](tutorial/06-check-my-data.md) | `student-data-volume.sh` + "我的数据量"看板 |
+| [07. 点餐平台](tutorial/07-dining-platform.md) | 系统A API、数据库、缓存、埋点 SDK |
+| [08. 埋点数据流](tutorial/08-track-flow.md) | Flume→Kafka→Flink→HDFS→Hive 全链路 |
+| [09. Hive 数据仓库](tutorial/09-hive-warehouse.md) | ODS/DWD/DWS/ADS 四层架构 |
+| [10. Neo4j 图扩展](tutorial/10-neo4j-graph.md) | 图模型、CO_VISIT、N 度扩展 |
+| [11. 环境搭建与部署](tutorial/11-environment-setup.md) | 前置条件、本地中间件、Docker Compose、K8s 部署 |
 
 ## 📊 数据规模
 
