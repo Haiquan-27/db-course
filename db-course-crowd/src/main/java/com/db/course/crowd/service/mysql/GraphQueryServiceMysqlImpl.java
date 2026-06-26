@@ -204,79 +204,99 @@ public class GraphQueryServiceMysqlImpl implements GraphQueryService {
     }
 
     /**
-     * Build and run the recursive expansion CTE. Seed users are passed via a
-     * comma-separated literal consumed by {@code FIND_IN_SET} so we avoid the
-     * variable-length {@code IN (?)} bind-list problem on JDBC.
+     * Build and run the recursive expansion CTE. Seed users are passed as a
+     * bind-parameter {@code IN (?, ?, ...)} list (standard SQL, works on MySQL
+     * and the H2 test fixture alike). Depth and result-limit are bound after.
+     *
+     * <p>The CTE declares its column list explicitly ({@code graph_traversal(node, d)})
+     * because H2 requires the form and MySQL 8.0+ accepts both forms — this
+     * keeps the in-memory test fixture and the production MySQL backend on a
+     * single, verified-compatible SQL string.
      *
      * <p>Structure mirrors the experiment spec:
      * <pre>
-     * WITH RECURSIVE graph_traversal AS (
-     *   SELECT user_a AS node, 1 AS d
+     * WITH RECURSIVE graph_traversal(node, d) AS (
+     *   SELECT user_a, 1
      *   FROM t_user_graph_edge
-     *   WHERE FIND_IN_SET(user_a, &lt;seed-list&gt;) &gt; 0
-     *     AND (&lt;relFilter&gt; IS NULL OR UPPER(relationship_type) = &lt;relFilter&gt;)
+     *   WHERE user_a IN (?, ?, ...)
+     *     AND UPPER(relationship_type) = &lt;relFilter&gt;
      *   UNION DISTINCT
      *   SELECT e.user_b, gt.d + 1
      *   FROM t_user_graph_edge e
      *   JOIN graph_traversal gt ON e.user_a = gt.node
      *   WHERE gt.d &lt; ?
-     *     AND (&lt;relFilter&gt; IS NULL OR UPPER(e.relationship_type) = &lt;relFilter&gt;)
+     *     AND UPPER(e.relationship_type) = &lt;relFilter&gt;
      * )
      * SELECT DISTINCT node FROM graph_traversal LIMIT ?
      * </pre>
      */
     private List<String> runRecursiveExpand(List<String> seedUsers, int depth,
                                             String relFilter, int limit) {
-        String seedList = toSafeCommaList(seedUsers);
         boolean filterByRel = relFilter != null;
 
-        StringBuilder sql = new StringBuilder("WITH RECURSIVE graph_traversal AS ( ")
-                .append("SELECT user_a AS node, 1 AS d ")
+        // Standard SQL IN-list with one bind placeholder per seed user.
+        String placeholders = buildPlaceholders(seedUsers.size());
+
+        StringBuilder sql = new StringBuilder("WITH RECURSIVE graph_traversal(node, d) AS ( ")
+                .append("SELECT user_a, 1 ")
                 .append("FROM t_user_graph_edge ")
-                .append("WHERE FIND_IN_SET(user_a, '").append(seedList).append("') > 0");
+                .append("WHERE user_a IN (").append(placeholders).append(")");
         if (filterByRel) {
-            sql.append(" AND UPPER(relationship_type) = '").append(relFilter).append("'");
+            sql.append(" AND UPPER(relationship_type) = ?");
         }
         sql.append(" UNION DISTINCT ")
-                .append("SELECT e.user_b AS node, gt.d + 1 ")
+                .append("SELECT e.user_b, gt.d + 1 ")
                 .append("FROM t_user_graph_edge e ")
                 .append("JOIN graph_traversal gt ON e.user_a = gt.node ")
                 .append("WHERE gt.d < ? ");
         if (filterByRel) {
-            sql.append("AND UPPER(e.relationship_type) = '").append(relFilter).append("' ");
+            sql.append("AND UPPER(e.relationship_type) = ?");
         }
         sql.append(") SELECT DISTINCT node FROM graph_traversal LIMIT ?");
 
+        // Bind parameters in order: [seedIds..., (relFilter?), depth, (relFilter?), limit]
+        List<Object> args = new ArrayList<>(seedUsers.size() + 3);
+        args.addAll(seedUsers);
+        if (filterByRel) {
+            args.add(relFilter);
+        }
+        args.add(depth);
+        if (filterByRel) {
+            args.add(relFilter);
+        }
+        args.add(limit);
+
         return jdbcTemplate.query(sql.toString(),
                 (ResultSet rs, int rowNum) -> rs.getString("node"),
-                depth, limit);
+                args.toArray());
     }
 
     /**
      * Recursive similar-users CTE — walks CO_VISIT and CO_TASTE edges outward
-     * from a single seed user, excluding the seed itself.
+     * from a single seed user, excluding the seed itself. The seed user ID and
+     * depth/limit are bound as parameters. Uses the explicit-column-list form
+     * of {@code WITH RECURSIVE} for H2/MySQL compatibility (see
+     * {@link #runRecursiveExpand}).
      */
     private List<String> runRecursiveSimilar(String userId, int depth, int limit) {
-        // Single-token seed → safe to inline after escaping.
-        String safeUserId = escapeSqlSingle(userId);
-        String sql = "WITH RECURSIVE path_traversal AS ( "
-                + "SELECT e.user_b AS node, 1 AS d "
+        String sql = "WITH RECURSIVE path_traversal(node, d) AS ( "
+                + "SELECT e.user_b, 1 "
                 + "FROM t_user_graph_edge e "
-                + "WHERE e.user_a = '" + safeUserId + "' "
+                + "WHERE e.user_a = ? "
                 + "  AND UPPER(e.relationship_type) IN ('CO_VISIT','CO_TASTE') "
                 + "UNION DISTINCT "
-                + "SELECT e.user_b AS node, pt.d + 1 "
+                + "SELECT e.user_b, pt.d + 1 "
                 + "FROM t_user_graph_edge e "
                 + "JOIN path_traversal pt ON e.user_a = pt.node "
                 + "WHERE pt.d < ? "
                 + "  AND UPPER(e.relationship_type) IN ('CO_VISIT','CO_TASTE') "
                 + ") SELECT DISTINCT node FROM path_traversal "
-                + "WHERE node <> '" + safeUserId + "' "
+                + "WHERE node <> ? "
                 + "LIMIT ?";
 
         return jdbcTemplate.query(sql,
                 (ResultSet rs, int rowNum) -> rs.getString("node"),
-                depth, limit);
+                userId, depth, userId, limit);
     }
 
     /**
@@ -295,32 +315,22 @@ public class GraphQueryServiceMysqlImpl implements GraphQueryService {
     }
 
     /**
-     * Convert a list of (internal) user IDs to a comma-separated literal safe
-     * for embedding inside a SQL {@code FIND_IN_SET(...)} call. Each token is
-     * single-quote-escaped to neutralise any stray quote in the ID; user IDs
-     * come from {@code t_crowd_user} so the threat model is compromised tenant
-     * data rather than raw HTTP input.
+     * Build a {@code ?, ?, ...} placeholder string of the requested length for
+     * use inside a JDBC {@code IN (...)} clause. Returns {@code NULL} for an
+     * empty list so the resulting predicate is always-false rather than
+     * producing invalid SQL.
      */
-    private String toSafeCommaList(List<String> ids) {
-        StringBuilder sb = new StringBuilder();
-        for (int i = 0; i < ids.size(); i++) {
+    private String buildPlaceholders(int count) {
+        if (count <= 0) {
+            return "NULL";
+        }
+        StringBuilder sb = new StringBuilder(count * 2);
+        for (int i = 0; i < count; i++) {
             if (i > 0) {
                 sb.append(',');
             }
-            sb.append(escapeSqlSingle(ids.get(i)));
+            sb.append('?');
         }
         return sb.toString();
-    }
-
-    /**
-     * Minimal single-quote escape for a value we are forced to inline. We
-     * prefer bind parameters elsewhere; this is only for the variable-length
-     * seed list and the single-token similar-users seed.
-     */
-    private String escapeSqlSingle(String value) {
-        if (value == null) {
-            return "";
-        }
-        return value.replace("'", "''");
     }
 }
