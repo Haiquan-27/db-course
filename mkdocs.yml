@@ -88,6 +88,11 @@ plugins:
   - search:
       lang: zh
 
+# 额外 JS：mermaid 图渲染（本地打包 docs/js/mermaid.min.js，离线可用）
+extra_javascript:
+  - js/mermaid.min.js
+  - js/mermaid-init.js
+
 # 仓库链接
 repo_url: http://git.bbt.sspu.edu.cn/jxy1/db-course
 edit_uri: -/edit/master/docs/
