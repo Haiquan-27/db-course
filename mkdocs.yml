@@ -45,6 +45,7 @@ nav:
   - 首页: index.md
   - 架构设计:
     - 系统架构总览: architecture.md
+    - 数据流转图: architecture/data-flow.md
     - 多租户部署架构: architecture/overview.md
     - 设计规格概述: specs.md
     - 完整设计规格书: superpowers/specs/2026-06-05-crowd-packet-system-design.md
