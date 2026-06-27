@@ -19,9 +19,12 @@
 
 ```bash
 # JDK 切换（SpringBoot 用 21，大数据作业用 8）
+# 路径以本机 JDK 安装为准，可用 `ls /usr/lib/jvm` 核对
 export JAVA_HOME=/usr/lib/jvm/java-1.21.0-openjdk-amd64   # springboot apps
 export JAVA_HOME=/usr/lib/jvm/java-1.8.0-openjdk-amd64    # bigdata jobs (spark/flink)
 ```
+
+大数据作业（spark / flink / neo4j-graph-build）需先打 jar 再提交：`mvn clean package -DskipTests`（用 JDK 8）。
 
 ### 镜像加速（国内）
 
@@ -42,7 +45,7 @@ npm config set registry https://registry.npmmirror.com
 ## 2. 克隆项目并构建
 
 ```bash
-git clone <repo-url> db-course
+git clone http://git.bbt.sspu.edu.cn/jxy1/db-course.git db-course
 cd db-course
 
 # 编译全部后端模块 (跳过测试加快)
@@ -56,6 +59,9 @@ mvn clean compile -DskipTests
 ## 3. 本地开发：启动中间件（Docker Compose）
 
 本地开发用 `config/docker-compose.yml` 起全套 12 个中间件（MySQL/Redis/ZooKeeper/Kafka/HDFS/Hive Metastore/HBase/Neo4j/MongoDB/DolphinScheduler/Flume）。
+
+!!! note "Hive 只有 Metastore，没有 HiveServer2"
+    compose 里只起了 `hive-metastore`（Thrift 9083），**没有** HiveServer2。需要跑 Hive SQL 时走 `spark-sql` 或 `beeline -u jdbc:hive2://...`（指向 YARN 上的 HS2），不要在本地期待 `hive` CLI 连 Server2。
 
 !!! note "Flink 不在 Docker Compose 中"
     Flink 仅在集群上通过公用 YARN 提交。本地如需跑 Flink ETL，单独 standalone 部署。
@@ -78,7 +84,7 @@ docker exec db-course-mongodb mongosh --eval "db.adminCommand('ping')"   # { ok:
 ```
 
 !!! warning "Neo4j 密码一致性"
-    Docker Compose 默认密码 `neo4j/password`，而 `application-neo4j.yml` 配置 `neo4j`。本地开发请统一（改 yml 或用 `NEO4J_PASSWORD` 环境变量覆盖）。
+    `config/docker-compose.yml` 设 `NEO4J_AUTH: neo4j/password`（即 user=`neo4j` / password=`password`），`db-course-crowd/src/main/resources/application-neo4j.yml` 里 `password: password` 也一致——两者都是 `password`。如要改密码，统一改这两处，或用环境变量 `NEO4J_PASSWORD` 覆盖（Spring 配置占位符读取）。独立跑 `GraphBuildJob` / `CrowdExpandProcedure` jar 时注意：它们默认 `--neo4j-password=neo4j`，务必显式传 `--neo4j-password password`。
 
 ---
 
@@ -86,15 +92,18 @@ docker exec db-course-mongodb mongosh --eval "db.adminCommand('ping')"   # { ok:
 
 ```bash
 # MySQL DDL (Hibernate 自动建表, 手动初始化可选)
+# 注: src/test/resources/schema.sql 是 H2 方言 (用于单测), 在 MySQL 上跑可能要微调类型/JSON 语法
 mysql -h 127.0.0.1 -uroot -proot < db-course-dining/src/test/resources/schema.sql
 mysql -h 127.0.0.1 -uroot -proot < db-course-crowd/src/test/resources/schema.sql
 
 # HBase 建表
 docker exec -i db-course-hbase hbase shell < config/hbase-create.txt
 
-# Neo4j 约束
-cat config/neo4j-constraints.cypher | curl -X POST http://localhost:7474/db/neo4j/tx/commit \
-  -u neo4j:password -H "Content-Type: application/json" -d @-
+# Neo4j 约束/索引 — 用 cypher-shell -f 执行 (不要 curl 多语句到 /tx/commit, 会 400)
+cypher-shell -a bolt://localhost:7687 -u neo4j -p password -f config/neo4j-constraints.cypher
+# 容器外没装 cypher-shell 时, 走 docker exec:
+# docker exec -i db-course-neo4j cypher-shell -u neo4j -p password -f /var/lib/neo4j/import/neo4j-constraints.cypher \
+#   < config/neo4j-constraints.cypher
 ```
 
 ---
@@ -104,10 +113,10 @@ cat config/neo4j-constraints.cypher | curl -X POST http://localhost:7474/db/neo4
 crowd-api 通过 Spring `@Profile` 切换存储后端。本地启动时指定不同 profile 即可对比：
 
 ```bash
-cd /home/xmg333/db-course
+cd db-course
 
 # 系统A: 点餐平台 API (端口 8080, 业务数据源)
-mvn spring-boot:run -pl db-course-dining -Dspring-boot.run.profiles=dev
+mvn spring-boot:run -pl db-course-dining
 
 # 系统B: 人群包 API —— 用不同数据库后端各起一个实例 (本地对比)
 mvn spring-boot:run -pl db-course-crowd -Dspring-boot.run.profiles=hbase \
@@ -150,6 +159,8 @@ bash deploy/helm/deploy-infra.sh --rebuild
 bash deploy/helm/deploy-infra.sh --status     # 验证
 
 # 部署共享前后端 + 多 crowd-api 数据库后端实例 + nginx 网关
+# 注: deploy/k8s/app/crowd-api-backends.yaml 是遗留手写 YAML; 现以 Helm chart (deploy-infra.sh) 为准,
+#     新部署请直接用 Helm 渲染的 tenant 模板, 不要再 kubectl apply 此文件
 kubectl apply -f deploy/k8s/app/crowd-api-backends.yaml   # crowd-api-{hbase,mysql,neo4j,mongo}
 ```
 
@@ -158,8 +169,12 @@ kubectl apply -f deploy/k8s/app/crowd-api-backends.yaml   # crowd-api-{hbase,mys
 ### 7.2 学生：onboarding（按 ID 初始化命名资源）
 
 ```bash
-python3 scripts/ds-onboard-student.py <你的ID>    # 例如 t01 / zhangsan
+bash deploy/helm/onboard-student.sh <你的ID>          # 例如 t01 / zhangsan
+bash deploy/helm/onboard-student.sh <你的ID> --status  # 查看
+bash deploy/helm/onboard-student.sh <你的ID> --uninstall
 ```
+
+> `scripts/ds-onboard-student.py` 是 `onboard-student.sh` 内部调用的 DS 账号/项目初始化步骤，学生不直接跑。
 
 onboarding 创建：MySQL 库、HBase 表、Kafka topic、HDFS 目录、Hive 库、MongoDB db、DS 账号 + project + 参数化 workflow。
 

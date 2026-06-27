@@ -54,10 +54,12 @@ Flink ETL Job (实时写入)
 ### 2.1 表结构
 
 ```sql
+-- 与 config/hive-ddl.sql 保持一致
 CREATE EXTERNAL TABLE ods_track_event (
     event_id        STRING,
     device_id       STRING,
     user_id         STRING,
+    session_id      STRING,
     event_type      STRING,       -- page_view/click/scroll/search/order/form_submit
     page_url        STRING,
     element_id      STRING,
@@ -68,12 +70,24 @@ CREATE EXTERNAL TABLE ods_track_event (
     device_type     STRING,       -- mobile/desktop/tablet
     os_type         STRING,       -- ios/android/windows/mac
     extra_data      STRING,       -- JSON
-    event_time      STRING
+    event_time      STRING,
+    ip              STRING,
+    user_agent      STRING,
+    referrer        STRING,
+    utm_source      STRING,
+    utm_medium      STRING,
+    utm_campaign    STRING
 )
 PARTITIONED BY (dt STRING, hour STRING)
 STORED AS PARQUET
-LOCATION 'hdfs://10.100.1.114:9000/warehouse/ods/track_event';
+LOCATION 'hdfs:///warehouse/ods/track_event'
+TBLPROPERTIES (
+    'parquet.compression' = 'SNAPPY',
+    'external.table.purge' = 'true'
+);
 ```
+
+> 注：`LOCATION 'hdfs:///warehouse/...'` 用裸路径，由 `fs.defaultFS=hdfs://10.100.1.114:9000` 解析，与 `config/hive-ddl.sql` 一致。
 
 ### 2.2 特点
 
@@ -116,11 +130,12 @@ LIMIT 10;
 ### 3.1 表结构
 
 ```sql
--- 埋点事件明细表
+-- 埋点事件明细表 (与 config/hive-ddl.sql 一致)
 CREATE EXTERNAL TABLE dwd_track_event (
     event_id        STRING,
     device_id       STRING,
     user_id         STRING,
+    session_id      STRING,
     event_type      STRING,
     page_url        STRING,
     element_id      STRING,
@@ -128,28 +143,47 @@ CREATE EXTERNAL TABLE dwd_track_event (
     duration_ms     INT,
     city            STRING,
     district        STRING,
+    device_type     STRING,
+    os_type         STRING,
     extra_data      STRING,
-    event_time      TIMESTAMP
+    event_time      TIMESTAMP,
+    ip              STRING,
+    user_agent      STRING,
+    referrer        STRING,
+    utm_source      STRING,
+    utm_medium      STRING,
+    utm_campaign    STRING
 )
 PARTITIONED BY (dt STRING)
-STORED AS ORC;
+STORED AS ORC
+LOCATION 'hdfs:///warehouse/dwd/track_event'
+TBLPROPERTIES (
+    'orc.compress' = 'SNAPPY',
+    'orc.create.index' = 'true',
+    'external.table.purge' = 'true'
+);
 
--- 用户行为明细表 (每小时聚合)
+-- 用户行为明细表 (每日按用户聚合)
 CREATE EXTERNAL TABLE dwd_user_behavior (
-    device_id       STRING,
-    user_id         STRING,
-    action_date     STRING,
-    hour            INT,
-    pv              INT,
-    click_count     INT,
-    search_count    INT,
-    order_count     INT,
-    total_duration  BIGINT,
-    viewed_restaurants  STRING,   -- JSON数组
-    search_keywords     STRING    -- JSON数组
+    device_id           STRING,
+    user_id             STRING,
+    action_date         STRING,
+    hour                INT,
+    pv                  INT,
+    click_count         INT,
+    search_count        INT,
+    order_count         INT,
+    total_duration      BIGINT,
+    viewed_restaurants  STRING,   -- JSON array of restaurant_ids
+    search_keywords     STRING    -- JSON array of search keywords
 )
 PARTITIONED BY (dt STRING)
-STORED AS ORC;
+STORED AS ORC
+LOCATION 'hdfs:///warehouse/dwd/user_behavior'
+TBLPROPERTIES (
+    'orc.compress' = 'SNAPPY',
+    'external.table.purge' = 'true'
+);
 ```
 
 ### 3.2 DWD vs ODS 区别
@@ -193,42 +227,75 @@ ORDER BY hour;
 ### 4.1 表结构
 
 ```sql
+-- 与 config/hive-ddl.sql 完整一致
 CREATE EXTERNAL TABLE dws_user_tag (
-    device_id       STRING,
-    user_id         STRING,
-
+    device_id           STRING,
+    user_id             STRING,
     -- 基础属性
-    city            STRING,
-    district        STRING,
-
+    city                STRING,
+    district            STRING,
     -- 偏好标签 (格式: tag_id:weight, 逗号分隔)
-    cuisine_tags    STRING,   -- "火锅:0.8,川菜:0.6,日料:0.3"
-    taste_tags      STRING,   -- "辣:0.9,甜:0.2,清淡:0.4"
-
+    cuisine_tags        STRING,   -- "火锅:0.8,川菜:0.6,日料:0.3"
+    taste_tags          STRING,   -- "辣:0.9,甜:0.2,清淡:0.4"
     -- 行为标签
-    active_meal     STRING,   -- "dinner,lunch"
-    price_level     INT,      -- 平均客单价等级 1~5
-    order_freq      STRING,   -- high/medium/low/churn
-
+    active_meal         STRING,   -- "dinner,lunch"
+    price_level         INT,      -- 平均客单价等级 1~5
+    order_freq          STRING,   -- high/medium/low/churn
     -- 场景标签
-    meal_scene      STRING,   -- "family,business"
-
-    -- 近期行为 (近7天)
-    recent_actions  STRING,   -- JSON
-
+    meal_scene          STRING,   -- "family,business"
     -- 设备
-    device_type     STRING,   -- mobile/desktop/tablet
-    os_type         STRING,   -- ios/android/windows/mac
-
+    device_type         STRING,   -- mobile/desktop/tablet
+    os_type             STRING,   -- ios/android/windows/mac
     -- 统计指标
     total_orders_30d    INT,
     total_spend_30d     DECIMAL(10,2),
     avg_order_value     DECIMAL(8,2),
+    -- RFM 分群
+    recency_days        INT,       -- 距上次下单天数
+    frequency_30d       INT,       -- 30 天内下单数
+    monetary_30d        DECIMAL(10,2),  -- 30 天内消费总额
+    r_score             INT,       -- Recency 评分 (1-5)
+    f_score             INT,       -- Frequency 评分 (1-5)
+    m_score             INT,       -- Monetary 评分 (1-5)
+    rfm_segment         STRING,    -- champions|loyal|new_promising|...|lost|average
+    -- 生命周期
+    lifecycle_stage     STRING,    -- new|active|dormant|lost
+    days_since_last_event  INT,
+    days_since_last_order  INT,
+    days_since_first_event INT,
+    -- 漏斗转化
+    search_count            INT,
+    detail_count            INT,
+    cart_count              INT,
+    order_count             INT,
+    pay_count               INT,
+    search_to_detail_rate   DECIMAL(5,4),
+    detail_to_cart_rate     DECIMAL(5,4),
+    cart_to_order_rate      DECIMAL(5,4),
+    order_to_pay_rate       DECIMAL(5,4),
+    overall_conversion_rate DECIMAL(5,4),
+    -- 时序模式
+    weekend_pct         DECIMAL(5,2),  -- 周末事件占比
+    temporal_pattern    STRING,        -- weekend_oriented|weekday_oriented|balanced
+    -- 设备行为
+    device_switch_count INT,           -- 使用过的不同设备类型数
+    -- 图扩展维度 (Neo4j 反向回填)
+    neighbor_count      INT,           -- Neo4j 图邻居数
+    influence_score     DOUBLE,        -- 社交影响力分
+    graph_segment       STRING,        -- social_influencer|community_hub|isolated|null
     tag_gen_date        STRING
 )
 PARTITIONED BY (dt STRING)
-STORED AS ORC;
+STORED AS ORC
+LOCATION 'hdfs:///warehouse/dws/user_tag'
+TBLPROPERTIES (
+    'orc.compress' = 'SNAPPY',
+    'orc.bloom.filter.columns' = 'user_id,device_id,city',
+    'external.table.purge' = 'true'
+);
 ```
+
+> 注：DWS 不再有 `recent_actions` 列（已从 `config/hive-ddl.sql` 删除），改由 RFM/生命周期/漏斗/时序/图扩展等结构化列承载行为画像。
 
 ### 4.2 每用户一条记录
 
@@ -281,19 +348,52 @@ ORDER BY churn_count DESC;
 ### 5.1 表结构
 
 ```sql
+-- 与 config/hive-ddl.sql 一致
 CREATE EXTERNAL TABLE ads_crowd_packet (
     crowd_id        STRING,
     user_id         STRING,
     device_id       STRING,
     crowd_name      STRING,
-    tags            STRING,   -- 命中的人群标签
+    tags            STRING,    -- 命中的人群标签 (JSON array)
+    freshness_score DOUBLE,    -- 时间衰减新鲜度 (1.0 = fresh, decays to ~0)
     add_time        TIMESTAMP
 )
 PARTITIONED BY (dt STRING)
-STORED AS ORC;
+STORED AS ORC
+LOCATION 'hdfs:///warehouse/ads/crowd_packet'
+TBLPROPERTIES (
+    'orc.compress' = 'SNAPPY',
+    'orc.bloom.filter.columns' = 'crowd_id,user_id',
+    'external.table.purge' = 'true'
+);
 ```
 
-### 5.2 用途
+### 5.2 ALS 推荐结果表 (第 6 张表，常被遗漏)
+
+`config/hive-ddl.sql` 共定义 **6 张表**。除上面 ODS/DWD/DWS + `ads_crowd_packet` 外，还有 Spark `ALSRecJob` 写入的 ALS 推荐结果表：
+
+```sql
+-- 与 config/hive-ddl.sql 一致
+CREATE EXTERNAL TABLE ads_als_rec (
+    user_id           STRING,
+    restaurant_id     STRING,
+    predicted_rating  DOUBLE,
+    rank              INT,
+    data_source       STRING,   -- 'behavior', 'crowd_aug', 'mixed'
+    model_version     STRING,
+    rec_gen_date      STRING
+)
+PARTITIONED BY (dt STRING)
+STORED AS ORC
+LOCATION 'hdfs:///warehouse/ads/als_rec'
+TBLPROPERTIES (
+    'orc.compress' = 'SNAPPY',
+    'orc.bloom.filter.columns' = 'user_id,restaurant_id',
+    'external.table.purge' = 'true'
+);
+```
+
+### 5.3 用途
 
 ADS 层存储人群包计算的最终结果，用于:
 1. 与 HBase 中的人群包结果做交叉验证
@@ -330,24 +430,32 @@ DWD (明细/去重) ──→ DWS (用户标签) ──→ ADS (人群包)
 
 ### Spark 作业的执行逻辑
 
+`TagExtractionJob`（Scala，`db-course-spark`）通过 **DataFrame 变换** 计算标签，不是 Hive UDF——没有 `compute_cuisine_tags` / `compute_taste_tags` / `compute_active_meal` 这类 UDF。它读取 Hive `ods_track_event`（必要时 join MySQL `t_order` / `t_menu_item` 拿到口味、菜系维度），构建 per-user 标签 DataFrame，最后 `insertInto("dws.dws_user_tag")` 写回 Hive：
+
 ```scala
-// TagExtractionJob — 从 ODS 提取标签, 写入 DWS
-spark.sql("""
-  INSERT OVERWRITE TABLE dws_user_tag PARTITION (dt = '${dt}')
-  SELECT
-    device_id, user_id,
-    MAX(city) AS city,
-    -- 菜系偏好: 统计各菜系浏览/下单频次归一化
-    compute_cuisine_tags(device_id) AS cuisine_tags,
-    -- 口味偏好: 从浏览的菜品 taste_tags 中提取
-    compute_taste_tags(device_id) AS taste_tags,
-    -- 活跃餐段: 按事件时间分布计算
-    compute_active_meal(device_id) AS active_meal,
-    ...更多标签
-  FROM ods_track_event
-  WHERE dt = '${dt}'
-  GROUP BY device_id, user_id
-""")
+// TagExtractionJob — DataFrame 变换 (非 Hive UDF)
+val ods = spark.table("ods_track_event").filter($"dt" === dt)
+
+// 1) 菜系/口味偏好: 从下单餐厅的 cuisine_type / taste_tags 聚合归一化
+val prefs = ods.join(restaurantDim, Seq("restaurant_id"), "left")
+  .groupBy($"user_id", $"device_id")
+  .agg(
+    concat_ws(",", collect_list(concat_ws(":", $"cuisine_type", lit("0.8")))) as "cuisine_tags",
+    concat_ws(",", collect_list(concat_ws(":", $"taste",    lit("0.9"))))     as "taste_tags"
+  )
+
+// 2) 活跃餐段: 从 event_time 抽 hour 分布
+val activeMeal = ods.groupBy($"user_id").agg(
+  array_distinct(collect_list(date_format($"event_time", "a"))) as "active_meal")
+
+// 3) RFM / 生命周期 / 漏斗 / 时序 ... 同样用 groupBy + agg 算出结构化列
+
+val tagDF = prefs.join(activeMeal, Seq("user_id")) /* + 更多维度 */
+
+tagDF.write
+  .format("orc")
+  .mode("overwrite")
+  .insertInto("dws.dws_user_tag")   // 分区 dt 自动写入
 ```
 
 ---
@@ -409,10 +517,13 @@ hdfs dfs -du -h /warehouse/ods/track_event/dt=20260605/
 
 ```scala
 // Spark 读取 Hive 外部表 (YARN Cluster 模式)
+// - LOCATION 用裸 hdfs:/// 路径，由 fs.defaultFS 解析 (与 config/hive-ddl.sql 一致)
+// - hive metastore 必须用 FQDN (driver 在公用 YARN，跨 ns 解析需全名)
 val spark = SparkSession.builder()
   .appName("CrowdQuery")
-  .config("spark.sql.warehouse.dir", "hdfs://10.100.1.114:9000/user/hive/warehouse")
-  .config("hive.metastore.uris", "thrift://hive-metastore-svc:9083")
+  .config("spark.sql.warehouse.dir", "hdfs:///user/hive/warehouse")
+  .config("hive.metastore.uris",
+          "thrift://hive-metastore-svc.bigdata-infra-mxk.svc.sspu.local:9083")
   .config("spark.hadoop.fs.defaultFS", "hdfs://10.100.1.114:9000")
   .enableHiveSupport()
   .getOrCreate()

@@ -36,7 +36,7 @@
                     ↓          ↓          ↓
                 HBase      MySQL      Neo4j
                     ↓          ↓          ↓
-            crowd-api-hbase  crowd-api-mysql  crowd-api-neo4j  crowd-api-mongo
+            crowd-api-hbase  crowd-api-mysql  crowd-api-mysql-graph  crowd-api-mysql-json
                     ↓          ↓          ↓              ↓
                          crowd-frontend (切换后端对比)
 ```
@@ -50,7 +50,7 @@
 | 组件 | 隔离方式 | 你的资源（id=`t01`） |
 |------|---------|---------------------|
 | MySQL | 库名 | `db_course_dining_t01` / `db_course_crowd_t01` |
-| HBase | 表前缀 | `crowd:t01_tag` / `crowd:t01_packet` |
+| HBase | 表前缀 | `crowd:t01_tag` / `crowd:t01_packet`（每租户命名约定；基础总表为 `crowd:crowd_packet`，CF `cf`） |
 | Kafka | topic | `track-raw-t01` / `track-clean-t01` |
 | HDFS | 目录 | `/db-course/t01/` |
 | Redis | key 前缀 | `track:counter:total:t01:20260626` |
@@ -99,10 +99,12 @@
 
 ```bash
 # 通过 nginx 网关访问，带 header 切换后端
-curl -H "X-DB-Backend: hbase"  https://crowd.cdp.bbt.sspu.edu.cn/api/v1/crowd/packets
-curl -H "X-DB-Backend: mysql"  https://crowd.cdp.bbt.sspu.edu.cn/api/v1/crowd/packets
-curl -H "X-DB-Backend: neo4j"  https://crowd.cdp.bbt.sspu.edu.cn/api/v1/crowd/packets
-curl -H "X-DB-Backend: mongo"  https://crowd.cdp.bbt.sspu.edu.cn/api/v1/crowd/packets
+curl -H "X-DB-Backend: hbase"        https://crowd.cdp.bbt.sspu.edu.cn/api/crowd/list
+curl -H "X-DB-Backend: mysql"        https://crowd.cdp.bbt.sspu.edu.cn/api/crowd/list
+curl -H "X-DB-Backend: neo4j"        https://crowd.cdp.bbt.sspu.edu.cn/api/crowd/list
+curl -H "X-DB-Backend: mongo"        https://crowd.cdp.bbt.sspu.edu.cn/api/crowd/list
+curl -H "X-DB-Backend: mysql-graph"  https://crowd.cdp.bbt.sspu.edu.cn/api/crowd/list
+curl -H "X-DB-Backend: mysql-json"   https://crowd.cdp.bbt.sspu.edu.cn/api/crowd/list
 ```
 
 ---
@@ -130,7 +132,7 @@ kubectl -n bigdata-infra-mxk exec deploy/hbase -- \
 # 前端：4 个后端健康检查
 for b in hbase mysql neo4j mongo; do
   echo -n "$b: " && curl -s -o /dev/null -w "%{http_code}" \
-    -H "X-DB-Backend: $b" https://crowd.cdp.bbt.sspu.edu.cn/api/v1/crowd/meta?page=1\&size=1
+    -H "X-DB-Backend: $b" https://crowd.cdp.bbt.sspu.edu.cn/api/crowd/suggestions?page=1\&size=1
   echo
 done
 ```

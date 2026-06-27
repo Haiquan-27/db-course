@@ -27,23 +27,23 @@ flowchart LR
   SPARK_TAG --> HIVE_DWS[["Hive DWS<br/>dws.dws_user_tag"]]
   HIVE_DWS --> SPARK_CROWD["Spark CrowdComputeJob"]
   SPARK_CROWD --> HIVE_ADS[["Hive ADS<br/>ads.ads_crowd_packet"]]
-  SPARK_CROWD -->|Put API| HBASE[(HBase<br/>crowd:t01_packet)]
+  SPARK_CROWD -->|Put API| HBASE[(HBase<br/>crowd:t01_packet<br/>每租户约定表)]
   SPARK_CROWD -->|upsert| MYSQL_META[(MySQL<br/>t_crowd_meta)]
   HIVE_DWS --> NEO_BUILD["Neo4j GraphBuildJob<br/>(Java)"]
   NEO_BUILD --> NEO4J[(Neo4j<br/>CO_VISIT/CO_TASTE 边)]
   NEO4J --> CROWD_EXPAND["CrowdExpandProcedure"]
   CROWD_EXPAND --> HBASE
   HIVE_DWS --> ALS["Spark ALSRecJob"]
-  ALS --> HBASE_ALS[(HBase<br/>crowd:als_rec)]
-  HBASE --> CAH["crowd-api-hbase"]
-  MYSQL_META --> CAM["crowd-api-mysql"]
-  NEO4J --> CAN["crowd-api-neo4j"]
+  ALS --> HBASE_ALS[(HBase<br/>als_rec<br/>CF=rec, 部署 ns=default)]
+  HBASE --> CAH["crowd-api-hbase<br/>(+neo4j/mongo profile)"]
+  MYSQL_META --> CAM["crowd-api-mysql<br/>(+neo4j/mongo profile)"]
+  MYSQL_META --> CMG["crowd-api-mysql-graph"]
+  MYSQL_META --> CMJ["crowd-api-mysql-json"]
   CROWD_EXPAND -.可选回写.-> MONGO[(MongoDB<br/>广告创意)]
-  MONGO --> CAG["crowd-api-mongo"]
   CAH --> FE["crowd-frontend"]
   CAM --> FE
-  CAN --> FE
-  CAG --> FE
+  CMG --> FE
+  CMJ --> FE
 ```
 
 **每一步的数据形态**（重点关注形态变化，这是大数据处理的本质）：
@@ -58,7 +58,7 @@ flowchart LR
 | ⑥ 批 ODS | Hive 表（`ods.ods_track_event`，ORC+SNAPPY，分区 `dt/hour`） | Spark on YARN → Hive |
 | ⑦ 维表同步 | Hive 表（`ods.t_restaurant/t_menu_item/t_order`，ORC） | Spark MySQLToOdsJob → Hive |
 | ⑧ 标签计算 | Hive 表（`dws.dws_user_tag`，50+ 列宽表，分区 `dt`） | Spark TagExtractionJob → Hive |
-| ⑨ 人群包 | Hive ADS（`ads.ads_crowd_packet`）+ HBase（`crowd:<id>_packet`）+ MySQL（`t_crowd_meta`） | Spark CrowdComputeJob → 三 sink |
+| ⑨ 人群包 | Hive ADS（`ads.ads_crowd_packet`）+ HBase（`crowd:<id>_packet`，每租户命名约定；基础总表 `crowd:crowd_packet`）+ MySQL（`t_crowd_meta`） | Spark CrowdComputeJob → 三 sink |
 | ⑩ 图构建 | Neo4j 节点（User/Restaurant）+ 关系（CO_VISIT/CO_TASTE） | Neo4j GraphBuildJob → Neo4j |
 | ⑪ 服务读取 | REST JSON 响应 | crowd-api → 前端 |
 
@@ -90,8 +90,12 @@ node master-coordinator.js --profile lab --mode http
 |---------|-------|------|-----|------|
 | `demo` | 1,000 | 3 | 5 | 冒烟、教程跑通 |
 | `lab` | 500,000 | 7 | 500 | 数据库对比实验 |
-| `inject` | 1,000,000 | 30 | 5,000 | 压测 |
+| `inject` | 1,000,000 | 30 | 5,000 | 历史回灌（走 Kafka） |
 | `production` | 10,000,000 | 30 | 10,000 | 工业级规模 |
+| `full_day` | 50,000,000 | 1 | 高 | 单日全量生产数据 |
+| `realtime` | — | — | — | 实时流模式（mode=realtime） |
+
+> 本教程示例统一用 `demo` / `lab`；`full_day` / `realtime` 用于压测与实时演示，本教程不展开。
 
 **验证**：
 
@@ -276,7 +280,7 @@ kubectl -n bigdata-infra-mxk exec deploy/mysql -- \
 | `KafkaToOdsJob` | `com.db.course.spark.KafkaToOdsJob` | Kafka `track-raw-t01` | Hive `ods.ods_track_event`（ORC+SNAPPY，分区 `dt/hour`） |
 | `TagExtractionJob` | `com.db.course.spark.TagExtractionJob` | Hive `ods.ods_track_event` + `ods.t_*` | Hive `dws.dws_user_tag`（50+ 列宽表，分区 `dt`） |
 | `CrowdComputeJob` | `com.db.course.spark.CrowdComputeJob` | Hive `dws.dws_user_tag` | 3 sink: Hive `ads.ads_crowd_packet` + HBase `crowd:t01_packet` + MySQL `t_crowd_meta` |
-| `ALSRecJob` | `com.db.course.spark.ALSRecJob` | Hive `ods.*` + HBase scan | Hive `ads.ads_als_rec` + HBase `crowd:als_rec` |
+| `ALSRecJob` | `com.db.course.spark.ALSRecJob` | Hive `ods.*` + HBase scan | Hive `ads.ads_als_rec` + HBase `als_rec`（CF=`rec`，部署命名空间 `default`） |
 
 源码：`db-course-spark/src/main/scala/com/db/course/spark/*.scala`（Scala）。
 
@@ -292,7 +296,7 @@ kubectl -n bigdata-infra-mxk exec deploy/mysql -- \
 ### 6.3 人群包 RowKey 设计（CrowdComputeJob 写 HBase）
 
 ```
-RowKey = \x01 + reversed(crowd_id) + \x00 + user_id
+RowKey = reversed(crowd_id) + \x00 + reversed(user_id)
 CF: cf
 列: cf:device_id | cf:tags | cf:add_time | cf:expire_time (TTL 90 天)
 ```
@@ -353,7 +357,7 @@ kubectl -n bigdata-infra-mxk exec deploy/mysql -- \
 
 ### 7.1 Neo4j 图构建（`GraphBuildJob`）
 
-**做什么**：从 MySQL 读 `t_user/t_restaurant/t_order/...`，构建节点与关系（8 阶段：建约束 → User → Restaurant → Cuisine/Taste/Scene → VIEWED/ORDERED → BELONGS_TO/HAS_TASTE → CO_VISIT → CO_TASTE）。
+**做什么**：从 MySQL 读 `t_user/t_restaurant/t_order/...`，构建节点与关系，共 9 阶段：建约束/索引 → User → Restaurant → Cuisine（+BELONGS_TO）→ Taste（+HAS_TASTE）+ Scene → CO_VISIT → CO_TASTE → VIEWED/ORDERED → 镜像到 MySQL `t_user_graph_edge`（供 mysql-graph 递归 CTE 后端对比）。
 
 **在哪看**：`db-course-neo4j/src/main/java/com/db/course/neo4j/job/GraphBuildJob.java`。
 
@@ -372,7 +376,6 @@ kubectl -n bigdata-infra-mxk exec -it deploy/dolphinscheduler-worker -- bash -c 
   hdfs dfs -get /db-course/t01/jars/neo4j-graph-build-1.0.0.jar /tmp/
   $JAVA_HOME/bin/java -jar /tmp/neo4j-graph-build-1.0.0.jar \
     --dt $(date +%Y%m%d) \
-    --student-id t01 \
     --neo4j-uri bolt://neo4j-svc.bigdata-infra-mxk.svc.sspu.local:7687 \
     --neo4j-user neo4j --neo4j-password password \
     --mysql-url "jdbc:mysql://mysql-svc.bigdata-infra-mxk.svc.sspu.local:3306/db_course_dining_t01"
@@ -392,15 +395,15 @@ java -cp neo4j-graph-build-1.0.0.jar com.db.course.neo4j.job.CrowdExpandProcedur
 **验证**：
 
 ```bash
-# 1. Neo4j 节点与边数（公用 Neo4j，按 student_id 隔离）
+# 1. Neo4j 节点与边数（公用 Neo4j；隔离靠 --mysql-url 里的库名 db_course_dining_t01，节点本身不带 student_id 属性）
 kubectl -n bigdata-infra-mxk exec deploy/neo4j -- cypher-shell -u neo4j -p password \
-  "MATCH (n) WHERE n.student_id='t01' RETURN labels(n)[0] AS type, COUNT(*) AS cnt ORDER BY cnt DESC;"
+  "MATCH (n) RETURN labels(n)[0] AS type, COUNT(*) AS cnt ORDER BY cnt DESC;"
 kubectl -n bigdata-infra-mxk exec deploy/neo4j -- cypher-shell -u neo4j -p password \
   "MATCH ()-[r]->() RETURN type(r) AS rel, COUNT(*) AS cnt ORDER BY cnt DESC LIMIT 10;"
 
 # 2. 扩展后 HBase 里出现了新 crowd_id
 kubectl -n bigdata-infra-mxk exec deploy/hbase -- hbase shell -n <<'EOF'
-get 'crowd:t01_packet', '\x01<扩展crowd_id反转>\x00<某user_id>'
+get 'crowd:t01_packet', '<扩展crowd_id反转>\x00<某user_id反转>'
 EOF
 ```
 
@@ -427,7 +430,7 @@ EOF
 # 1. 4 个实例健康
 for b in hbase mysql neo4j mongo; do
   curl -s -H "X-DB-Backend: $b" \
-    https://crowd.cdp.bbt.sspu.edu.cn/api/v1/crowd/meta?page=1\&size=1 | head -c 200
+    https://crowd.cdp.bbt.sspu.edu.cn/api/crowd/suggestions?page=1\&size=1 | head -c 200
   echo
 done
 
@@ -436,7 +439,7 @@ CROWD_ID=crowd_dinner_spicy_20260625_a3f2
 for b in hbase mysql; do
   echo -n "$b: "
   curl -s -o /dev/null -w "%{time_total}s\n" -H "X-DB-Backend: $b" \
-    "https://crowd.cdp.bbt.sspu.edu.cn/api/v1/crowd/query?crowd_id=${CROWD_ID}&page=1&size=100"
+    "https://crowd.cdp.bbt.sspu.edu.cn/api/crowd/${CROWD_ID}?page=1&size=100"
 done
 ```
 
@@ -507,13 +510,13 @@ done
 | 6 HBase 落库 | `hbase shell -n -e "scan 'crowd:t01_packet', {LIMIT => 5}"` | 有 5 行 |
 | 6 Neo4j 图 | `cypher-shell "MATCH (n) RETURN COUNT(*)"` | `> 0` |
 | 7 服务 | `curl crowd-api health` ×4 | 全 200 |
-| 7 业务对比 | curl `/api/v1/crowd/query` 切 hbase/mysql | 返回数据，延迟差异明显 |
+| 7 业务对比 | curl `/api/crowd/<crowd_id>` 切 hbase/mysql | 返回数据，延迟差异明显 |
 
 ---
 
 ## 11. 常见卡点
 
-### 11.1 spark/flink on YARN 连学生 ns 服务必须 FQDN
+### 11.1 spark/flink on YARN 连学生 ns 服务必须 FQDN {#spark-flink-yarn-fqdn}
 
 **症状**：Spark driver 报 `UnknownHostException: mongodb-svc` 或 `neo4j-svc`。
 
@@ -620,11 +623,11 @@ spark-submit --master yarn --deploy-mode cluster ... --class com.db.course.spark
 spark-submit --master yarn --deploy-mode cluster ... --class com.db.course.spark.CrowdComputeJob $JARS/db-course-spark.jar --dt $DT --student-id $ID --hbase-table ${ID}_packet
 
 # ⑥ Neo4j 图构建
-$JAVA_HOME/bin/java -jar $JARS/neo4j-graph-build.jar --dt $DT --neo4j-uri bolt://neo4j-svc.bigdata-infra-mxk.svc.sspu.local:7687 --student-id $ID ...
+$JAVA_HOME/bin/java -jar $JARS/neo4j-graph-build.jar --dt $DT --neo4j-uri bolt://neo4j-svc.bigdata-infra-mxk.svc.sspu.local:7687 --mysql-url "jdbc:mysql://mysql-svc.db-course-$ID.svc.sspu.local:3306/db_course_dining_$ID" ...
 
 # ⑦ 服务验证
 for b in hbase mysql neo4j mongo; do
-  curl -s -H "X-DB-Backend: $b" https://crowd.cdp.bbt.sspu.edu.cn/api/v1/crowd/meta?page=1\&size=3 | head -c 200; echo
+  curl -s -H "X-DB-Backend: $b" https://crowd.cdp.bbt.sspu.edu.cn/api/crowd/suggestions?page=1\&size=3 | head -c 200; echo
 done
 echo "DONE"
 ```

@@ -19,7 +19,8 @@
 | MongoDB | 公用实例 | 独立 db | `db_t01`（广告创意集合） |
 | Neo4j | 公用实例（Community 单 db） | 节点 label / `student_id` 属性 | `:User_t01` 或 `WHERE n.student_id='t01'` |
 | Hive | 公用实例 | 库名 + HDFS 目录 | `t01_ods` / `t01_dws` / `t01_ads` 或 `/db-course/t01/warehouse` |
-| crowd-api（4 后端实例） | 公用 | — | `crowd-api-{hbase,mysql,neo4j,mongo}-svc` |
+| Hive metastore | 公用实例 | 库名 | `hive_metastore_t01` |
+| crowd-api（4 后端实例） | 公用 | — | `crowd-api-{hbase,mysql,mysql-graph,mysql-json}-svc`（neo4j/mongo 走 hbase 实例） |
 | dining-api / 前端 | 公用 | — | — |
 | DolphinScheduler | 公用 | project 名 | `db-course-t01` |
 | Flink 作业 | 提交公用 YARN | consumer group | `flink-track-etl-t01` |
@@ -29,7 +30,7 @@
 
 ---
 
-## 2. 公用层连接串（FQDN，全租户共享）
+## 2. 公用层连接串（FQDN，全租户共享） {#2-fqdn}
 
 公用层部署在命名空间 `bigdata-infra-mxk`，全集群共享。集群 DNS 后缀为 `ssp.local`（FQDN 形式 `<svc>.<ns>.svc.sspu.local`）。
 
@@ -52,14 +53,16 @@
 
 ## 3. 多 crowd-api 数据库后端实例（公用层）
 
-公用层部署 **4 个 crowd-api 实例**，每个激活一个 Spring `@Profile`，对应一种数据库后端。前端通过 `X-DB-Backend` header 由 nginx 路由（见 §4）。
+公用层部署 **4 个 crowd-api 实例**，每个激活一组 Spring `@Profile`，对应一种数据库后端。前端通过 `X-DB-Backend` header 由 nginx 路由（见 §4）。**注意**：`neo4j` / `mongo` 不是独立实例——这两个二级 profile 随 `crowd-api-hbase` 实例一同激活，nginx 把 `neo4j` / `mongo` header 也路由到 `crowd-api-hbase-svc`（该实例同时装载 `neo4j` / `mongo` profile，按 header 在运行期选用对应 service 实现）。
 
 | 数据库后端 | crowd-api 实例 | Spring Profile | Service（公用 ns 内短名） | Service 跨 ns FQDN |
 |-----------|---------------|---------------|--------------------------|---------------------|
 | HBase | `crowd-api-hbase` | `hbase` | `crowd-api-hbase-svc:8081` | `crowd-api-hbase-svc.bigdata-infra-mxk.svc.sspu.local:8081` |
 | MySQL | `crowd-api-mysql` | `mysql` | `crowd-api-mysql-svc:8081` | `crowd-api-mysql-svc.bigdata-infra-mxk.svc.sspu.local:8081` |
-| Neo4j | `crowd-api-neo4j` | `neo4j` | `crowd-api-neo4j-svc:8081` | `crowd-api-neo4j-svc.bigdata-infra-mxk.svc.sspu.local:8081` |
-| Mongo | `crowd-api-mongo` | `mongo` | `crowd-api-mongo-svc:8081` | `crowd-api-mongo-svc.bigdata-infra-mxk.svc.sspu.local:8081` |
+| MySQL graph | `crowd-api-mysql-graph` | `mysql-graph` | `crowd-api-mysql-graph-svc:8081` | `crowd-api-mysql-graph-svc.bigdata-infra-mxk.svc.sspu.local:8081` |
+| MySQL json | `crowd-api-mysql-json` | `mysql-json` | `crowd-api-mysql-json-svc:8081` | `crowd-api-mysql-json-svc.bigdata-infra-mxk.svc.sspu.local:8081` |
+| Neo4j（二级 profile） | 走 `crowd-api-hbase` 实例 | `hbase,neo4j` | `crowd-api-hbase-svc:8081` | `crowd-api-hbase-svc.bigdata-infra-mxk.svc.sspu.local:8081` |
+| Mongo（二级 profile） | 走 `crowd-api-hbase` 实例 | `hbase,mongo` | `crowd-api-hbase-svc:8081` | `crowd-api-hbase-svc.bigdata-infra-mxk.svc.sspu.local:8081` |
 
 健康检查：
 
@@ -67,17 +70,17 @@
 # 在公用 ns Pod 内
 curl http://crowd-api-hbase-svc:8081/actuator/health
 curl http://crowd-api-mysql-svc:8081/actuator/health
-curl http://crowd-api-neo4j-svc:8081/actuator/health
-curl http://crowd-api-mongo-svc:8081/actuator/health
+curl http://crowd-api-mysql-graph-svc:8081/actuator/health
+curl http://crowd-api-mysql-json-svc:8081/actuator/health
 ```
 
 ---
 
-## 4. 前端数据库后端切换（X-DB-Backend header）+ 全局 ID 机制
+## 4. 前端数据库后端切换（X-DB-Backend header）+ 全局 ID 机制 {#4-x-db-backend-header-id}
 
 ### 4.1 数据库后端切换
 
-crowd-frontend 顶部"数据库后端"选择器（HBase / MySQL / Neo4j / Mongo）→ axios 拦截器给每个请求加 header `X-DB-Backend: <选择>` → nginx-strategy 按 `$http_x_db_backend` 路由到对应 `crowd-api-<backend>-svc`。
+crowd-frontend 顶部"数据库后端"选择器（HBase / MySQL / Neo4j / Mongo）→ axios 拦截器给每个请求加 header `X-DB-Backend: <选择>` → nginx-strategy 按 `$http_x_db_backend` 路由到对应 crowd-api 实例。**注意**：`neo4j` / `mongo` 这两个 header 也路由到 `crowd-api-hbase-svc`（该实例同时装载 `neo4j` / `mongo` 二级 profile，按 header 在运行期选用对应 service 实现），不存在独立的 `crowd-api-neo4j` / `crowd-api-mongo` Service。
 
 nginx 路由映射表（核心逻辑）：
 
@@ -85,17 +88,21 @@ nginx 路由映射表（核心逻辑）：
 |----------------------|---------------|
 | `hbase`（或默认） | `crowd-api-hbase-svc:8081` |
 | `mysql` | `crowd-api-mysql-svc:8081` |
-| `neo4j` | `crowd-api-neo4j-svc:8081` |
-| `mongo` | `crowd-api-mongo-svc:8081` |
+| `mysql-graph` | `crowd-api-mysql-graph-svc:8081` |
+| `mysql-json` | `crowd-api-mysql-json-svc:8081` |
+| `neo4j` | `crowd-api-hbase-svc:8081`（走 hbase 实例的 neo4j profile） |
+| `mongo` | `crowd-api-hbase-svc:8081`（走 hbase 实例的 mongo profile） |
 
 ```nginx
 # nginx-strategy 简化示意
 map $http_x_db_backend $crowd_upstream {
-    default crowd-api-hbase-svc:8081;
-    hbase   crowd-api-hbase-svc:8081;
-    mysql   crowd-api-mysql-svc:8081;
-    neo4j   crowd-api-neo4j-svc:8081;
-    mongo   crowd-api-mongo-svc:8081;
+    default       crowd-api-hbase-svc:8081;
+    hbase         crowd-api-hbase-svc:8081;
+    mysql         crowd-api-mysql-svc:8081;
+    mysql-graph   crowd-api-mysql-graph-svc:8081;
+    mysql-json    crowd-api-mysql-json-svc:8081;
+    neo4j         crowd-api-hbase-svc:8081;   # 二级 profile，走 hbase 实例
+    mongo         crowd-api-hbase-svc:8081;   # 二级 profile，走 hbase 实例
 }
 
 server {
@@ -111,10 +118,12 @@ server {
 
 ```bash
 # 通过 nginx 网关访问，带 header 切换后端
-curl -H "X-DB-Backend: hbase"  https://crowd.cdp.bbt.sspu.edu.cn/api/v1/crowd/packets
-curl -H "X-DB-Backend: mysql"  https://crowd.cdp.bbt.sspu.edu.cn/api/v1/crowd/packets
-curl -H "X-DB-Backend: neo4j"  https://crowd.cdp.bbt.sspu.edu.cn/api/v1/crowd/packets
-curl -H "X-DB-Backend: mongo"  https://crowd.cdp.bbt.sspu.edu.cn/api/v1/crowd/packets
+curl -H "X-DB-Backend: hbase"       https://crowd.cdp.bbt.sspu.edu.cn/api/crowd/list
+curl -H "X-DB-Backend: mysql"       https://crowd.cdp.bbt.sspu.edu.cn/api/crowd/list
+curl -H "X-DB-Backend: mysql-graph" https://crowd.cdp.bbt.sspu.edu.cn/api/crowd/list
+curl -H "X-DB-Backend: mysql-json"  https://crowd.cdp.bbt.sspu.edu.cn/api/crowd/list
+curl -H "X-DB-Backend: neo4j"       https://crowd.cdp.bbt.sspu.edu.cn/api/crowd/list
+curl -H "X-DB-Backend: mongo"       https://crowd.cdp.bbt.sspu.edu.cn/api/crowd/list
 ```
 
 ### 4.2 全局 ID 机制
@@ -156,7 +165,7 @@ curl -H "X-DB-Backend: mongo"  https://crowd.cdp.bbt.sspu.edu.cn/api/v1/crowd/pa
 
 ---
 
-## 6. spark-submit 完整模板
+## 6. spark-submit 完整模板 {#6-spark-submit}
 
 提交到公用 YARN，连接公用 hdfs/hbase/kafka/mysql（按 `<id>` 隔离库名/目录）。把 `<id>` 替换为你的学生 ID（如 `t01`），`<yourpkg>`/`<YourJob>`/`<your>-spark.jar` 替换为实际值：
 

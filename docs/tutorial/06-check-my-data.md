@@ -69,8 +69,8 @@
 [MongoDB]
   db_t01.ad_creatives                     128 文档
 
-[Neo4j]
-  User_t01 节点                          523,847
+[Neo4j]   (单一全局 :User 标签, 无 student_id 属性; 此处为全局总数)
+  :User 节点                              523,847
   CO_VISIT 边                           1,892,456
   CO_TASTE 边                             432,891
 ```
@@ -88,7 +88,7 @@
 | Kafka | `kafka-run-class kafka.tools.GetOffsetShell --topic track-raw-<id>` | topic `track-raw-<id>` |
 | Redis | `GET track:counter:total:<id>:<dt>` | key 前缀 `track:counter:total:<id>:` |
 | MongoDB | `db_<id>.<collection>.countDocuments()` | db `db_<id>` |
-| Neo4j | `MATCH (n) WHERE n.student_id='<id>' RETURN count(n)` | 属性 `student_id` |
+| Neo4j | `MATCH (n:User) RETURN count(n.user_id)` | 无 `student_id` 属性; Neo4j 为共用实例, 隔离靠命名约定 (MySQL/HBase/Kafka/HDFS), 非 Neo4j 属性 |
 
 !!! tip "HBase count 注意"
     `count 'crowd:<id>_packet'` 在大表上很慢（全表扫描）。脚本默认用 `{LIMIT => 1000}` 做近似采样。如需精确行数，看 `t_crowd_meta.user_count`（CrowdComputeJob 跑完后写入）。
@@ -129,7 +129,7 @@
 - Kafka：AdminClient `describeTopics(track-raw-<id>)`
 - Redis：`GET track:counter:total:<id>:<dt>`
 - MongoDB：`db_<id>.<collection>.countDocuments()`
-- Neo4j：`MATCH (n) WHERE n.student_id='<id>' RETURN count(n)`
+- Neo4j：`MATCH (n:User) RETURN count(n.user_id)` (全局 :User 标签, 无 student_id 属性; 多学生共用同一 Neo4j 实例)
 
 ### 2.4 安全
 
@@ -190,11 +190,14 @@ kubectl -n bigdata-infra-mxk exec sts/kafka -- \
 kubectl -n bigdata-infra-mxk exec sts/kafka -- \
   kafka-topics --bootstrap-server localhost:9092 --describe --topic track-raw-li_si
 
-# Neo4j 隔离（按 student_id 属性）
+# Neo4j 隔离说明: 单一全局 :User 标签, 节点带 user_id 属性, 没有 student_id 属性。
+# 隔离靠命名约定 (MySQL 库名 / HBase 表名 / Kafka topic / HDFS 目录), Neo4j 本身是共用实例——
+# 因此下面这种 "按 student_id 过滤" 的写法对所有人都返回 0 (属性不存在)。
 kubectl -n bigdata-infra-mxk exec deploy/neo4j -- cypher-shell -u neo4j -p password \
-  "MATCH (n) WHERE n.student_id='t01' RETURN count(n);"
+  "MATCH (n:User) WHERE n.student_id='t01' RETURN count(n);   // 永远返回 0: 无此属性"
+# 正确的查询是直接按全局 :User 计数 (所有人共享):
 kubectl -n bigdata-infra-mxk exec deploy/neo4j -- cypher-shell -u neo4j -p password \
-  "MATCH (n) WHERE n.student_id='li_si' RETURN count(n);"
+  "MATCH (n:User) RETURN count(n.user_id);"
 ```
 
 ---
@@ -207,7 +210,7 @@ kubectl -n bigdata-infra-mxk exec deploy/neo4j -- cypher-shell -u neo4j -p passw
 | HBase count 超时 | 大表全表扫描慢 | 用 `{LIMIT => 1000}` 近似采样，或查 `t_crowd_meta.user_count` |
 | Kafka topic 不存在 | onboarding 没建 topic | 运行 `ds-onboard-student.py <id>` 或手动建 topic |
 | Redis key 不存在 | Flink 作业未跑 / 日期不对 | 确认 Flink 在运行，检查 dt 参数是否正确 |
-| Neo4j 返回 0 | student_id 属性未写入 | Spark `GraphBuildJob` 需带 `--student-id <id>` 参数 |
+| Neo4j 返回 0 | 用了不存在的 `student_id` 属性过滤 | Neo4j 节点只有 `user_id`, 无 `student_id`; 用 `MATCH (n:User) RETURN count(n.user_id)` 查全局 |
 | 前端"我的数据"页面空白 | my-data-api 未部署 / ID 未输入 | 确认 `my-data-api` 已部署；确认前端输入了 ID |
 
 ---

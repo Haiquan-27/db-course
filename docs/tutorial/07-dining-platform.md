@@ -439,8 +439,8 @@ app.provide('$tracker', tracker);
 # 1. 检查 API 是否返回数据
 curl -s "http://localhost:8080/api/v1/restaurants?page=1&size=5" | python3 -m json.tool
 
-# 2. 检查 MySQL 是否有表
-mysql -h127.0.0.1 -uroot -proot -e "USE db_course; SHOW TABLES;"
+# 2. 检查 MySQL 是否有表 (点餐平台库名为 db_course_dining)
+mysql -h127.0.0.1 -uroot -proot -e "USE db_course_dining; SHOW TABLES;"
 
 # 3. 访问前端
 open http://localhost:5173

@@ -49,7 +49,6 @@ nav:
     - 设计规格概述: specs.md
     - 完整设计规格书: superpowers/specs/2026-06-05-crowd-packet-system-design.md
     - 模拟支付设计: superpowers/specs/2026-06-15-mock-payment-design.md
-    - 模拟支付实现计划: superpowers/plans/2026-06-15-mock-payment.md
   - 教学实验:
     - 01. 系统概览与实验准备: tutorial/01-system-overview.md
     - 02. 数据库对比实验: tutorial/02-database-compare.md
@@ -66,7 +65,6 @@ nav:
     - 使用手册: deployment/handbook.md
     - 中间件连接串: deployment/connection-strings.md
     - Helm 多租户部署设计: superpowers/specs/2026-06-24-helm-multi-tenant-deployment-design.md
-    - Helm 部署实现计划: superpowers/plans/2026-06-24-helm-multi-tenant-deployment.md
 
 # Markdown 扩展
 markdown_extensions:
@@ -101,7 +99,7 @@ plugins:
       lang: zh
 
 # 仓库链接
-repo_url: https://gitlab.bbt.sspu.edu.cn/sspu/db-course
+repo_url: http://git.bbt.sspu.edu.cn/jxy1/db-course
 edit_uri: -/edit/master/docs/
 
 # 版权

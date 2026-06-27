@@ -37,8 +37,9 @@ SpringBoot (TrackController)
                     │
                     ├──→ Redis 实时计数器 (HyperLogLog + Sorted Set)
                     │
-                    └──→ HDFS Parquet 文件 (/warehouse/ods/track_event/dt=.../hour=.../)
-                           │
+                    └──→ HDFS JSON 文本文件 (/warehouse/ods/track_event/yyyyMMdd/HH/)
+                           │  (forRowFormat + SimpleStringEncoder 写 JSON,
+                           │   注意: Hive DDL 却声明 STORED AS PARQUET — 见 §5/§6 说明)
                            │ Hive 外部表映射
                            ▼
                     Hive ods_track_event (学生可SQL查询)
@@ -53,13 +54,19 @@ SpringBoot 使用 Logback 将埋点事件写到本地日志文件，供 Flume �
 ```xml
 <!-- db-course-dining/resources/logback-spring.xml -->
 <configuration>
-    <!-- 埋点专用日志: 一行一条 JSON -->
+    <!-- 埋点专用日志: 一行一条 JSON
+         采用 FixedWindow + SizeBased: 仅当日志超过 64MB 时才滚动,
+         避免 inode 频繁变化导致 Flume TAILDIR 跟踪失效。 -->
     <appender name="TRACK_FILE" class="ch.qos.logback.core.rolling.RollingFileAppender">
         <file>/var/log/db-course/track/events.log</file>
-        <rollingPolicy class="ch.qos.logback.core.rolling.TimeBasedRollingPolicy">
-            <fileNamePattern>/var/log/db-course/track/events.%d{yyyyMMdd_HHmm}.log</fileNamePattern>
-            <maxHistory>72</maxHistory>
+        <rollingPolicy class="ch.qos.logback.core.rolling.FixedWindowRollingPolicy">
+            <fileNamePattern>/var/log/db-course/track/events.%i.log</fileNamePattern>
+            <minIndex>1</minIndex>
+            <maxIndex>5</maxIndex>
         </rollingPolicy>
+        <triggeringPolicy class="ch.qos.logback.core.rolling.SizeBasedTriggeringPolicy">
+            <maxFileSize>64MB</maxFileSize>
+        </triggeringPolicy>
         <encoder>
             <!-- 只有消息内容, 没有时间戳/级别等 (Flume 需要纯JSON) -->
             <pattern>%msg%n</pattern>
@@ -82,8 +89,7 @@ SpringBoot 使用 Logback 将埋点事件写到本地日志文件，供 Flume �
 **关键设计要点**:
 - 每行一条完整的 JSON，Flume 按行读取
 - 无多余前缀 (时间戳/级别)，减少解析开销
-- 按分钟滚动，避免单文件过大
-- 保留72小时本地日志作为故障恢复
+- 采用 **FixedWindow + SizeBased** 滚动: 仅当单文件超过 **64MB** 才滚动 (而非按时间), 历史文件名 `events.%i.log` (最多保留 5 个窗口)。这样 inode 不频繁变化, 配合 Flume TAILDIR 采集更稳定。
 
 ```bash
 # 查看实时日志 (相当于实时监控埋点)
@@ -222,56 +228,60 @@ kafka-console-consumer.sh \
 ### 5.1 Job 架构
 
 ```java
-// TrackEventEtlJob.java — 核心 ETL 逻辑
+// TrackEventEtlJob.java — 核心 ETL 逻辑 (Flink 1.12 / 老式 connector API)
 
 public class TrackEventEtlJob {
     public static void main(String[] args) throws Exception {
+        ParameterTool params = ParameterTool.fromArgs(args);
         StreamExecutionEnvironment env = StreamExecutionEnvironment.getExecutionEnvironment();
 
-        // === 精确一次语义 ===
-        env.enableCheckpointing(60000);  // 60秒 checkpoint
+        // === Checkpoint (EXACTLY_ONCE, 120s) ===
+        env.enableCheckpointing(120000);   // 120000ms = 2 分钟
         env.getCheckpointConfig().setCheckpointingMode(CheckpointingMode.EXACTLY_ONCE);
 
-        // === Source: 消费 Kafka ===
-        KafkaSource<TrackEvent> source = KafkaSource.<TrackEvent>builder()
-            .setBootstrapServers("localhost:9092")
-            .setTopics("track-raw")
-            .setGroupId("flink-track-etl")
-            .setStartingOffsets(OffsetsInitializer.latest())
-            .setDeserializer(new TrackEventDeserializer())
-            .build();
+        // === Source: 老式 FlinkKafkaConsumer + 自定义反序列化 schema ===
+        Properties kafkaProps = new Properties();
+        kafkaProps.setProperty("bootstrap.servers", params.get("bootstrap-servers", "...:9092"));
+        kafkaProps.setProperty("group.id", params.get("group-id", "flink-track-etl"));
+        kafkaProps.setProperty("auto.offset.reset", "latest");
 
-        DataStream<TrackEvent> stream = env.fromSource(source, ...);
+        FlinkKafkaConsumer<TrackEvent> source = new FlinkKafkaConsumer<>(
+            params.get("topic", "track-raw"),
+            new TrackEventDeserializationSchema(),   // JSON → TrackEvent (非 KafkaSource builder)
+            kafkaProps);
 
-        // === Transform: 过滤空事件 → 补全城市/设备 ===
+        DataStream<TrackEvent> stream = env.addSource(source).name("Kafka Source");
+
+        // === Transform: 过滤 → 水印 → 补全 ===
         DataStream<TrackEvent> cleaned = stream
-            .filter(e -> e.getEventType() != null)
+            .filter(e -> e != null && e.getEventType() != null)
+            .assignTimestampsAndWatermarks(
+                WatermarkStrategy.<TrackEvent>forBoundedOutOfOrderness(Duration.ofSeconds(5))
+                    .withTimestampAssigner((e, ts) -> /* epoch millis */))
             .map(new EnrichmentFunction());
 
-        // === Sink 1: HDFS Parquet (按 dt/hour 分区) ===
-        StreamingFileSink<TrackEvent> hdfsSink = StreamingFileSink
-            .forBulkFormat(
-                new Path("hdfs:///warehouse/ods/track_event"),
-                ParquetAvroWriters.forReflectRecord(TrackEvent.class))
-            .withBucketAssigner(
-                new DateTimeBucketAssigner<>("yyyyMMdd/HH"))
-            .withRollingPolicy(
-                DefaultRollingPolicy.builder()
-                    .withRolloverInterval(Duration.ofMinutes(10))
-                    .withInactivityInterval(Duration.ofMinutes(5))
-                    .withMaxPartSize(MemorySize.ofMebiBytes(128))
-                    .build())
+        // === Sink 1: HDFS —— forRowFormat + SimpleStringEncoder, 写的是 JSON 文本 (不是 Parquet) ===
+        StreamingFileSink<String> hdfsSink = StreamingFileSink
+            .forRowFormat(new Path(outputPath), new SimpleStringEncoder<String>("UTF-8"))
+            .withBucketAssigner(new DateTimeBucketAssigner<>("yyyyMMdd/HH"))
+            .withRollingPolicy(DefaultRollingPolicy.builder()
+                .withRolloverInterval(TimeUnit.MINUTES.toMillis(10))
+                .withInactivityInterval(TimeUnit.MINUTES.toMillis(5))
+                .withMaxPartSize(128 * 1024 * 1024)   // 128MB
+                .build())
             .build();
-        cleaned.addSink(hdfsSink);
+        cleaned.map(TrackEvent::toJson).addSink(hdfsSink);   // 序列化为 JSON 文本写入
 
         // === Sink 2: Redis 实时计数 ===
-        cleaned.map(new ToCounterFunction())
-               .addSink(new RedisCounterSink());
+        cleaned.map(new TrackEventToCounterMapper())
+               .addSink(new RedisCounterSink(studentId));
 
-        env.execute("Track Event ETL Job");
+        env.execute("Track Event ETL Job (Flink 1.12)");
     }
 }
 ```
+
+> **⚠️ 已知差异 (供学生注意)**: `config/hive-ddl.sql` 中 `ods_track_event` 声明为 `STORED AS PARQUET`, 但 Flink 实际用的是 `StreamingFileSink.forRowFormat + SimpleStringEncoder` 写 **JSON 文本** (`.part-...` 文件不是 Parquet)。这意味着 Hive 外部表直接 `SELECT *` 可能因格式不匹配而读不出数据——教学时可作为"流式 sink 与表格式声明需对齐"的一个真实案例。
 
 ### 5.2 补全逻辑 (EnrichmentFunction)
 
@@ -292,14 +302,17 @@ static class EnrichmentFunction implements MapFunction<TrackEvent, TrackEvent> {
 ### 5.3 启动 Flink Job
 
 ```bash
-# 提交 Flink 作业
+# 提交 Flink 作业到公用 YARN (Flink 不在 k8s 内跑集群, 而是提交到 YARN SESSION/PER-JOB)
 flink run -m yarn-cluster \
   -c com.db.course.flink.TrackEventEtlJob \
-  db-course-flink/target/db-course-flink-1.0.jar
-
-# 查看 Flink Web UI (端口 8081)
-open http://localhost:8081
+  db-course-flink/target/db-course-flink-1.0.0.jar
 ```
+
+> **注意 Web UI**: Flink 跑在公用 YARN 上, 集群内**没有常驻的 JobManager Web UI**。
+> - 不要去找 `http://localhost:8081` —— 8081 是 crowd-api 的端口, 不是 Flink。
+> - 作业的 JM 通过 **YARN ApplicationMaster 代理** 暴露, 地址形如:
+>   `http://<rm-proxy>:8088/proxy/<application_id>/` (例: `http://10.100.1.114:8088/proxy/application_169..._0001/`)。
+> - 先在 YARN RM Web UI (`:8088`) 的 Applications 列表里找到这个 `application_id`, 再点 Tracking URL 进 AM 即 Flink WebUI。
 
 ---
 
@@ -313,7 +326,7 @@ open http://localhost:8081
 外部表:
   - Hive 不管理数据生命周期
   - 删除表不会删 HDFS 文件
-  - Flink 直接写 HDFS → Hive 自动可见
+  - Flink 直接写 HDFS → Hive 自动可见 (前提: 文件格式与 STORED AS 声明一致, 见下方说明)
   - 适合与 Flink/Spark 共享数据
 
 内部表:
@@ -345,6 +358,8 @@ PARTITIONED BY (dt STRING, hour STRING)
 STORED AS PARQUET
 LOCATION 'hdfs:///warehouse/ods/track_event';
 ```
+
+> **⚠️ 格式一致性提示**: 这份 DDL (来自 `config/hive-ddl.sql`) 声明 `STORED AS PARQUET`, 但当前 Flink `TrackEventEtlJob` 实际用 `forRowFormat + SimpleStringEncoder` 写 **JSON 文本** (见 §5)。两者格式不匹配, 直接 `SELECT *` 会读不出数据。教学时可作为"流式 sink 与 Hive 表声明需对齐"的真实案例; 如需打通, 要么把 Flink sink 换成 BulkFormat 的 Parquet writer, 要么把 Hive 表改成 `STORED AS TEXTFILE` + JSON SerDe。
 
 ### 6.3 分区发现
 
@@ -411,9 +426,11 @@ kafka-console-consumer.sh \
 ### 阶段3: 验证 HDFS
 
 ```bash
-# 查看 Flink 写入的 Parquet 文件
-hdfs dfs -ls /warehouse/ods/track_event/dt=20260605/hour=18/
-# 应看到 .snappy.parquet 文件
+# 查看 Flink 写入的文件 (forRowFormat 按日期/小时分桶, 路径形如 yyyyMMdd/HH)
+hdfs dfs -ls /warehouse/ods/track_event/20260605/18/
+# 应看到 .part-* 文件, 内容是 JSON 文本 (SimpleStringEncoder 写出, 非 Parquet)
+# 可直接取一个文件验证内容:
+hdfs dfs -cat /warehouse/ods/track_event/20260605/18/.part-*.0 | head -3
 ```
 
 ### 阶段4: 验证 Hive

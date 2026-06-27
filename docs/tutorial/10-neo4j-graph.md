@@ -32,9 +32,11 @@
          │  │  name          │          │
          └──┴───────────────┘          │
                                        │
-  (VIEWED / ORDERED / PREFERS          │
-   / LIKES)                            │
+  (VIEWED / ORDERED                    │
+   CO_VISIT / CO_TASTE)                │
 ```
+
+> 注：图中只画 User↔Restaurant 的关系。User↔User 的 `CO_VISIT`/`CO_TASTE` 见 §1.2。**不存在** `PREFERS`/`LIKES` 关系——代码中 grep 零命中，菜系/口味画像由 `(User)-[:ORDERED]->(Restaurant)-[:BELONGS_TO|HAS_TASTE]->(...)` 聚合得到（见 §2.1 阶段 7）。
 
 ### 1.2 关系类型
 
@@ -42,12 +44,12 @@
 |------|------|------|------|------|
 | `VIEWED` | User | Restaurant | count, last_time | 用户浏览过餐厅 |
 | `ORDERED` | User | Restaurant | count, total_spend, last_time | 用户在餐厅下过单 |
-| `PREFERS` | User | Cuisine | weight | 用户偏好菜系 |
-| `LIKES` | User | Taste | weight | 用户喜欢口味 |
 | `CO_VISIT` | User | User | common_restaurant, count | 同店消费用户 |
 | `CO_TASTE` | User | User | taste, similarity | 相似口味用户 |
 | `BELONGS_TO` | Restaurant | Cuisine | — | 餐厅属于某菜系 |
 | `HAS_TASTE` | Restaurant | Taste | — | 餐厅有某口味 |
+
+> 实际由 `GraphBuildJob` 创建的关系只有：`BELONGS_TO` / `HAS_TASTE` / `CO_VISIT` / `CO_TASTE` / `VIEWED` / `ORDERED`。`CO_TASTE` 不是从某个 `LIKES` 关系派生，而是先沿 `(User)-[:ORDERED]->(Restaurant)-[:HAS_TASTE]->(Taste)` 聚合出每个用户的口味向量，再算余弦相似度（> 0.3）建边（见 §2.1 阶段 7）。`Scene` 节点存在但当前不挂边。
 
 ### 1.3 CO_VISIT vs CO_TASTE 对比
 
@@ -74,80 +76,86 @@ CO_TASTE (相似口味):
 
 ## 2. GraphBuildJob — 图构建
 
-### 2.1 构建流程 (8 个阶段)
+### 2.1 构建流程 (9 个阶段)
+
+`GraphBuildJob` 的**数据源是 MySQL**（不是 HDFS/CSV），用 JDBC 分批读取，再用 `UNWIND $rows ... MERGE` 批量写 Neo4j。整个作业**不**会执行 `MATCH (n) DETACH DELETE n` 清空（依赖约束 + `MERGE` 幂等），也**没有** `LOAD CSV FROM hdfs:///...` 或 `IN TRANSACTIONS OF 10000 ROWS`。
 
 ```
-阶段1: 清除旧数据
-  MATCH (n) DETACH DELETE n
+阶段1: 建约束/索引 (CREATE CONSTRAINT/INDEX IF NOT EXISTS)
+  User/Restaurant/Cuisine/Taste/Scene 唯一约束 + city/cuisine_type 索引
 
-阶段2: 创建 User 节点
-  从 t_user 读取 → CREATE (:User {user_id, device_id, city})
+阶段2: User 节点 — MySQL t_user LEFT JOIN t_id_mapping
+  SELECT u.user_id, u.city, u.district, m.device_id ...
+  → UNWIND $rows MERGE (u:User {user_id}) SET u.city, u.district, u.device_id
 
-阶段3: 创建 Restaurant 节点
-  从 t_restaurant 读取 → CREATE (:Restaurant {restaurant_id, name, ...})
+阶段3: Restaurant 节点 — MySQL t_restaurant
+  → MERGE (r:Restaurant {restaurant_id}) SET name/cuisine_type/price_level/...
 
-阶段4: 创建 Cuisine/Taste/Scene 节点
-  从菜品标签中提取 → CREATE (:Cuisine {name}), (:Taste {name}), (:Scene {name})
+阶段4: Cuisine 节点 + BELONGS_TO — 来自 t_restaurant.cuisine_type
+  → MERGE (c:Cuisine {name}); MATCH (r),(c) MERGE (r)-[:BELONGS_TO]->(c)
 
-阶段5: 创建 VIEWED / ORDERED 关系
-  ods_track_event → MATCH (u:User), (r:Restaurant) → MERGE (u)-[:VIEWED]->(r)
+阶段5: Taste 节点 + HAS_TASTE — 来自 t_menu_item.taste_tags
+  拆 comma 分隔 → MERGE (t:Taste); MATCH (r),(t) MERGE (r)-[:HAS_TASTE]->(t)
+  (子阶段 5b: 同样从 t_menu_item.scene_tag 建 Scene 节点，当前不挂边)
 
-阶段6: 创建 BELONGS_TO / HAS_TASTE 关系
-  餐厅菜系/口味 → MATCH (r:Restaurant), (c:Cuisine) → MERGE (r)-[:BELONGS_TO]->(c)
+阶段6: CO_VISIT — MySQL t_order 自连接
+  SELECT o1.user_id, o2.user_id, o1.restaurant_id, COUNT(*)
+  FROM t_order o1 JOIN t_order o2
+    ON o1.restaurant_id=o2.restaurant_id AND o1.user_id<o2.user_id
+  WHERE status='completed' GROUP BY ...
+  → MATCH (u1),(u2) MERGE (u1)-[:CO_VISIT {common_restaurant}]->(u2) SET count
 
-阶段7: 创建 CO_VISIT 关系
-  t_order GROUP BY restaurant_id
-  → 同一餐厅下单的用户两两之间创建 CO_VISIT
+阶段7: CO_TASTE — 在 Neo4j 内读口味向量算余弦相似度
+  先 MATCH (u:User)-[:ORDERED]->(:Restaurant)-[:HAS_TASTE]->(t:Taste)
+       RETURN u.user_id, t.name, count(*) AS score
+  → 内存里两两算 cosine，similarity > 0.3 的对
+  → MATCH (u1),(u2) MERGE (u1)-[:CO_TASTE]->(u2) SET similarity
 
-阶段8: 创建 CO_TASTE 关系
-  用户的 taste_tags 计算余弦相似度
-  → 相似度 > 0.6 的用户之间创建 CO_TASTE
+阶段8: VIEWED / ORDERED 边 — 来自 MySQL t_track_event / t_order
+  VIEWED : SELECT user_id, restaurant_id, COUNT(*), MAX(event_time)
+            FROM t_track_event WHERE event_type='page_view' GROUP BY ...
+  ORDERED: SELECT user_id, restaurant_id, COUNT(*), SUM(actual_amount), MAX(create_time)
+            FROM t_order WHERE status='completed' GROUP BY ...
+  → MATCH (u),(r) MERGE (u)-[:VIEWED|ORDERED]->(r) SET count/total_spend/last_time
+
+阶段9: 镜像所有边到 MySQL t_user_graph_edge
+  把 CO_VISIT/CO_TASTE/VIEWED/ORDERED 对称写入邻接表，
+  供 mysql-graph 后端的递归 CTE 做 Neo4j↔MySQL 对比 (best-effort，失败不致命)
 ```
 
-### 2.2 Java 实现
+### 2.2 Java 实现要点
+
+完整代码见 `db-course-neo4j/src/main/java/com/db/course/neo4j/job/GraphBuildJob.java`。要点：
 
 ```java
-// GraphBuildJob.java
-public class GraphBuildJob {
-    public static void main(String[] args) {
-        String dt = parseArg(args, "--dt");
-        String uri = parseArg(args, "--neo4j-uri", "bolt://localhost:7687");
-
-        try (Driver driver = GraphDatabase.driver(uri, AuthTokens.basic("neo4j", "password"))) {
-            try (Session session = driver.session()) {
-                // 阶段1: 清空
-                session.run("MATCH (n) DETACH DELETE n");
-
-                // 阶段2: 创建用户节点
-                session.run("""
-                    CALL {
-                        LOAD CSV FROM 'hdfs:///warehouse/dwd/user_base/dt=${dt}' AS row
-                        CREATE (u:User {user_id: row[0], device_id: row[1], city: row[2]})
-                    } IN TRANSACTIONS OF 10000 ROWS
-                """.replace("${dt}", dt));
-
-                // 阶段7: CO_VISIT (同店消费)
-                session.run("""
-                    MATCH (u1:User)-[:ORDERED]->(r:Restaurant)<-[:ORDERED]-(u2:User)
-                    WHERE u1 <> u2
-                    MERGE (u1)-[c:CO_VISIT {common_restaurant: r.restaurant_id}]->(u2)
-                    ON CREATE SET c.count = 1
-                    ON MATCH SET c.count = c.count + 1
-                """);
-
-                // 阶段8: CO_TASTE (相似口味)
-                session.run("""
-                    MATCH (u1:User)-[:LIKES]->(t:Taste)<-[:LIKES]-(u2:User)
-                    WHERE u1 <> u2
-                    WITH u1, u2, COLLECT(t.name) AS common_tastes, COUNT(t) AS similarity
-                    WHERE similarity >= 3
-                    MERGE (u1)-[c:CO_TASTE {similarity: similarity}]->(u2)
-                """);
-            }
-        }
+// GraphBuildJob.java — 九阶段编排
+public void run() throws Exception {
+    this.neo4jDriver = Neo4jConnectionManager.createDriver(neo4jUri, neo4jUser, neo4jPassword);
+    try {
+        phase1CreateConstraintsAndIndexes();   // CREATE CONSTRAINT IF NOT EXISTS ...
+        phase2ImportUsers();                   // MySQL t_user JOIN t_id_mapping
+        phase3ImportRestaurants();             // MySQL t_restaurant
+        phase4CreateCuisines();                // Cuisine + BELONGS_TO
+        phase5CreateTastes();                  // Taste + HAS_TASTE (+ Scene)
+        phase6BuildCoVisitEdges();             // MySQL t_order 自连接
+        phase7BuildCoTasteEdges();             // Neo4j 内读向量 + 内存 cosine
+        phase8BuildViewedOrderedEdges();       // MySQL t_track_event / t_order
+        phase9MirrorEdgesToMysqlGraph();       // 镜像到 t_user_graph_edge
+    } finally {
+        Neo4jConnectionManager.closeDriver(neo4jDriver);
     }
 }
+
+// 每个阶段都用批次 JDBC 读 + UNWIND 写，例如阶段 2：
+private void importUserBatch(List<Map<String,Object>> rows) {
+    String cypher = "UNWIND $rows AS row " +
+        "MERGE (u:User {user_id: row.userId}) " +
+        "SET u.city = row.city, u.district = row.district, u.device_id = row.deviceId";
+    Neo4jConnectionManager.executeWrite(neo4jDriver, cypher, Map.of("rows", rows));
+}
 ```
+
+> 默认参数 `--neo4j-password=neo4j`（见 `parseArg(args, "--neo4j-password", "neo4j")`）。但 `config/docker-compose.yml` 把 Neo4j 密码设成了 `password`（`NEO4J_AUTH: neo4j/password`），`application-neo4j.yml` 也是 `password`。**因此独立跑这个 jar 时务必显式传 `--neo4j-password password`**，否则鉴权失败。
 
 ---
 
@@ -203,32 +211,51 @@ WHERE seed.user_id IN $seedUserIds
 RETURN DISTINCT expanded.user_id AS expanded_user
 ```
 
-### 3.3 存储过程实现
+### 3.3 独立 main 实现 (非 Neo4j @Procedure 插件)
+
+`CrowdExpandProcedure`（`db-course-neo4j/.../job/CrowdExpandProcedure.java`）**不是** Neo4j `@Procedure(name="crowd.expand", mode=Mode.WRITE)` 插件，而是一个**独立 Java main**：从 HBase 读种子用户 → driver `readTransaction` 批量跑 Cypher → 写回 HBase。它由 DolphinScheduler 作为 SHELL 任务，或经 `GraphController` REST API（`POST /api/crowd/graph/expand`）触发。
 
 ```java
-// CrowdExpandProcedure.java
-@Procedure(name = "crowd.expand", mode = Mode.WRITE)
-@Description("crowd.expand(seedUserIds, depth, type) - 从种子用户 N 度扩展")
-public Stream<ExpandResult> expand(
-    @Name("seedUserIds") List<String> seedUserIds,
-    @Name("depth") Long depth,
-    @Name("type") String type
-) {
-    String relationshipType = type.equals("co_visit") ? "CO_VISIT" : "CO_TASTE";
-
-    String query = String.format("""
-        MATCH (seed:User)-[:%s*1..%d]-(expanded:User)
-        WHERE seed.user_id IN $seedUserIds
-        RETURN COLLECT(DISTINCT expanded.user_id) AS expandedUsers
-    """, relationshipType, depth);
-
-    Result result = tx.execute(query,
-        Map.of("seedUserIds", seedUserIds));
-
-    List<Node> expandedUsers = (List<Node>) result.next().get("expandedUsers");
-    return expandedUsers.stream()
-        .map(n -> new ExpandResult(n.getProperty("user_id").toString()));
+// CrowdExpandProcedure.java — 独立 main (非 @Procedure 插件)
+public static void main(String[] args) {
+    // <crowdId> <depth> <expandType> <limit> <outputCrowdId> [--hbase-table ...] [--neo4j-...]
+    String crowdId       = args[0];            // 种子人群包
+    int    depth         = Integer.parseInt(args[1]);
+    String expandType    = args[2];            // co_visit / co_taste / both
+    int    limit         = Integer.parseInt(args[3]);
+    String outputCrowdId = args[4];
+    // ... 解析 --hbase-table / --hbase-zk-quorum / --neo4j-uri/user/password
 }
+
+// 关系模式按 expandType 选择，both = CO_VISIT|CO_TASTE 混合
+private String buildRelationshipPattern(String expandType) {
+    switch (expandType.toLowerCase()) {
+        case "co_visit": return "[:CO_VISIT*1.." + depth + "]";
+        case "co_taste": return "[:CO_TASTE*1.." + depth + "]";
+        case "both":     return "[:CO_VISIT|CO_TASTE*1.." + depth + "]";
+        default:         return "[:CO_VISIT*1.." + depth + "]";
+    }
+}
+
+// 每个种子用户一条 readTransaction (默认 db=neo4j, 见 §6.1 警告)
+private List<String> expandSingleUser(String seedId, Set<String> seedSet,
+                                      String relPattern, int remainingLimit) {
+    String cypher = "MATCH (u:User {user_id: $seedId})-" + relPattern +
+                    "-(similar:User) " +
+                    "WHERE NOT similar.user_id IN $seedSet " +
+                    "RETURN DISTINCT similar.user_id AS userId LIMIT $limit";
+    try (Session session = neo4jDriver.session(SessionConfig.forDatabase("neo4j"))) {
+        return session.readTransaction(tx -> {
+            Result r = tx.run(cypher, Map.of("seedId", seedId,
+                                             "seedSet", new ArrayList<>(seedSet),
+                                             "limit", remainingLimit));
+            List<String> ids = new ArrayList<>();
+            while (r.hasNext()) ids.add(r.next().get("userId").asString());
+            return ids;
+        });
+    }
+}
+// Step 4: 把扩展结果 Put 回 HBase (rowkey = reverse(outputCrowdId) + " " + userId)
 ```
 
 ---
@@ -256,16 +283,19 @@ LIMIT 20;
 
 ### 4.2 协同过滤查询
 
+下列查询只使用 `GraphBuildJob` 真实创建的关系（`CO_VISIT`/`CO_TASTE`/`ORDERED`/`HAS_TASTE`/`BELONGS_TO`）。注意：代码里**没有** `[:LIKES]` 或 `[:PREFERS]`，用它们会返回空。
+
 ```cypher
--- 和喜欢辣的用户吃同一家店的人还喜欢什么菜系?
-MATCH (u1:User)-[:LIKES]->(t:Taste {name: '辣'})
+// 和"下单过辣味餐厅"的用户吃同一家店的人, 还常去哪些菜系?
+// 口味经由 (User)-[:ORDERED]->(Restaurant)-[:HAS_TASTE]->(Taste) 聚合
+MATCH (u1:User)-[:ORDERED]->(:Restaurant)-[:HAS_TASTE]->(t:Taste {name: '辣'})
 MATCH (u1)-[:CO_VISIT]-(u2:User)
-MATCH (u2)-[:PREFERS]->(c:Cuisine)
+MATCH (u2)-[:ORDERED]->(r2:Restaurant)-[:BELONGS_TO]->(c:Cuisine)
 WHERE u1 <> u2
 RETURN c.name AS cuisine, COUNT(DISTINCT u2) AS interested_users
 ORDER BY interested_users DESC;
 
--- 推荐: 某用户可能喜欢的餐厅
+// 推荐: 某用户可能喜欢的餐厅
 // 找到和该用户同店消费的人 → 这些人还去过哪些餐厅
 MATCH (u:User {user_id: 'u_B4E3A1D02C05'})-[:CO_VISIT]-(similar:User)
 MATCH (similar)-[:ORDERED]->(r:Restaurant)
@@ -273,7 +303,7 @@ WHERE NOT EXISTS {
   MATCH (u)-[:ORDERED|VIEWED]->(r)
 }
 RETURN r.name AS restaurant, COUNT(DISTINCT similar) AS recommend_score,
-       r.cuisine_type, r.avg_rating
+       r.cuisine_type, r.price_level
 ORDER BY recommend_score DESC
 LIMIT 10;
 ```
@@ -329,7 +359,9 @@ SELECT DISTINCT expanded_user_id FROM graph_expand;
 
 ### 5.2 性能对比
 
-| 扩展深度 | Neo4j 耗时 | MySQL 耗时 | 说明 |
+> 下表为**示意值**（量级参考），用于说明 MySQL 递归 CTE 随深度指数增长的形态。真实延迟取决于数据规模、索引、热度和并发，请以实测为准。
+
+| 扩展深度 | Neo4j 耗时 (示意) | MySQL 耗时 (示意) | 说明 |
 |---------|-----------|-----------|------|
 | 1度 | ~2ms | ~50ms | 简单 JOIN, MySQL 还行 |
 | 2度 | ~5ms | ~800ms | MySQL 递归开始变慢 |
@@ -358,8 +390,11 @@ MySQL 劣势的原因:
 # 访问 Neo4j Browser
 open http://localhost:7474
 
-# 登录: neo4j / password
+# 登录 (与 config/docker-compose.yml 的 NEO4J_AUTH 一致): neo4j / password
 ```
+
+!!! warning "库名错配 (重要)"
+    `application-neo4j.yml` 把 serving 层指向 `database: ref-graph`，但 `GraphBuildJob` / `CrowdExpandProcedure` 都用 `SessionConfig.forDatabase("neo4j")` 写/读**默认 `neo4j` 库**。结果是 build 写入的数据 serving 端查不到。要么在集群侧建 `ref-graph` 库并把 build 作业也切到该库，要么把 yml 改回 `database: neo4j`。Neo4j Community Edition 只有一个默认库，部署时尤其要注意。
 
 在 Neo4j Browser 中执行以下查询:
 
@@ -417,7 +452,7 @@ mvn spring-boot:run -pl db-course-crowd \
 |------|------|------|
 | Neo4j 连接失败 | Bolt 协议端口未开 | 检查 `bolt://localhost:7687` |
 | Cypher 查询慢 | 缺少索引 | 创建 `CREATE INDEX FOR (u:User) ON (u.user_id)` |
-| 事务太大 OOM | 插入数据未分批 | 使用 `IN TRANSACTIONS OF 10000 ROWS` |
+| 事务太大 OOM | 插入数据未分批 | `GraphBuildJob` 用 JDBC 取数 + `UNWIND $rows ... MERGE`，`BATCH_SIZE=1000` 分批写；如自写大批量写入再考虑 `IN TRANSACTIONS OF N ROWS` |
 | CO_VISIT 关系过多 | 热门餐厅导致笛卡尔积 | 过滤掉下单人数 > 1000 的热门餐厅 |
 | MySQL 递归 CTE 超时 | 深度 > 3 | 控制深度, 使用 `LIMIT` |
 

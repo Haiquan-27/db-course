@@ -8,7 +8,7 @@
 
 本项目是一个**教学型大数据实验平台**，核心目标是让学生**对比不同数据库后端（HBase / MySQL / Neo4j / Mongo）在人群包计算场景下的性能与表达力差异**。采用**全公用 + `<id>` 隔离**架构：
 
-- **公用层**（namespace `bigdata-infra-mxk`，教师部署 1 次，全集群共享）：前端（dining-fe / crowd-fe / assets-server）、共享后端（dining-api / data-volume-api）、**4 个 crowd-api 数据库后端实例**（`crowd-api-hbase/mysql/neo4j/mongo`，每个激活一个 Spring `@Profile`）、大数据中间件（hdfs / yarn / kafka / hbase / zookeeper / dolphinscheduler）、关系/缓存/文档/图中间件（mysql / redis / mongodb / neo4j / hive）、nginx-strategy 网关、监控（prometheus / grafana）。
+- **公用层**（namespace `bigdata-infra-mxk`，教师部署 1 次，全集群共享）：前端（dining-fe / crowd-fe / assets-server）、共享后端（dining-api / data-volume-api）、**4 个 crowd-api 数据库后端实例**（`crowd-api-hbase/mysql/mysql-graph/mysql-json`，每个激活一组 Spring `@Profile`；neo4j / mongo 二级 profile 随 `crowd-api-hbase` 实例提供，无独立部署）、大数据中间件（hdfs / yarn / kafka / hbase / zookeeper / dolphinscheduler）、关系/缓存/文档/图中间件（mysql / redis / mongodb / neo4j / hive）、nginx-strategy 网关、监控（prometheus / grafana）。
 - **计算层**：Spark / Flink 作业提交到公用 YARN（`10.100.1.114:8032`），不部署 k8s 计算集群；作业统一通过 DolphinScheduler 调度。
 - **学生身份**：**前端输入的 `<id>`**（不是 SSO/登录），通过 `X-Student-Id` header 传给后端。后端按 `<id>` 拼库名/表名/topic/目录/key/label 隔离数据。**没有学生 namespace**——所有数据靠命名规则隔离。
 
@@ -26,6 +26,7 @@
 | MongoDB | 公用实例 | 独立 db | `db_t01` |
 | Neo4j | 公用实例（Community 单 db） | 节点 label / `student_id` 属性 | `:User_t01` 或 `WHERE n.student_id='t01'` |
 | Hive | 公用实例 | 库名 | `t01_ods` / `t01_dws` / `t01_ads` |
+| Hive metastore | 公用实例 | 库名 | `hive_metastore_t01` |
 | DolphinScheduler | 公用 | project 名 | `db-course-t01` |
 | Flink 作业 | 公用 YARN | consumer group | `flink-track-etl-t01` |
 | Spark 作业 | 公用 YARN | —（作业内按 `<id>` 读写上述资源） | — |
@@ -66,7 +67,7 @@ mvn clean package -DskipTests
 
 1. **大数据中间件**（hdfs / yarn / dolphinscheduler / kafka / hbase / zookeeper）+ MySQL / Redis —— 通过 `deploy-infra.sh`。
 2. **共享前后端**（dining-fe / crowd-fe / assets-server / dining-api / data-volume-api）+ nginx-strategy 网关 + 监控（prometheus / grafana）—— 通过公用层清单。
-3. **多 crowd-api 数据库后端实例**（`crowd-api-hbase/mysql/neo4j/mongo`）+ 公用 **Neo4j / MongoDB** —— 通过 `crowd-api-backends.yaml` + `neo4j-mongodb.yaml`。
+3. **多 crowd-api 数据库后端实例**（`crowd-api-hbase/mysql/mysql-graph/mysql-json`）+ 公用 **Neo4j / MongoDB** —— 通过 `crowd-api-backends.yaml` + `neo4j-mongodb.yaml`。
 
 ### 3.1 首次部署或灾备重建
 
@@ -74,10 +75,10 @@ mvn clean package -DskipTests
 # (1) 部署/重建公用大数据中间件 + 共享前后端 + nginx 网关到 bigdata-infra-mxk
 bash deploy/helm/deploy-infra.sh --rebuild
 
-# (2) 部署 4 个 crowd-api 数据库后端实例 (每 @Profile 一个)
+# (2) 部署 4 个 crowd-api 数据库后端实例 (每 @Profile 组一个)
 kubectl apply -f deploy/k8s/app/crowd-api-backends.yaml
 
-# (3) 部署公用 Neo4j + MongoDB (crowd-api-neo4j / crowd-api-mongo 依赖)
+# (3) 部署公用 Neo4j + MongoDB (crowd-api-hbase 实例的 neo4j / mongo 二级 profile 依赖)
 kubectl apply -f deploy/k8s/app/neo4j-mongodb.yaml
 
 # 注: dining-api / dining-fe / crowd-fe / assets-server / nginx-strategy 由 deploy-infra.sh 一并拉起
@@ -104,8 +105,8 @@ bash deploy/helm/deploy-infra.sh --status
 # 验证共享前后端 + 4 个 crowd-api 后端实例 + 公用 Neo4j/Mongo
 kubectl -n bigdata-infra-mxk get pods | grep -E "dining|crowd-api|nginx|crowd-fe|dining-fe|assets|neo4j|mongo"
 kubectl -n bigdata-infra-mxk get svc  | grep -E "crowd-api-.*-svc|neo4j-svc|mongodb-svc"
-# 期望看到 crowd-api-hbase / crowd-api-mysql / crowd-api-neo4j / crowd-api-mongo 四个 Service
-# 以及 neo4j-svc / mongodb-svc
+# 期望看到 crowd-api-hbase / crowd-api-mysql / crowd-api-mysql-graph / crowd-api-mysql-json 四个 Service
+# 以及 neo4j-svc / mongodb-svc（neo4j / mongo 二级 profile 随 crowd-api-hbase 实例提供，无独立 Service）
 ```
 
 > 注：公用组件一旦就绪通常长期运行，常规教学流程**无需**反复 `--rebuild`，除非灾备恢复或镜像升级。
@@ -199,25 +200,28 @@ crowd-api-<backend>-svc (公用 ns, 每后端一个实例, 各自 @Profile)
 |---------|---------------|---------------|---------------|-----------|
 | HBase | `hbase` | `crowd-api-hbase` | `hbase` | 公用 HBase |
 | MySQL | `mysql` | `crowd-api-mysql` | `mysql` | 公用 MySQL |
-| Neo4j | `neo4j` | `crowd-api-neo4j` | `neo4j` | 公用 Neo4j（`neo4j-mongodb.yaml` 部署） |
-| Mongo | `mongo` | `crowd-api-mongo` | `mongo` | 公用 MongoDB（`neo4j-mongodb.yaml` 部署） |
+| MySQL graph | `mysql-graph` | `crowd-api-mysql-graph` | `mysql-graph` | 公用 MySQL（递归 CTE 图查询） |
+| MySQL json | `mysql-json` | `crowd-api-mysql-json` | `mysql-json` | 公用 MySQL（JSON 列存广告创意） |
+| Neo4j | `neo4j` | 走 `crowd-api-hbase` 实例 | `hbase,neo4j`（二级 profile） | 公用 Neo4j（`neo4j-mongodb.yaml` 部署） |
+| Mongo | `mongo` | 走 `crowd-api-hbase` 实例 | `hbase,mongo`（二级 profile） | 公用 MongoDB（`neo4j-mongodb.yaml` 部署） |
 
-> 所有 4 个 crowd-api 后端实例都连**公用** Neo4j / MongoDB（由 §3.1 第 3 步 `neo4j-mongodb.yaml` 部署到 `bigdata-infra-mxk`），不存在"学生 ns 私有" Neo4j/Mongo。
+> 部署的 crowd-api 实例只有 **4 个**：`crowd-api-hbase` / `crowd-api-mysql` / `crowd-api-mysql-graph` / `crowd-api-mysql-json`。`neo4j` / `mongo` 不是独立实例——它们的 header 由 nginx 路由到 `crowd-api-hbase` 实例，该实例同时装载 `neo4j` / `mongo` 二级 profile。所有 crowd-api 实例都连**公用** Neo4j / MongoDB（由 §3.1 第 3 步 `neo4j-mongodb.yaml` 部署到 `bigdata-infra-mxk`），不存在"学生 ns 私有" Neo4j/Mongo。
 
 ### 5.4 命令行验证
 
 ```bash
 # 通过 nginx 网关访问，带 header 切换后端（替换为实际域名）
-curl -H "X-DB-Backend: hbase" https://crowd.cdp.bbt.sspu.edu.cn/api/v1/crowd/packets
-curl -H "X-DB-Backend: mysql" https://crowd.cdp.bbt.sspu.edu.cn/api/v1/crowd/packets
-curl -H "X-DB-Backend: neo4j" https://crowd.cdp.bbt.sspu.edu.cn/api/v1/crowd/packets
-curl -H "X-DB-Backend: mongo" https://crowd.cdp.bbt.sspu.edu.cn/api/v1/crowd/packets
+curl -H "X-DB-Backend: hbase" https://crowd.cdp.bbt.sspu.edu.cn/api/crowd/list
+curl -H "X-DB-Backend: mysql" https://crowd.cdp.bbt.sspu.edu.cn/api/crowd/list
+curl -H "X-DB-Backend: neo4j" https://crowd.cdp.bbt.sspu.edu.cn/api/crowd/list
+curl -H "X-DB-Backend: mongo" https://crowd.cdp.bbt.sspu.edu.cn/api/crowd/list
 
 # 直连各 crowd-api 实例做对比 (公用 ns Pod 内)
 curl http://crowd-api-hbase-svc:8081/actuator/health
 curl http://crowd-api-mysql-svc:8081/actuator/health
-curl http://crowd-api-neo4j-svc:8081/actuator/health
-curl http://crowd-api-mongo-svc:8081/actuator/health
+curl http://crowd-api-mysql-graph-svc:8081/actuator/health
+curl http://crowd-api-mysql-json-svc:8081/actuator/health
+# 注: neo4j / mongo 后端走 crowd-api-hbase-svc (二级 profile)，无独立 Service
 ```
 
 ---
@@ -309,8 +313,9 @@ bash deploy/helm/onboard-student.sh t01 --uninstall
 
 ```bash
 # Neo4j 节点（Community 单 db，无 drop database）
+# <NEO4J_PASSWORD> 默认 password（见 config/docker-compose 的 NEO4J_AUTH=neo4j/password，如已改密用实际值）
 kubectl -n bigdata-infra-mxk exec <neo4j-pod> -- cypher-shell \
-  -u neo4j -p password \
+  -u neo4j -p <NEO4J_PASSWORD> \
   "MATCH (n) WHERE n.student_id='t01' DETACH DELETE n"
 
 # DolphinScheduler project（DS API 或 Web UI 手动删）
@@ -342,11 +347,11 @@ kubectl -n bigdata-infra-mxk exec <neo4j-pod> -- cypher-shell \
 - nginx upstream 缺失：确认对应 `crowd-api-<backend>-svc` 已部署且健康：
   ```bash
   kubectl -n bigdata-infra-mxk get deploy,svc -l app=crowd-api
-  # 应看到 crowd-api-hbase / mysql / neo4j / mongo 四套
+  # 应看到 crowd-api-hbase / mysql / mysql-graph / mysql-json 四套
   ```
-- 确认公用 Neo4j / MongoDB 已部署：`kubectl -n bigdata-infra-mxk get sts neo4j mongodb`（`crowd-api-neo4j` / `crowd-api-mongo` 依赖）。
+- 确认公用 Neo4j / MongoDB 已部署：`kubectl -n bigdata-infra-mxk get sts neo4j mongodb`（`crowd-api-hbase` 实例的 neo4j / mongo 二级 profile 依赖）。
 - 检查 nginx-strategy 是否包含 `$http_x_db_backend` → upstream 映射（见 [连接串 §4](./connection-strings.md#4-x-db-backend-header-id)）。
-- 手动带 header 验证：`curl -H "X-DB-Backend: neo4j" https://crowd.cdp.bbt.sspu.edu.cn/api/v1/crowd/packets`。
+- 手动带 header 验证：`curl -H "X-DB-Backend: neo4j" https://crowd.cdp.bbt.sspu.edu.cn/api/crowd/list`。
 
 ### 8.4 onboarding 命名资源初始化失败
 

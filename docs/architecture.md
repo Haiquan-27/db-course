@@ -28,19 +28,18 @@
 │  └──────────────────────────────────────────────────────────────────────┘          │
 │                                      ↓                                               │
 │  ┌──────────────────────────────────────────────────────────────────────┐          │
-│  │  Layer 2: 批量计算 (DolphinScheduler 调度 10 个独立 Workflow)           │          │
+│  │  Layer 2: 批量计算 (DolphinScheduler 调度 11 个独立 Workflow)           │          │
 │  │  YARN @ 10.100.1.114:8032  |  HDFS @ hdfs://10.100.1.114:9000        │          │
 │  │                                                                      │          │
 │  │     ┌──────────────────────────────────────────────────────────┐     │          │
 │  │     │  DolphinScheduler 独立 Workflows (各自可单独触发/重跑)      │     │          │
 │  │     │                                                          │     │          │
 │  │     │  02:00  kafka-to-ods        (KafkaToOdsJob on YARN)      │     │          │
+│  │     │  02:10  mysql-to-ods-dim    (维度表同步 MySQL→ODS)       │     │          │
 │  │     │  02:30  tag-extraction      (TagExtractionJob on YARN)   │     │          │
 │  │     │  03:00  ├─ crowd-compute    (CrowdComputeJob on YARN)    │     │          │
 │  │     │         └─ neo4j-graph-build (GraphBuildJob, local)      │     │          │
-│  │     │  04:00  ├─ als-rec          (ALSRecJob on YARN)   [NEW]  │     │          │
-│  │     │         └─ crowd-expand     (CrowdExpandProcedure)       │     │          │
-│  │     │  04:30  redis-cache-warm    (API cache warmup)    [NEW]  │     │          │
+│  │     │  04:00  als-rec             (ALSRecJob on YARN)          │     │          │
 │  │     │                                                          │     │          │
 │  │     │  手动触发: init-hive-tables | flink-streaming-etl |       │     │          │
 │  │     │            data-generator                                │     │          │
@@ -48,7 +47,7 @@
 │  └──────────────────────────────────────────────────────────────────────┘          │
 │                                      ↓                                               │
 │  ┌──────────────────────────────────────────────────────────────────────┐          │
-│  │  Layer 3: 存储层 (@Profile 切换 3 组对比)                              │          │
+│  │  Layer 3: 存储层 (@Profile 切换 4 个接口 / 8 实现)                       │          │
 │  │                                                                      │          │
 │  │  ┌──────────────────┐  ┌───────────────────┐  ┌───────────────────┐  │          │
 │  │  │ 人群包查询         │  │ 图关系人群扩展       │  │ 广告创意读取        │  │          │
@@ -81,7 +80,7 @@
 | 职责 | 业务系统 — 餐厅浏览、下单 | 分析系统 — 人群计算、广告投放 |
 | 运行 | 独立可运行，无需系统B | 依赖系统A的日志作为数据源 |
 | 技术栈 | SpringBoot + MySQL + Redis + Vue3 | Flume+Kafka+Flink+HDFS@10.100.1.114+Hive+Spark@YARN+HBase+Neo4j+MongoDB+ALS |
-| YARN | 无 | Serverless YARN @ 10.100.1.114:8032 (3 NM, 276 vCores) |
+| YARN | 无 | Serverless YARN @ 10.100.1.114:8032（NM/ vCores 数为示意值，以集群实际为准） |
 | HDFS | 无 | hdfs://10.100.1.114:9000 (外部 LB) |
 | 部署端口 | 8080 (API) + 5173 (前端) | 8081 (API) + 5174 (前端) |
 | 数据隔离 | MySQL 业务表 | HDFS + Hive + HBase + Neo4j |
@@ -218,19 +217,30 @@ ad_<advertiser>_<campaign>_<seq>
 
 ### 5.2 @Profile 切换机制
 
+crowd-api 共定义 **4 个服务接口、8 个 `@Profile` 实现**（6 个 profile：hbase / mysql / neo4j / mysql-graph / mongo / mysql-json）：
+
 ```java
-// 接口定义
+// 接口定义 (4 个)
 public interface CrowdQueryService { ... }
 public interface GraphQueryService { ... }
 public interface AdCreativeReadService { ... }
+public interface RecQueryService { ... }
 
-// HBase 实现
-@Service @Profile("hbase")
-public class CrowdQueryServiceHBaseImpl implements CrowdQueryService { ... }
+// CrowdQueryService 实现 (2)
+@Service @Profile("hbase") public class CrowdQueryServiceHBaseImpl implements CrowdQueryService { ... }
+@Service @Profile("mysql") public class CrowdQueryServiceMysqlImpl implements CrowdQueryService { ... }
 
-// MySQL 实现 (对比)
-@Service @Profile("mysql")
-public class CrowdQueryServiceMysqlImpl implements CrowdQueryService { ... }
+// GraphQueryService 实现 (2)
+@Service @Profile("neo4j")      public class GraphQueryServiceNeo4jImpl implements GraphQueryService { ... }
+@Service @Profile("mysql-graph")public class GraphQueryServiceMysqlImpl implements GraphQueryService { ... }
+
+// AdCreativeReadService 实现 (2)
+@Service @Profile("mongo")      public class AdCreativeReadServiceMongoImpl implements AdCreativeReadService { ... }
+@Service @Profile("mysql-json") public class AdCreativeReadServiceMysqlImpl implements AdCreativeReadService { ... }
+
+// RecQueryService 实现 (2)
+@Service @Profile("hbase") public class RecQueryServiceHBaseImpl implements RecQueryService { ... }
+@Service @Profile("mysql") public class RecQueryServiceMysqlImpl implements RecQueryService { ... }
 
 // 切换方式: 修改 application.yml
 // spring.profiles.active: hbase   → 使用 HBase
@@ -264,8 +274,10 @@ public class CrowdQueryServiceMysqlImpl implements CrowdQueryService { ... }
 | HBase | 人群包主存储 | 15种人群包, 千万级 | RowKey设计, 预分区 | 宽表, 范围Scan |
 | Neo4j | 图关系主存储 | 用户+餐厅+关系图 | Bolt协议, Cypher | 图遍历, N度扩展 |
 | MongoDB | 广告创意主存储 | 5000广告创意 | 嵌套文档, 副本集 | 文档模型, JSON查询 |
-| DolphinScheduler | 批处理调度 | 10 个独立 Workflow | 定时触发, 独立重跑 | 工作流编排, 失败重试 |
-| YARN (Serverless) | 资源调度 | 3 NM, 276 vCores, ~3TB | FairScheduler @ 10.100.1.114:8032 | 弹性 YARN 容器, K8s Pod |
+| DolphinScheduler | 批处理调度 | 11 个独立 Workflow | 定时触发, 独立重跑 | 工作流编排, 失败重试 |
+| YARN (Serverless) | 资源调度 | NM/vCores/容量为示意值，以集群实际为准 | FairScheduler @ 10.100.1.114:8032 | 弹性 YARN 容器, K8s Pod |
+
+> **DNS 后缀提示**：本集群 Service FQDN 使用 `svc.sspu.local` 后缀（**非** Kubernetes 默认的 `cluster.local`）。写 Spark / Flink 代码时连服务必须用 FQDN（如 `hdfs-namenode-svc.bigdata-infra-mxk.svc.sspu.local:9000`），否则 DNS 解析失败。
 
 ---
 
@@ -305,6 +317,8 @@ public class CrowdQueryServiceMysqlImpl implements CrowdQueryService { ... }
 
 ### 7.2 域名体系
 
+> 下表为**规划/示意域名，以实际 Ingress 为准**；DolphinScheduler 生产访问地址为 `http://dolphinscheduler.bbt.sspu.edu.cn/dolphinscheduler`。
+
 | 域名 | 目标服务 | 说明 |
 |------|---------|------|
 | `dine.cdp.bbt.sspu.edu.cn` | dining-frontend:5173 | 点餐平台前端 |
@@ -313,7 +327,7 @@ public class CrowdQueryServiceMysqlImpl implements CrowdQueryService { ... }
 | `dashboard.cdp.bbt.sspu.edu.cn` | crowd-frontend:5174 | 实时数据看板 |
 | `api.ad.cdp.bbt.sspu.edu.cn` | crowd-api:8081 | 人群包查询 API |
 | `track.cdp.bbt.sspu.edu.cn` | dining-api:8080 | 埋点事件上报入口 |
-| `scheduler.cdp.bbt.sspu.edu.cn` | dolphinscheduler:12345 | DolphinScheduler UI |
+| `scheduler.cdp.bbt.sspu.edu.cn` | dolphinscheduler:12345 | DolphinScheduler UI（示意端口，实际以 Ingress 为准） |
 
 ### 7.3 两层 Nginx 职能划分
 

@@ -6,13 +6,16 @@
 
 ## 1. 批处理流水线
 
-DolphinScheduler 上部署了 **10 个独立 Workflow**，每个可单独触发/重跑，按 cron 时间串行执行：
+DolphinScheduler 上部署了 **11 个独立 Workflow**，每个可单独触发/重跑，按 cron 时间串行执行：
 
 ```
 DolphinScheduler 独立 Workflows (YARN @ 10.100.1.114:8032, HDFS @ 10.100.1.114:9000)
 
   02:00  kafka-to-ods        KafkaToOdsJob on YARN (2 exec / 4g)
            │                  消费 Kafka track-raw → 写入 Hive ODS
+           ▼
+  02:10  mysql-to-ods-dim    MySQLToOdsJob on YARN (×2)
+           │                  维表 schema migrate + t_restaurant/t_menu_item/t_order → Hive ODS
            ▼
   02:30  tag-extraction      TagExtractionJob on YARN (2 exec / 4g)
            │                  从 ODS 提取用户标签 → 写入 DWS
@@ -137,25 +140,32 @@ Softmax 归一化 (温度系数 T=0.8):
 
 ## 3. CrowdComputeJob — 人群包计算
 
-### 3.1 15 种人群包类型
+### 3.1 38 种人群包类型（8 大类）
 
-| 编号 | 人群包名称 | 定义逻辑 | 标签条件 |
-|------|----------|---------|---------|
-| 1 | 早餐偏好人群 | active_meal 包含 breakfast | meal 标签 |
-| 2 | 午餐偏好人群 | active_meal 包含 lunch | meal 标签 |
-| 3 | 晚餐偏好人群 | active_meal 包含 dinner | meal 标签 |
-| 4 | 夜宵偏好人群 | active_meal 包含 latenight | meal 标签 |
-| 5 | 辣味偏好人群 | taste_tags 含 "辣" 权重 > 0.5 | taste 标签 |
-| 6 | 甜味偏好人群 | taste_tags 含 "甜" 权重 > 0.5 | taste 标签 |
-| 7 | 清淡偏好人群 | taste_tags 含 "清淡" 权重 > 0.5 | taste 标签 |
-| 8 | 火锅爱好者 | cuisine_tags 中火锅权重 > 0.3 | cuisine 标签 |
-| 9 | 川菜爱好者 | cuisine_tags 中川菜权重 > 0.3 | cuisine 标签 |
-| 10 | 家庭聚餐人群 | meal_scene 包含 family | scene 标签 |
-| 11 | 商务宴请人群 | meal_scene 包含 business | scene 标签 |
-| 12 | 高消费人群 | price_level >= 4 | price 标签 |
-| 13 | 高活跃人群 | order_freq = 'high' | freq 标签 |
-| 14 | 流失预警人群 | order_freq = 'churn' | freq 标签 |
-| 15 | 潜在VIP人群 | 高消费 + 高活跃 + 多菜系(并集) | 组合标签 |
+`CrowdComputeJob` 中的 `CrowdDef` 共定义 **38 种**人群包，按 8 大类汇总：
+
+| 类别 | 数量 | 代表人群包 | 标签条件 |
+|------|------|----------|---------|
+| 口味/餐时/菜系 | 15 | 辣味偏好、晚餐偏好、火锅爱好者 | taste / meal / cuisine 标签 |
+| RFM 分层 | 5 | RFM冠军、RFM忠诚、RFM流失风险、RFM新客潜力、RFM已流失 | rfm 标签 |
+| 生命周期 | 4 | 新用户、活跃用户、休眠用户、流失用户 | lifecycle 标签 |
+| 漏斗转化 | 4 | 高转化、低转化、购物车放弃者、纯浏览 | funnel 标签 |
+| 时段 | 2 | 周末食客、工作日食客 | temporal 标签 |
+| 图增强 | 2 | 社交影响者、社区核心 | graph 标签 |
+| 地理 | 1 | 同城用户群 | geo 标签 |
+| 组合 | 5 | 高价值活跃周末用户等 | 组合标签 |
+
+**示例（节选）**：
+
+| 人群包名称 | 定义逻辑 | 标签条件 |
+|----------|---------|---------|
+| 早餐偏好人群 | active_meal 包含 breakfast | meal 标签 |
+| 辣味偏好人群 | taste_tags 含 "辣" 权重 > 0.5 | taste 标签 |
+| 火锅爱好者 | cuisine_tags 中火锅权重 > 0.3 | cuisine 标签 |
+| RFM冠军用户 | R/F/M 三项均 Top | rfm 标签 |
+| 高价值活跃周末用户 | 高价值 + 高活跃 + 周末时段 | 组合标签 |
+
+> 完整 38 种 `CrowdDef` 列表与每条过滤表达式见 `CrowdComputeJob.scala` 的 `crowdDefs`，分类汇总另见 [教程 3](03-bigdata-pipeline-walkthrough.md) §6.3。
 
 ### 3.2 人群计算: 集合操作
 
@@ -204,7 +214,7 @@ object CrowdComputeJob {
       FROM dws_user_tag WHERE dt = '$dt'
     """)
 
-    // 2. 定义 15 种人群包的 UDF
+    // 2. 定义 38 种人群包的 UDF
     val crowdDefs = Seq(
       ("crowd_dinner",      (r: Row) => r.getString("active_meal").contains("dinner")),
       ("crowd_spicy",       (r: Row) => extractWeight(r.getString("taste_tags"), "辣") > 0.5),
@@ -228,18 +238,21 @@ object CrowdComputeJob {
 }
 ```
 
-### 3.4 HBase BulkLoad 写入
+### 3.4 HBase 写入（实际走 Put，BulkLoad 已弃用保留作参考）
+
+!!! warning "BulkLoad 已降级为 Put"
+    `CrowdComputeJob` 源码里确实有 `writeToHBaseBulkLoad` 方法，但实际运行时会打印 "Using simple Put-based HBase write instead of BulkLoad" 并**降级**到 `writeToHBase`（driver 收集结果 + 逐行 `table.put`）。**Put 才是真正的写入路径**，BulkLoad 仅作为历史参考保留。详见 [教程 3](03-bigdata-pipeline-walkthrough.md) §6 末尾与 §11.7。
 
 ```scala
 def bulkLoadToHBase(df: DataFrame, tableName: String, crowdId: String): Unit = {
-  // RowKey: crowd_id_rev(倒序) + user_id
-  // 便于按 crowd_id 前缀范围扫描
+  // RowKey: reversed(crowd_id) + \x00 + reversed(user_id)
+  // crowd_id 与 user_id 都做字节反转，便于按 crowd_id 前缀范围扫描
 
   val hbaseDF = df.select(
     concat(
       lit(invert(crowdId)),  // crowd_id 反转
-      lit("_"),
-      col("user_id")
+      lit(" "),
+      lit(invert(col("user_id")))  // user_id 反转
     ).alias("rowkey"),
     col("device_id"),
     col("user_id"),
@@ -266,12 +279,14 @@ def bulkLoadToHBase(df: DataFrame, tableName: String, crowdId: String): Unit = {
 }
 ```
 
-**BulkLoad vs 逐条写入**:
+**BulkLoad vs 逐条 Put（教学对比，本系统实际用 Put）**:
 
 | 方式 | 原理 | 适用场景 | 写入 1000 万行耗时 |
 |------|------|---------|------------------|
-| 逐条 Put | 每条数据调用 HBase API put() | 实时写入 | ~30 分钟 |
-| BulkLoad | 生成 HFile → 直接加载到 HDFS | 批量导入 | ~2 分钟 (15x 更快) |
+| 逐条 Put（本系统实际路径） | 每条数据调用 HBase API put()，driver 收集后逐行写入 | 增量更新、教学场景 | ~30 分钟 |
+| BulkLoad（已弃用，仅参考） | 生成 HFile → 直接加载到 HDFS | 一次性导入超大历史数据 | ~2 分钟 (15x 更快) |
+
+> 本系统的 `writeToHBaseBulkLoad` 会打印降级日志并走 Put；若要真正启用 BulkLoad 加速，需要恢复 HFile 生成 + `bulkLoadHFiles()` 挂载逻辑。
 
 ---
 
@@ -280,6 +295,14 @@ def bulkLoadToHBase(df: DataFrame, tableName: String, crowdId: String): Unit = {
 ### 4.1 方式一: spark-submit (YARN Cluster 模式)
 
 Spark 作业提交到 Serverless YARN 集群 `10.100.1.114:8032`，HDFS 指向 `hdfs://10.100.1.114:9000`。
+
+!!! warning "driver 跑在公用 YARN，所有服务地址必须用 FQDN"
+    Spark driver 运行在公用 YARN（`10.100.1.114:8032`），**不在学生 ns 内**，DNS 短名（`zookeeper-svc` / `mysql-svc` / `hive-metastore-svc`）会解析失败报 `UnknownHostException`。下面示例里的短名仅为可读性，实际提交时必须替换为 FQDN：
+    - ZooKeeper：`zookeeper-svc.bigdata-infra-mxk.svc.sspu.local:2181`
+    - MySQL（学生库）：`mysql-svc.db-course-<id>.svc.sspu.local:3306`
+    - Hive Metastore：`hive-metastore-svc.db-course-<id>.svc.sspu.local:9083`
+    - DNS 后缀是 `svc.sspu.local`（**不是** 默认的 `cluster.local`）。
+    完整连接串模板见 [教程 3 §11.1](03-bigdata-pipeline-walkthrough.md#spark-flink-yarn-fqdn) 与 [`connection-strings.md` §5](../deployment/connection-strings.md#5)。
 
 **前置**: DS worker 节点需配置 Hadoop 客户端 (`core-site.xml` + `yarn-site.xml`)，且 `spark-jars.zip` 已上传到 HDFS。
 
@@ -314,7 +337,7 @@ Spark 作业提交到 Serverless YARN 集群 `10.100.1.114:8032`，HDFS 指向 `
   --conf spark.driver.memory=4g \
   --conf spark.hadoop.fs.defaultFS=hdfs://10.100.1.114:9000 \
   --conf spark.hadoop.hive.metastore.uris=thrift://hive-metastore-svc:9083 \
-  --conf spark.hadoop.hbase.zookeeper.quorum=zookeeper-svc:2181 \
+  --conf spark.hadoop.hbase.zookeeper.quorum=zookeeper-svc.bigdata-infra-mxk.svc.sspu.local:2181 \
   --conf spark.hadoop.zookeeper.znode.parent=/hbase \
   --conf spark.sql.warehouse.dir=hdfs://10.100.1.114:9000/user/hive/warehouse \
   --conf spark.sql.catalogImplementation=hive \
@@ -322,8 +345,8 @@ Spark 作业提交到 Serverless YARN 集群 `10.100.1.114:8032`，HDFS 指向 `
   hdfs://10.100.1.114:9000/tmp/db-course-spark.jar \
   --dt 20260605 \
   --hbase-namespace default --hbase-table crowd_packet \
-  --hbase-zookeeper-quorum zookeeper-svc:2181 --zookeeper-znode-parent /hbase \
-  --mysql-url "jdbc:mysql://mysql-svc:3306/db_course?useSSL=false&serverTimezone=Asia/Shanghai" \
+  --hbase-zookeeper-quorum zookeeper-svc.bigdata-infra-mxk.svc.sspu.local:2181 --zookeeper-znode-parent /hbase \
+  --mysql-url "jdbc:mysql://mysql-svc.db-course-t01.svc.sspu.local:3306/db_course_crowd_t01?useSSL=false&serverTimezone=Asia/Shanghai" \
   --mysql-user root --mysql-password root \
   --hive-db dws --ads-db ads
 
@@ -338,19 +361,19 @@ Spark 作业提交到 Serverless YARN 集群 `10.100.1.114:8032`，HDFS 指向 `
   --conf spark.executor.memory=8g \
   --conf spark.driver.memory=4g \
   --conf spark.hadoop.fs.defaultFS=hdfs://10.100.1.114:9000 \
-  --conf spark.hadoop.hive.metastore.uris=thrift://hive-metastore-svc:9083 \
-  --conf spark.hadoop.hbase.zookeeper.quorum=zookeeper-svc:2181 \
+  --conf spark.hadoop.hive.metastore.uris=thrift://hive-metastore-svc.db-course-t01.svc.sspu.local:9083 \
+  --conf spark.hadoop.hbase.zookeeper.quorum=zookeeper-svc.bigdata-infra-mxk.svc.sspu.local:2181 \
   --conf spark.sql.crossJoin.enabled=true \
   --conf spark.sql.adaptive.enabled=true \
   --class com.db.course.spark.ALSRecJob \
   hdfs://10.100.1.114:9000/tmp/db-course-spark.jar \
   --dt 20260605 --rec-window 30 --als-rank 10 --als-iter 10 --top-n 50 \
-  --hbase-zookeeper-quorum zookeeper-svc:2181
+  --hbase-zookeeper-quorum zookeeper-svc.bigdata-infra-mxk.svc.sspu.local:2181
 ```
 
 ### 4.2 方式二: 通过 DolphinScheduler
 
-项目提供了 `scripts/dolphinscheduler-orchestrate.py` 一键创建全部 10 个 Workflow：
+项目提供了 `scripts/dolphinscheduler-orchestrate.py` 一键创建全部 11 个 Workflow：
 
 ```bash
 # 一键部署 (清理旧 workflow + 创建新 workflow + 上线调度)
@@ -363,12 +386,13 @@ python3 scripts/dolphinscheduler-orchestrate.py --skip-schedule
 python3 scripts/dolphinscheduler-orchestrate.py --skip-release
 ```
 
-**10 个独立 Workflow:**
+**11 个独立 Workflow:**
 
 | Workflow | 调度 | 任务数 | 执行方式 |
 |----------|------|--------|---------|
 | `init-hive-tables` | 手动 | 1 (SHELL) | spark-sql local Hive DDL |
 | `kafka-to-ods` | 02:00 | 1 (SHELL) | KafkaToOdsJob on YARN |
+| `mysql-to-ods-dim` | 02:10 | 2 (SHELL) | 维表 schema migrate + MySQLToOdsJob on YARN |
 | `tag-extraction` | 02:30 | 1 (SHELL) | TagExtractionJob on YARN |
 | `crowd-compute` | 03:00 | 1 (SHELL) | CrowdComputeJob on YARN |
 | `neo4j-graph-build` | 03:00 | 1 (SHELL) | GraphBuildJob java -jar |
@@ -394,16 +418,16 @@ DolphinScheduler 的优势:
 ### 5.1 HBase Shell
 
 ```bash
-# 进入 HBase Shell
-docker exec -it db-course-hbase-master hbase shell
+# 进入 HBase Shell（公用层 HBase，与教程 3 一致）
+kubectl -n bigdata-infra-mxk exec deploy/hbase -- hbase shell -n
 
 # 查看表
 hbase> list
-# 预期: crowd:crowd_packet
+# 预期: crowd:crowd_packet（基础总表；每租户约定表 crowd:<id>_packet）
 
-# 扫描某个人群包 (RowKey 前缀扫描)
+# 扫描某个人群包 (RowKey 前缀扫描，crowd_id 已反转，无 \x01 前缀)
 hbase> scan 'crowd:crowd_packet',
-  { STARTROW => '\x01dnuorc_20260605_a3f2',
+  { STARTROW => 'dnuorc_20260605_a3f2',
     LIMIT => 10 }
 
 # 获取行数
@@ -479,7 +503,7 @@ ALS (Alternating Least Squares) 是一种矩阵分解算法，将用户-物品�
          ↓
     ALS.trainImplicit() → 用户因子矩阵 + 餐厅因子矩阵
          ↓
-    为每个用户推荐 Top-N 餐厅 → Hive ADS (ads.ads_als_rec) + HBase (crowd:als_rec)
+    为每个用户推荐 Top-N 餐厅 → Hive ADS (ads.ads_als_rec) + HBase (als_rec，CF=`rec`，部署命名空间 `default`)
 ```
 
 ### 6.3 命令行参数
@@ -492,7 +516,8 @@ ALS (Alternating Least Squares) 是一种矩阵分解算法，将用户-物品�
 | `--als-iter` | 10 | ALS 最大迭代次数 |
 | `--top-n` | 50 | 每用户推荐数 |
 | `--max-pseudo-per-user` | 200 | 每用户最大人群伪评分数 |
-| `--hbase-zookeeper-quorum` | zookeeper-svc:2181 | HBase ZK 地址 |
+| `--hbase-table-als` | `als_rec` | ALS 推荐结果表名（CF=`rec`） |
+| `--hbase-zookeeper-quorum` | `localhost`（源码默认；提交到 YARN 时**必须**传 FQDN，见 §4.1 横幅） | HBase ZK 地址 |
 
 ### 6.4 验证输出
 
@@ -502,11 +527,11 @@ hive -e "SELECT user_id, restaurant_id, predicted_score, rank
          FROM ads.ads_als_rec WHERE dt='20260605'
          ORDER BY user_id, rank LIMIT 20;"
 
-# 检查 HBase 中的推荐
-hbase> scan 'crowd:als_rec', { LIMIT => 10 }
+# 检查 HBase 中的推荐（部署命名空间 default，表 als_rec，CF=rec）
+hbase> scan 'als_rec', { LIMIT => 10 }
 
-# 通过 API 查询某用户的推荐
-curl "http://localhost:8081/api/crowd/als-rec?user_id=u_B4E3A1D02C05&top_n=10"
+# 通过 API 查询某用户的推荐（RecommendController：GET /api/rec/{userId}?limit=，默认 limit=20）
+curl "http://localhost:8081/api/rec/u_B4E3A1D02C05?limit=10"
 ```
 
 ---

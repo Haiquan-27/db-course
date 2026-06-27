@@ -26,7 +26,7 @@
 |---|------|------|
 | 1 | **公用大数据中间件集群** | hdfs / yarn / kafka / hbase / zookeeper / dolphinscheduler + mysql / redis / mongodb / neo4j / hive，全部部署一份在公用 ns `bigdata-infra-mxk`，全集群共享。 |
 | 2 | **共享前后端** | dining-api / dining-frontend / crowd-frontend / assets-server，全部公用一份。 |
-| 3 | **4 个 crowd-api 数据库后端实例** | `crowd-api-hbase` / `crowd-api-mysql` / `crowd-api-neo4j` / `crowd-api-mongo`，每个激活一个 Spring `@Profile`，连对应数据中间件——这是数据库对比实验的核心。 |
+| 3 | **4 个 crowd-api 数据库后端实例** | `crowd-api-hbase` / `crowd-api-mysql` / `crowd-api-mysql-graph` / `crowd-api-mysql-json`，每个激活一个 Spring `@Profile`——这是数据库对比实验的核心。`neo4j` / `mongo` 两个 `X-DB-Backend` header 值会别名到 `crowd-api-hbase-svc`（即 hbase 实例上同时挂载 neo4j / mongo 二级 profile），没有独立的 neo4j / mongo crowd-api 实例。 |
 | 4 | **nginx-strategy 网关** | 按 `X-DB-Backend` header 路由到对应 crowd-api 实例；按 `X-Student-Id` header 隔离数据。 |
 | 5 | **data-volume-api + "我的数据量"看板** | crowd-frontend 的 `/dashboard/my-data` 页，按 ID 聚合各存储的数据量。 |
 | 6 | **监控** | prometheus / grafana（集群级，自动发现）。 |
@@ -61,9 +61,9 @@
 # ── 教师（部署一次） ──────────────────────────────────────────
 # (1) 部署/重建公用大数据中间件集群 + 共享前后端 + nginx 网关到 bigdata-infra-mxk
 bash deploy/helm/deploy-infra.sh --rebuild
-# (2) 部署 4 个 crowd-api 数据库后端实例 (hbase/mysql/neo4j/mongo)
+# (2) 部署 4 个 crowd-api 数据库后端实例 (hbase/mysql/mysql-graph/mysql-json; neo4j/mongo 为 hbase/mysql 实例的二级 profile)
 kubectl apply -f deploy/k8s/app/crowd-api-backends.yaml
-# (3) 部署公用 Neo4j + MongoDB (crowd-api-neo4j / crowd-api-mongo 依赖)
+# (3) 部署公用 Neo4j + MongoDB (crowd-api 的 neo4j/mongo 二级 profile 依赖)
 kubectl apply -f deploy/k8s/app/neo4j-mongodb.yaml
 
 # ── 学生（每人一次） ──────────────────────────────────────────
@@ -81,10 +81,10 @@ bash deploy/helm/onboard-student.sh <id>
 
 ```bash
 # 1. 克隆项目
-git clone https://github.com/db-course/crowd-packet-system.git
+git clone http://git.bbt.sspu.edu.cn/jxy1/db-course.git
 cd db-course
 
-# 2. 启动全部中间件 (12 个容器, 含 Flume 不含 Flink)
+# 2. 启动全部中间件 (12 个主要中间件服务, 含 Flume; Flink 以 on-YARN 方式运行, 不在 compose 内)
 cd config && docker compose up -d
 
 # 3. 编译项目
@@ -147,7 +147,7 @@ mvn spring-boot:run -pl db-course-crowd -Dspring-boot.run.profiles=mysql-json   
 | [部署架构总览](architecture/overview.md) | 全公用中间件 + `<id>` 命名隔离、4 个 crowd-api 后端实例、数据流 |
 | [使用手册](deployment/handbook.md) | 教师部署、学生 onboarding（命名资源 + DS 账号）、数据库后端切换、作业提交、卸载、故障排查 |
 | [中间件连接串](deployment/connection-strings.md) | 公用 FQDN、4 个 crowd-api 实例、X-DB-Backend / X-Student-Id、按 `<id>` 命名隔离、spark/flink 提交模板 |
-| [设计规格说明书](specs.md) | 完整设计规格 (3130 行) |
+| [设计规格说明书](specs.md) | 完整设计规格 (3,353 行) |
 | [01. 系统概览与实验准备](tutorial/01-system-overview.md) | 系统架构、我的资源、数据库后端切换、快速验证 |
 | [02. 数据库对比实验](tutorial/02-database-compare.md) | @Profile 切换 + Benchmark + HBase/MySQL/Neo4j/Mongo 深度对比 |
 | [03. 大数据全流程实操](tutorial/03-bigdata-pipeline-walkthrough.md) | 端到端走通 生成→采集→缓冲→ETL→批→落库→展示 |

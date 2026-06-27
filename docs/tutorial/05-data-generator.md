@@ -25,8 +25,9 @@
 ```
 阶段1: 种子数据导入 (Fast, ~10分钟)
   seed/*.yml + seed/*.csv
-    │ generate-seed-sql.py 将种子文件转为批量 SQL
-    │ mysql < seed_all.sql
+    │ generate-seed-sql.js 将种子文件转为批量 SQL (输出到 seed_sql/)
+    │ inject-data.js 装载器把 SQL 灌入 MySQL (package.json 的 inject 脚本,
+    │   也是 Dockerfile ENTRYPOINT: node inject-data.js)
     ▼
   MySQL 中预置:
     5000万用户 + 8000万设备 + 10万餐厅 + 200万菜品
@@ -65,7 +66,11 @@ scripts/data-generator/seed/
 │   ├── western.yml             # 西餐菜品 100道
 │   ├── fastfood.yml            # 快餐菜品 80道
 │   ├── bbq.yml                 # 烧烤菜品 100道
-│   └── drinks.yml              # 酒水饮品 100种
+│   ├── drinks.yml              # 酒水饮品 100种
+│   ├── hunan.yml               # 湘菜菜品
+│   ├── korean.yml              # 韩料菜品
+│   ├── northwest.yml           # 西北菜菜品
+│   └── shanghai.yml            # 本帮菜菜品
 ├── users/
 │   ├── surnames.txt            # 百家姓 504个 + 频率
 │   ├── given_names_male.txt    # 男性常用名 5000个
@@ -245,28 +250,39 @@ node master-coordinator.js --profile demo --dry-run
 node master-coordinator.js --profile lab
 ```
 
-### 5.2 三种运行模式
+### 5.2 运行 Profile (profiles.yml)
 
-| 模式 | 参数 | 用户数 | 事件/天 | 运行时 | 用途 |
-|------|------|--------|---------|-------|------|
-| `demo` | `--profile demo` | 100 | ~2000 | 1分钟 | 快速验证数据流 |
-| `lab` | `--profile lab` | 10万 | ~200万 | ~30分钟 | 教学实验, 性能观察 |
-| `full_day` | `--profile full_day` | 5000万 | ~1亿 | ~8小时 | 生产级全量数据 |
+| Profile | 参数 | 用户数 | 天数 | workers | max_qps | 用途 |
+|---------|------|--------|------|---------|---------|------|
+| `demo` | `--profile demo` | 1,000 | 3 | 1 | 5 | 快速验证数据流 |
+| `lab` | `--profile lab` | 500,000 | 7 | 4 | 500 | 教学实验, 性能观察 |
+| `inject` | `--profile inject` | 1,000,000 | 30 | 8 | 5,000 | 高吞吐历史回放 (Kafka 模式) |
+| `production` | `--profile production` | 10,000,000 | 30 | 16 | 10,000 | 生产级全量数据 |
+| `full_day` | `--profile full_day` | 50,000,000 | 1 | 16 | 10,000 | 单日全量 |
+| `realtime` | `--profile realtime` | 100,000 DAU | — | (concurrency 200) | 500 | 实时模拟 |
+
+> workers / qps / 天数等参数**写在 `profiles.yml` 里**, 不是 CLI flag。要改并发请编辑 profile, 见 §9 FAQ。
 
 ### 5.3 Master Coordinator 参数
 
 ```bash
 node master-coordinator.js --help
 
-# 参数说明:
---profile     demo | lab | full_day    # 运行模式
---workers     <number>                  # Playwright 并发 Worker 数
---days        <number>                  # 模拟天数 (默认 1)
---qps         <number>                  # 目标 QPS (默认 auto)
---dry-run     boolean                   # 预览模式, 不实际发送
---city-focus  <city>                    # 只生成某城市数据 (调试用)
---start-date  <YYYY-MM-DD>              # 起始日期
+# 参数说明 (来自 master-coordinator.js 的 commander 定义):
+--profile       <name>            # 【必填】运行模式: demo / lab / inject / production / full_day / realtime
+--mode          http|playwright|kafka   # Worker 回放方式 (默认 http; playwright 需另装浏览器)
+--api-base      <url>             # 点餐平台 API 地址 (默认 http://localhost:8080)
+--start-date    <YYYY-MM-DD>      # 起始日期
+--kafka-brokers <brokers>         # Kafka 地址 (仅 --mode kafka)
+--kafka-topic   <topic>           # Kafka topic (仅 --mode kafka, 默认 track-raw)
+--mysql-host    <host>            # MySQL host (默认 mysql-svc)
+--mysql-user    <user>            # MySQL user (默认 root)
+--mysql-password <pass>           # MySQL password
+--no-mysql                          # 跳过 MySQL 事件写入 (kafka 模式常用)
+--dry-run                           # 只算统计, 不实际发送事件
 ```
+
+> 注: `--workers` / `--days` / `--qps` / `max_qps` / `batch_size` 都不是 CLI flag, 它们定义在 `profiles.yml` 中对应 profile 下; `--city-focus` 不存在。
 
 ---
 
@@ -276,46 +292,40 @@ node master-coordinator.js --help
 
 ```javascript
 // scripts/data-generator/validate-data.js
+// 6 项检查 (英文名, 直接对应代码里 result.name):
 const checks = [
-  {
-    name: "城市-餐厅密度合理性",
-    // 餐厅最多的城市应是一线城市
-  },
-  {
-    name: "菜品价格-菜系一致性",
-    // 火锅均价 > 快餐均价 * 1.5
-  },
-  {
-    name: "用户口味-菜系相关性",
-    // 偏好辣的用户 >40% 订单在辣系餐厅
-  },
-  {
-    name: "时段-餐型匹配",
-    // 午餐订单 > 夜宵订单
-  },
-  {
-    name: "幂律分布验证",
-    // 5%头部用户贡献 30%-50% 事件
-  },
-  {
-    name: "姓名真实性抽查",
-    // 所有姓名应为2-4个中文字符
-  }
+  { name: "City-restaurant density",          // 餐厅最多的城市应是一线城市
+    detail: "top cities should be tier-1" },
+  { name: "Dish price-cuisine consistency",   // 火锅均价 > 快餐均价 * 1.5
+    detail: "hotpot avg > fastfood avg * 1.5" },
+  { name: "Taste-cuisine correlation",        // 偏好辣的用户 >40% 订单在辣系餐厅
+    detail: "spicy users >40% orders in spicy restaurants" },
+  { name: "Time-meal matching",               // 午餐订单 > 夜宵订单
+    detail: "lunch orders > late-night orders" },
+  { name: "Power-law distribution",           // 5%头部用户贡献 30%-50% 事件
+    detail: "top 5% users contribute 30-50% events" },
+  { name: "Name authenticity",                // 所有姓名应为2-4个中文字符
+    detail: "all names 2-4 Chinese characters" }
 ];
 ```
 
 ```bash
 # 手动运行验证
-node scripts/data-generator/validate-data.js
+node scripts/data-generator/validate-data.js \
+  --host 127.0.0.1 --user root --password '' --database db_course
 
-# 预期输出:
-# ✓ 城市-餐厅密度合理性: PASS
-# ✓ 菜品价格-菜系一致性: PASS
-# ✓ 用户口味-菜系相关性: PASS
-# ✓ 时段-餐型匹配: PASS
-# ✓ 幂律分布验证: PASS
-# ✓ 姓名真实性抽查: PASS
-# All 6 checks passed!
+# 依赖: 必须本机已安装 mysql CLI (脚本通过 mysql --batch --raw --silent 跑 SQL)
+# 连接参数默认值: localhost:3306 / root / '' / db_course
+#   --host --port --user --password --database 可覆盖
+
+# 预期输出 (成功时):
+#   [PASS]  City-restaurant density       ...
+#   [PASS]  Dish price-cuisine consistency ...
+#   [PASS]  Taste-cuisine correlation     ...
+#   [PASS]  Time-meal matching            ...
+#   [PASS]  Power-law distribution        ...
+#   [PASS]  Name authenticity             ...
+#   All checks passed. Data is valid.
 ```
 
 ---
@@ -341,39 +351,44 @@ node scripts/data-generator/validate-data.js
 ## 8. Playwright Worker 工作原理
 
 ```javascript
-// worker.js — 简化的 Playwright Worker
-class TrackEventSimulator {
-  constructor(workerId, config) {
-    this.workerId = workerId;
-    this.browser = await playwright.chromium.launch();
+// worker.js — 示意代码 (实际类名为 Worker, 见 worker.js: export class Worker)
+// 注意: 默认 mode 是 http (用 axios POST 批量事件), 不是 playwright。
+//       要用浏览器回放需在 master-coordinator.js 加 --mode playwright, 此时才启动 chromium。
+class Worker {
+  constructor(options) {
+    this.workerId = options.workerId;
+    this.mode = options.mode || 'http';        // 默认 http
+    this.apiBase = options.apiBase || 'http://localhost:8080';
+    // browser/context 仅在 --mode playwright 时惰性初始化
+  }
+
+  async ensurePlaywright() {
+    // 仅 playwright 模式: this.mode === 'playwright'
+    const { chromium } = await import('playwright');
+    this.browser = await chromium.launch();
     this.context = await this.browser.newContext({
-      viewport: { width: 375, height: 812 },  // 模拟手机
-      userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 16_0) ...'
+      viewport: { width: 375, height: 812 },   // 模拟手机
+      userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15'
     });
     this.page = await this.context.newPage();
   }
 
   async runUserJourney(user, date) {
-    // 1. 登录 (获取 token)
-    await this.login(user);
-
-    // 2. 生成行为序列
-    const journey = new UserJourneyGenerator(seedData, user);
+    // 1. 生成行为序列 (UserJourneyGenerator 马尔可夫链)
     const events = journey.generateDayJourney(date);
 
-    // 3. 按时间顺序回放
+    // 2. 回放: http 模式直接批量 POST; playwright 模式才走浏览器
     for (const event of events) {
-      // 通过浏览器访问相应 URL
-      await this.page.goto(`http://localhost:8080${event.pageUrl}`);
-
-      // 埋点SDK自动捕获 page_view
-      // 手动触发 click / form_submit
-      if (event.eventType === 'click') {
-        await this.page.click(`[data-track="${event.elementId}"]`);
+      if (this.mode === 'playwright') {
+        await this.page.goto(`${this.apiBase}${event.pageUrl}`);
+        // 埋点SDK自动捕获 page_view; 手动触发 click/form_submit
+        if (event.eventType === 'click') {
+          await this.page.click(`[data-track="${event.elementId}"]`);
+        }
+      } else {
+        await axios.post(`${this.apiBase}/api/v1/track/batch`, [event]);
       }
-
-      // 控制 QPS (模拟真实用户的等待时间)
-      await this.sleep(event.interval);
+      await this.sleep(event.interval);  // 控制 QPS
     }
   }
 }
@@ -385,12 +400,12 @@ class TrackEventSimulator {
 
 | 问题 | 原因 | 解决 |
 |------|------|------|
-| 数据生成慢 | Worker 数太少 | 增加 `--workers 10` (默认 4) |
+| 数据生成慢 | Worker 数太少 | 在 `profiles.yml` 中调大对应 profile 的 `workers` (lab 默认 4) |
 | MySQL 连接断开 | 数据量过大导致超时 | 增大 `max_allowed_packet` |
-| Playwright 报错 | 无头浏览器依赖缺失 | `npx playwright install chromium` |
+| Playwright 报错 | 无头浏览器依赖缺失 | `npx playwright install chromium` (并加 `--mode playwright`) |
 | 验证失败 | 数据分布不合理 | 检查种子文件中的权重配置 |
 | Flume 跟不上 | QPS 太高 | 在 profiles.yml 中降低 `max_qps` |
-| HBase 写入慢 | BulkLoad 未开启 | 确认 `spark.hbase.bulkload.enabled=true` |
+| HBase 写入慢 | BulkLoad 流程未走 | 走 Spark HFile 生成 + `completebulkload` 流程 (无单一开关项) |
 
 ---
 

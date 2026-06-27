@@ -14,19 +14,19 @@
 ```bash
 # HBase 后端
 curl -s -H "X-DB-Backend: hbase" \
-  "https://crowd.cdp.bbt.sspu.edu.cn/api/v1/crowd/query?crowd_id=crowd_dinner_spicy_20260625_a3f2&page=1&size=100" \
+  "https://crowd.cdp.bbt.sspu.edu.cn/api/crowd/crowd_dinner_spicy_20260625_a3f2?page=1&size=100" \
   | python3 -m json.tool | head -5
 
 # MySQL 后端
 curl -s -H "X-DB-Backend: mysql" \
-  "https://crowd.cdp.bbt.sspu.edu.cn/api/v1/crowd/query?crowd_id=crowd_dinner_spicy_20260625_a3f2&page=1&size=100" \
+  "https://crowd.cdp.bbt.sspu.edu.cn/api/crowd/crowd_dinner_spicy_20260625_a3f2?page=1&size=100" \
   | python3 -m json.tool | head -5
 
 # 计时对比
 for b in hbase mysql neo4j mongo; do
   echo -n "$b: "
   curl -s -o /dev/null -w "%{time_total}s\n" -H "X-DB-Backend: $b" \
-    "https://crowd.cdp.bbt.sspu.edu.cn/api/v1/crowd/meta?page=1&size=3"
+    "https://crowd.cdp.bbt.sspu.edu.cn/api/crowd/suggestions?page=1&size=3"
 done
 ```
 
@@ -66,7 +66,7 @@ public class GraphQueryServiceNeo4jImpl implements GraphQueryService { ... }
 public class AdCreativeReadServiceMongoImpl implements AdCreativeReadService { ... }
 ```
 
-集群部署了 **4 个 crowd-api 实例**（`crowd-api-hbase/mysql/neo4j/mongo`），每个激活一个 Profile。前端 `X-DB-Backend` header → nginx 路由到对应实例。
+集群部署了 **4 个 crowd-api 实例**（`crowd-api-hbase` / `crowd-api-mysql` / `crowd-api-mysql-graph` / `crowd-api-mysql-json`），每个激活一个或两个 Profile。其中 `neo4j`、`mongo` 是 `crowd-api-hbase` 实例的二级 Profile（同实例内同时激活 `hbase,neo4j,mongo`），不单独部署。前端 `X-DB-Backend` header → nginx 路由到对应实例。
 
 六种 Profile 一览：
 
@@ -109,14 +109,14 @@ MySQL: 2340ms (OFFSET 分页 + JOIN 千万级表)
 **HBase 查询过程**：
 
 ```
-RowKey = \x01 + reversed(crowd_id) + \x00 + user_id
+RowKey = reversed(crowd_id) + \x00 + reversed(user_id)
 → 通过 RowKey 定位 RegionServer
 → MemStore / HFile 查找
 → 返回结果
 总时间: ~12ms (范围扫描, 无 JOIN)
 ```
 
-HBase 的 RowKey 设计是关键：`\x01 + reversed(crowd_id) + \x00 + user_id`。同一个 crowd_id 的所有 user_id 在 HFile 中物理连续存储，一次范围扫描即可取出，无需索引查找，无需 JOIN。
+HBase 的 RowKey 设计是关键：`reversed(crowd_id) + \x00 + reversed(user_id)`（crowd_id 与 user_id 都做字节反转）。同一个 crowd_id 的所有 user_id 在 HFile 中物理连续存储，一次范围扫描即可取出，无需索引查找，无需 JOIN。
 
 **MySQL 查询过程**：
 
@@ -133,8 +133,8 @@ ORDER BY user_id LIMIT 1000 OFFSET 500000
 HBase 中人群包表的存储模型：
 
 ```
-表名: crowd:<id>_packet
-RowKey: \x01 + reversed(crowd_id) + \x00 + user_id
+表名: crowd:<id>_packet（每租户命名约定；基础总表为 `crowd:crowd_packet`，CF `cf`）
+RowKey: reversed(crowd_id) + \x00 + reversed(user_id)
 列族: cf
 列: cf:device_id | cf:tags | cf:add_time | cf:expire_time (TTL 90 天)
 ```
@@ -153,15 +153,18 @@ RowKey: \x01 + reversed(crowd_id) + \x00 + user_id
 
 ```bash
 # Neo4j 后端
-curl -X POST "http://localhost:8081/api/benchmark/graph-expand" \
+curl -X POST "http://localhost:8081/api/crowd/graph/expand" \
   -H "Content-Type: application/json" \
   -d '{"seed_crowd_id":"crowd_dinner_spicy_20260605_a3f2","expand_depth":2,"expand_type":"co_visit"}'
 
 # MySQL 图后端
-curl -X POST "http://localhost:8081/api/benchmark/graph-expand" \
+curl -X POST "http://localhost:8081/api/crowd/graph/expand" \
   -H "Content-Type: application/json" \
   -d '{"seed_crowd_id":"crowd_dinner_spicy_20260605_a3f2","expand_depth":2,"expand_type":"co_visit"}'
 ```
+
+!!! note "Benchmark 端点仅覆盖人群包查询"
+    `/api/benchmark` 只有 `GET /crowd-query` 一个端点（基准 `CrowdQueryService`）。图扩展（`POST /api/crowd/graph/expand`）与广告创意（`GET /api/ad/creative/{adId}`）没有专门的 benchmark 端点，对比请直接调各自服务端点并自行计时。
 
 ### 4.2 预期结果
 
@@ -200,10 +203,10 @@ Cypher 查询示例:
 
 ```bash
 # MongoDB 后端
-curl "http://localhost:8081/api/benchmark/ad-creative?ad_id=ad_hdl_hotpot_promo_001"
+curl "http://localhost:8081/api/ad/creative/ad_hdl_hotpot_promo_001"
 
 # MySQL JSON 后端
-curl "http://localhost:8081/api/benchmark/ad-creative?ad_id=ad_hdl_hotpot_promo_001"
+curl "http://localhost:8081/api/ad/creative/ad_hdl_hotpot_promo_001"
 ```
 
 ### 5.2 预期结果
@@ -333,7 +336,7 @@ flowchart TD
 | 切换后端无响应 | nginx upstream 缺失 | 确认对应 `crowd-api-<backend>-svc` 已部署且健康 |
 | HBase 查询返回空 | RowKey 前缀对不上 | 确认 `--student-id` 和 `--hbase-table` 参数正确 |
 | Neo4j 返回空 | 图未构建 | 先跑 `neo4j-graph-build` workflow |
-| Mongo 后端连不上 | 默认连公用 Mongo | 改 `crowd-api-mongo` 的 `MONGODB_URI` 指向 FQDN（见 [连接串](../deployment/connection-strings.md)） |
+| Mongo 后端连不上 | 默认连公用 Mongo | mongo 后端由 `crowd-api-hbase` / `crowd-api-mysql` 实例（装载 mongo 二级 profile）提供，改其 `MONGODB_URI` 指向 FQDN（见 [连接串](../deployment/connection-strings.md)） |
 | MySQL-graph 报"表不存在" | `t_user_graph_edge` 未灌数 | 由 `neo4j-graph-build` 同时回写，或手动从 CO_VISIT 关系导出 |
 | Benchmark 返回 timeout | 数据量不足 | 先跑 data-generator 生成足够数据 |
 
