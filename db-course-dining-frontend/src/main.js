@@ -6,6 +6,7 @@ import zhCn from 'element-plus/dist/locale/zh-cn.mjs'
 import App from './App.vue'
 import router from './router'
 import { DineTracker } from './sdk/dine-tracker'
+import { useStorageConfigStore } from './stores/storageConfig'
 
 const app = createApp(App)
 const pinia = createPinia()
@@ -21,6 +22,18 @@ const tracker = new DineTracker({
   autoTrack: true,
   batchSize: 10,
   flushInterval: 5000
+})
+
+tracker.setHeadersProvider(() => {
+  const s = useStorageConfigStore()
+  const sess = s.session
+  if (!sess) return {}
+  return {
+    'X-Dining-Cache': sess.dining,
+    'X-Crowd-Backend': sess.crowd,
+    'X-Graph-Backend': sess.graph,
+    'X-Ad-Backend': sess.ad,
+  }
 })
 
 app.provide('$tracker', tracker)

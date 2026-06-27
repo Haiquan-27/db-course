@@ -19,6 +19,7 @@ class DineTracker {
     this._flushInProgress = false
     this._retryCount = new Map()
     this._sessionTimeout = 30 * 60 * 1000 // 30 minutes
+    this._headersProvider = options.headersProvider || null
 
     // Device/OS detection
     this._deviceType = this.detectDeviceType()
@@ -105,7 +106,9 @@ class DineTracker {
       return deviceId
     }
     try {
-      const response = await fetch(`${this.apiBase}/track/device-id`)
+      const response = await fetch(`${this.apiBase}/track/device-id`, {
+        headers: { 'Content-Type': 'application/json', ...this._extraHeaders() }
+      })
       const result = await response.json()
       if (result.code === 0) {
         deviceId = result.data.device_id
@@ -130,6 +133,18 @@ class DineTracker {
 
   setUserId(userId) {
     this.userId = userId || ''
+  }
+
+  setHeadersProvider(fn) {
+    this._headersProvider = typeof fn === 'function' ? fn : null
+  }
+
+  _extraHeaders() {
+    try {
+      return this._headersProvider?.() || {}
+    } catch (e) {
+      return {}
+    }
   }
 
   setCityInfo(city, district) {
@@ -299,7 +314,7 @@ class DineTracker {
     try {
       const response = await fetch(`${this.apiBase}/track/batch`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...this._extraHeaders() },
         body: JSON.stringify(batch)
       })
       if (!response.ok) {
