@@ -8,8 +8,8 @@ RUN npm ci
 COPY db-course-crowd-frontend/ .
 RUN npm run build
 
-# Stage 2: Nginx serve
-FROM nginx:1.25-alpine
+# Stage 2: OpenResty serve（含 lua-resty-prometheus metrics）
+FROM harbor.bbt.sspu.edu.cn/sspu/openresty-prometheus:latest
 COPY --from=builder /app/dist /usr/share/nginx/html
-COPY db-course-crowd-frontend/nginx.conf /etc/nginx/conf.d/default.conf
+COPY db-course-crowd-frontend/nginx.conf /usr/local/openresty/nginx/conf/conf.d/default.conf
 EXPOSE 80

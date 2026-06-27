@@ -1,0 +1,25 @@
+{{- if .Values.monitoring.exporters.jmx.enabled }}
+{{/* jmx-exporter 规则 ConfigMap：每个对象一份完整 config（hostPort + rules）。
+   sidecar 用 subPath 挂载对应 key 为 /etc/jmx-exporter/config.yml。
+   hostPort 是各中间件 JVM 本地 JMX 端口（见 infra/{kafka,hbase,hdfs,yarn}.yaml 里 JMX_OPTS / KAFKA_JMX_PORT 开启），sidecar 通过 localhost 连接。 */}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: jmx-exporter-config
+  namespace: {{ include "db-course.namespace" . }}
+  labels:
+    app.kubernetes.io/name: db-course
+data:
+  kafka.yml: |
+    hostPort: localhost:9999
+    ssl: false
+{{- include "db-course.jmxRules.kafka" . | nindent 4 }}
+  hbase-master.yml: |
+    hostPort: localhost:10101
+    ssl: false
+{{- include "db-course.jmxRules.hbase" . | nindent 4 }}
+  hbase-regionserver.yml: |
+    hostPort: localhost:10102
+    ssl: false
+{{- include "db-course.jmxRules.hbase" . | nindent 4 }}
+{{- end }}

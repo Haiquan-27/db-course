@@ -105,6 +105,11 @@ spec:
     - name: rpc
       port: 16000
       targetPort: 16000
+    {{- if .Values.monitoring.exporters.jmx.enabled }}
+    - name: jmx
+      port: 9308
+      targetPort: 9308
+    {{- end }}
   selector:
     app: hbase-master
 ---
@@ -147,6 +152,11 @@ spec:
     - name: web
       port: 16030
       targetPort: 16030
+    {{- if .Values.monitoring.exporters.jmx.enabled }}
+    - name: jmx
+      port: 9309
+      targetPort: 9309
+    {{- end }}
   selector:
     app: hbase-regionserver
 ---
@@ -168,7 +178,7 @@ spec:
       labels:
         app: hbase-master
       annotations:
-        {{- include "db-course.metrics" (dict "port" "8085" "path" "/metrics" "Values" $.Values) | nindent 8 }}
+        {{- include "db-course.metrics" (dict "port" "9308" "path" "/metrics" "Values" $.Values) | nindent 8 }}
     spec:
       affinity:
         nodeAffinity:
@@ -185,6 +195,11 @@ spec:
           image: harbor.bbt.sspu.edu.cn/sspu/hbase:2.6.5
           imagePullPolicy: Always
           args: ["hbase", "master", "start"]
+          {{- if .Values.monitoring.exporters.jmx.enabled }}
+          env:
+            - name: HBASE_MASTER_OPTS
+              value: "-Dcom.sun.management.jmxremote.port=10101 -Dcom.sun.management.jmxremote.rmi.port=10101 -Dcom.sun.management.jmxremote.authenticate=false -Dcom.sun.management.jmxremote.ssl=false -Djava.rmi.server.hostname=localhost"
+          {{- end }}
           ports:
             - containerPort: 16010
               name: web
@@ -210,10 +225,18 @@ spec:
               port: 16010
             initialDelaySeconds: 30
             periodSeconds: 15
+        {{- if .Values.monitoring.exporters.jmx.enabled }}
+        {{- include "db-course.jmxSidecar" (dict "listen" 9308 "configKey" "hbase-master.yml") | nindent 8 }}
+        {{- end }}
       volumes:
         - name: hbase-config
           configMap:
             name: hbase-config
+        {{- if .Values.monitoring.exporters.jmx.enabled }}
+        - name: jmx-config
+          configMap:
+            name: jmx-exporter-config
+        {{- end }}
 ---
 apiVersion: apps/v1
 kind: StatefulSet
@@ -233,7 +256,7 @@ spec:
       labels:
         app: hbase-regionserver
       annotations:
-        {{- include "db-course.metrics" (dict "port" "8085" "path" "/metrics" "Values" $.Values) | nindent 8 }}
+        {{- include "db-course.metrics" (dict "port" "9309" "path" "/metrics" "Values" $.Values) | nindent 8 }}
     spec:
       affinity:
         nodeAffinity:
@@ -257,7 +280,7 @@ spec:
               name: web
           env:
             - name: HBASE_REGIONSERVER_OPTS
-              value: "-Xmx8g -Xms2g"
+              value: "-Xmx8g -Xms2g{{- if .Values.monitoring.exporters.jmx.enabled }} -Dcom.sun.management.jmxremote.port=10102 -Dcom.sun.management.jmxremote.rmi.port=10102 -Dcom.sun.management.jmxremote.authenticate=false -Dcom.sun.management.jmxremote.ssl=false -Djava.rmi.server.hostname=localhost{{- end }}"
           volumeMounts:
             - name: hbase-config
               mountPath: /tmp/hbase-config
@@ -280,10 +303,18 @@ spec:
               port: 16020
             initialDelaySeconds: 30
             periodSeconds: 15
+        {{- if .Values.monitoring.exporters.jmx.enabled }}
+        {{- include "db-course.jmxSidecar" (dict "listen" 9309 "configKey" "hbase-regionserver.yml") | nindent 8 }}
+        {{- end }}
       volumes:
         - name: hbase-config
           configMap:
             name: hbase-config
+        {{- if .Values.monitoring.exporters.jmx.enabled }}
+        - name: jmx-config
+          configMap:
+            name: jmx-exporter-config
+        {{- end }}
   volumeClaimTemplates:
     - metadata:
         name: data

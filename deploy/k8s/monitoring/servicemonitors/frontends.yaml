@@ -1,0 +1,51 @@
+# ServiceMonitor: 前端 + assets-server（OpenResty /metrics）
+# 依赖：frontend 与 assets-server 镜像换为 harbor/sspu/openresty-prometheus（CI 构建），
+# nginx conf.d 加 location /metrics（lua-resty-prometheus 暴露 nginx_requests_total 等）。
+# 集群 kube-prometheus-stack serviceMonitorNamespaceSelector 空，自动纳管，无需 release label。
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: db-course-dining-frontend
+  namespace: bigdata-infra-mxk
+  labels:
+    app: dining-frontend
+spec:
+  selector:
+    matchLabels:
+      app: dining-frontend
+  endpoints:
+    - port: http
+      path: /metrics
+      interval: 30s
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: db-course-crowd-frontend
+  namespace: bigdata-infra-mxk
+  labels:
+    app: crowd-frontend
+spec:
+  selector:
+    matchLabels:
+      app: crowd-frontend
+  endpoints:
+    - port: http
+      path: /metrics
+      interval: 30s
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: db-course-assets-server
+  namespace: bigdata-infra-mxk
+  labels:
+    app: assets-server
+spec:
+  selector:
+    matchLabels:
+      app: assets-server
+  endpoints:
+    - port: http
+      path: /metrics
+      interval: 30s

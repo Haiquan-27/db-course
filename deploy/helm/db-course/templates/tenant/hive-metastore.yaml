@@ -41,8 +41,6 @@ spec:
     metadata:
       labels:
         app: hive-metastore
-      annotations:
-        {{- include "db-course.metrics" (dict "port" "9310" "path" "/metrics" "Values" $.Values) | nindent 8 }}
     spec:
       affinity:
         nodeAffinity:

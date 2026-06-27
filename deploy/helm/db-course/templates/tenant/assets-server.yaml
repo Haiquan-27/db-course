@@ -26,6 +26,16 @@ data:
       root /usr/share/nginx/assets;
       autoindex off;
 
+      # lua-resty-prometheus：记录请求指标（指标定义在基础镜像 init_by_lua）
+      log_by_lua_block {
+        metric_requests:inc(1, {ngx.var.status, ngx.var.request_method})
+        metric_bytes:inc(tonumber(ngx.var.bytes_sent) or 0, {"response"})
+        metric_latency:observe(tonumber(ngx.var.request_time) or 0, {ngx.var.status})
+      }
+      location = /metrics {
+        content_by_lua_block { prometheus:collect() }
+      }
+
       location /img/dish/ {
         alias /usr/share/nginx/assets/img/dish/;
         expires 30d;
@@ -75,19 +85,18 @@ spec:
     metadata:
       labels:
         app: assets-server
-      annotations:
-        {{- include "db-course.metrics" (dict "port" "80" "path" "/stub_status" "Values" $.Values) | nindent 8 }}
     spec:
       containers:
-      - name: nginx
-        image: nginx:alpine
+      - name: openresty
+        image: harbor.bbt.sspu.edu.cn/sspu/openresty-prometheus:latest
         ports:
         - containerPort: 80
+          name: http
         volumeMounts:
         - name: assets
           mountPath: /usr/share/nginx/assets
         - name: config
-          mountPath: /etc/nginx/conf.d/default.conf
+          mountPath: /usr/local/openresty/nginx/conf/conf.d/default.conf
           subPath: default.conf
         resources:
           requests:

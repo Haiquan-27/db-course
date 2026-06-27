@@ -35,8 +35,6 @@ image:
 
 # ===== 公用层组件 (profiles/infra.yaml 启用) =====
 infra:
-  hdfs:             {enabled: false}
-  yarn:             {enabled: false}
   dolphinscheduler: {enabled: false}
   kafka:            {enabled: false, brokers: 1}
   hbase:            {enabled: false}

@@ -31,8 +31,6 @@ spec:
     metadata:
       labels:
         app: dining-frontend
-      annotations:
-        {{- include "db-course.metrics" (dict "port" "80" "path" "/stub_status" "Values" $.Values) | nindent 8 }}
     spec:
       containers:
         - name: dining-frontend

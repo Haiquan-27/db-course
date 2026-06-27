@@ -1,0 +1,50 @@
+# ServiceMonitor: 独立 exporter（MySQL / Redis / MongoDB）
+# 三个 exporter Deployment + Service 已在 deploy/k8s/monitoring/{mysql,redis,mongodb}-exporter.yaml，
+# Service 端口名均为 `metrics`（9104 / 9121 / 9216），app label 与 selector 对齐。
+# 依赖：
+#   - mysql-exporter 需 secrets 补 mysql-exporter-dsn（见 helm templates/secrets.yaml）。
+#   - 部署这三个 exporter Deployment（当前集群未部署，仅清单存在）。
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: db-course-mysql-exporter
+  namespace: bigdata-infra-mxk
+  labels:
+    app: mysql-exporter
+spec:
+  selector:
+    matchLabels:
+      app: mysql-exporter
+  endpoints:
+    - port: metrics
+      interval: 30s
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: db-course-redis-exporter
+  namespace: bigdata-infra-mxk
+  labels:
+    app: redis-exporter
+spec:
+  selector:
+    matchLabels:
+      app: redis-exporter
+  endpoints:
+    - port: metrics
+      interval: 30s
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: db-course-mongodb-exporter
+  namespace: bigdata-infra-mxk
+  labels:
+    app: mongodb-exporter
+spec:
+  selector:
+    matchLabels:
+      app: mongodb-exporter
+  endpoints:
+    - port: metrics
+      interval: 30s

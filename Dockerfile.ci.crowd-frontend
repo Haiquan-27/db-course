@@ -1,6 +1,7 @@
 # CI-only Dockerfile: directly copy pre-built dist from GitLab artifact.
 # For local builds, use Dockerfile.crowd-frontend (multi-stage) instead.
-FROM nginx:1.25-alpine
+# 基础镜像 openresty-prometheus（含 lua-resty-prometheus + 主 nginx.conf，见 deploy/openresty/）。
+FROM harbor.bbt.sspu.edu.cn/sspu/openresty-prometheus:latest
 COPY db-course-crowd-frontend/dist /usr/share/nginx/html
-COPY db-course-crowd-frontend/nginx.conf /etc/nginx/conf.d/default.conf
+COPY db-course-crowd-frontend/nginx.conf /usr/local/openresty/nginx/conf/conf.d/default.conf
 EXPOSE 80

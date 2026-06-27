@@ -38,8 +38,6 @@ spec:
     metadata:
       labels:
         app: zookeeper
-      annotations:
-        {{- include "db-course.metrics" (dict "port" "7000" "path" "/metrics" "Values" $.Values) | nindent 8 }}
     spec:
       affinity:
         nodeAffinity:

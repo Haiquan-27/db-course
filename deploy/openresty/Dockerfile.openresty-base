@@ -1,0 +1,12 @@
+# OpenResty + lua-resty-prometheus 共享基础镜像
+# CI 构建（.gitlab-ci.yml: openresty-base-image）→ harbor.bbt.sspu.edu.cn/sspu/openresty-prometheus:latest
+# frontend (Dockerfile.ci.*) 与 assets-server (helm) FROM 此镜像。
+#
+# 提供：
+#   - lua-resty-prometheus 库（luarocks 装到 /usr/local/openresty/lualib/）
+#   - 主 nginx.conf（http 块 init_by_lua 初始化 nginx_requests_total / nginx_bytes_total /
+#     nginx_request_duration_seconds 指标，include conf.d/*.conf）
+# 各服务的 conf.d（server 块）负责 log_by_lua 记录 + location /metrics 输出。
+FROM openresty/openresty:alpine-fat
+RUN luarocks install lua-resty-prometheus
+COPY nginx.conf /usr/local/openresty/nginx/conf/nginx.conf

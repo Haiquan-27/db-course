@@ -1,0 +1,21 @@
+# PodMonitor: Flink（JobManager + TaskManager）
+# dashboard pipeline 需要 jm 的 checkpoint 与 tm 的反压/吞吐指标，故用 PodMonitor 同时覆盖两类 pod。
+# 依赖（deploy/k8s/infra/flink-deploy.yaml 改造）：
+#   - flink-conf 加 metrics.reporter.prom {class=PrometheusReporter, port=9249, interval=30s}
+#   - JobManager / TaskManager Pod 模板加 named container port `metrics`(9249) 与 label `app: flink`
+#   （当前 flink-jobmanager svc 无 app label、无 metrics 端口，需补）
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: db-course-flink
+  namespace: bigdata-infra-mxk
+  labels:
+    app: flink
+spec:
+  podMetricsEndpoints:
+    - port: metrics
+      path: /metrics
+      interval: 30s
+  selector:
+    matchLabels:
+      app: flink

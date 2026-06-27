@@ -16,7 +16,7 @@ spec:
       labels:
         app: dolphinscheduler
       annotations:
-        {{- include "db-course.metrics" (dict "port" "12345" "path" "/metrics" "Values" $.Values) | nindent 8 }}
+        {{- include "db-course.metrics" (dict "port" "9311" "path" "/actuator/prometheus" "Values" $.Values) | nindent 8 }}
     spec:
       affinity:
         nodeAffinity:
