@@ -241,6 +241,8 @@ upload-jars-to-hdfs:
       docs/
       deploy/
       scripts/
+      !scripts/data-generator/
+      !scripts/data-generator/**
       *.md
       node_modules/
       EOF
