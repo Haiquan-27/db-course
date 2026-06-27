@@ -4,9 +4,19 @@
 # through actual HTTP calls to dining-api. Track events flow through the
 # real pipeline: API → events.log → Flume → Kafka → Flink
 #
-# Quick start (no image build needed — uses initContainer to copy from data-gen):
+# 每个请求带 X-Student-Id (由 --student-id 默认空，admin /start 设置)，
+# crowd-api 在应用层按该 header 路由到默认实现。
+#
+# Admin API (端口 9099)：crowd-frontend benchmark 页经 nginx /generator/ 反代调用，
+# 端点 POST /start {studentId,qps?}、POST /stop、GET /status、POST /config。
+#
+# 镜像：harbor.bbt.sspu.edu.cn/sspu/data-generator:latest (CI build，
+# Dockerfile.ci.data-generator 已内置 realtime-generator.js 等脚本，无需 initContainer/emptyDir)。
+#
+# Quick start:
 #   kubectl apply -f realtime-generator-deployment.yaml -n bigdata-infra-mxk
 #   kubectl logs -f deploy/realtime-generator -n bigdata-infra-mxk
+#   curl -s http://realtime-generator-svc.bigdata-infra-mxk.svc.sspu.local:9099/status
 #
 # Scale:
 #   kubectl scale deploy/realtime-generator --replicas=2 -n bigdata-infra-mxk
@@ -31,23 +41,10 @@ spec:
       labels:
         app: realtime-generator
     spec:
-      # Copy scripts from existing data-gen pod (no image build needed)
-      initContainers:
-      - name: copy-scripts
-        image: node:20-slim
-        command: ['sh', '-c']
-        args:
-          - |
-            # Copy from the shared data-gen volume or download from git
-            # Since we already have the file in the data-gen pod, we use a ConfigMap approach
-            echo "Scripts will be mounted from ConfigMap"
-            exit 0
-        volumeMounts:
-        - name: app
-          mountPath: /app
       containers:
       - name: simulator
-        image: node:20-slim
+        image: harbor.bbt.sspu.edu.cn/sspu/data-generator:latest
+        imagePullPolicy: Always
         workingDir: /app
         command: ["node", "realtime-generator.js"]
         args:
@@ -61,12 +58,19 @@ spec:
           - "100000"
           - "--anonymous-ratio"
           - "0.99"
+          - "--admin-port"
+          - "9099"
+          - "--student-id"
+          - ""
           - "--mysql-host"
           - "mysql-svc"
           - "--mysql-user"
           - "root"
           - "--mysql-password"
           - "dbcourse123"
+        ports:
+          - containerPort: 9099
+            name: admin
         env:
         - name: NODE_OPTIONS
           value: "--max-old-space-size=4096"
@@ -77,9 +81,32 @@ spec:
           limits:
             cpu: "4"
             memory: "8Gi"
-        volumeMounts:
-        - name: app
-          mountPath: /app
-      volumes:
-      - name: app
-        emptyDir: {}
+        livenessProbe:
+          httpGet:
+            path: /status
+            port: admin
+          initialDelaySeconds: 30
+          periodSeconds: 30
+          failureThreshold: 3
+        readinessProbe:
+          httpGet:
+            path: /status
+            port: admin
+          initialDelaySeconds: 10
+          periodSeconds: 10
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: realtime-generator-svc
+  namespace: bigdata-infra-mxk
+  labels:
+    app: realtime-generator
+spec:
+  type: ClusterIP
+  selector:
+    app: realtime-generator
+  ports:
+    - name: admin
+      port: 9099
+      targetPort: admin
