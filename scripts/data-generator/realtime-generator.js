@@ -190,9 +190,18 @@ class UserSession {
 // ─────────────────────────────────────────────────────────────────────────────
 
 class ApiClient {
-  constructor(baseURL, logger) {
-    this.http = axios.create({ baseURL, timeout: 15000 });
+  constructor(baseURL, logger, studentId = '') {
     this.logger = logger;
+    // NOTE: do NOT pass X-Student-Id via axios.create({headers}) — that value is
+    // frozen into the create-time config and shadows later defaults.headers.common
+    // mutations, breaking setStudentId(). Set it on defaults.headers.common right
+    // after create so runtime changes propagate. Per-request `headers` (e.g.
+    // session.authHeaders) merge without clobbering common keys.
+    this.http = axios.create({ baseURL, timeout: 15000 });
+    this.http.defaults.headers.common['X-Student-Id'] = studentId || '';
+  }
+  setStudentId(sid) {
+    this.http.defaults.headers.common['X-Student-Id'] = sid || '';
   }
 
   async _get(path, params, session) {
@@ -744,21 +753,26 @@ class RealtimeSimulator {
     this.qps = opts.qps || 20;
     this.simUsers = opts.simUsers || 100;
     this.anonymousRatio = opts.anonymousRatio ?? 0.99;
+    this.studentId = opts.studentId || '';
+    this.adminPort = opts.adminPort || 0;
     this.mysqlHost = opts.mysqlHost || 'mysql-svc';
     this.mysqlPort = opts.mysqlPort || 3306;
     this.mysqlUser = opts.mysqlUser || 'root';
     this.mysqlPassword = opts.mysqlPassword || 'dbcourse123';
 
-    this.api = new ApiClient(this.apiBase, console);
+    this.api = new ApiClient(this.apiBase, console, this.studentId);
     this.bucket = new TokenBucket(this.qps);
     this.sessions = [];
     this.restaurants = [];
     this.engine = null;
     this.running = false;
     this.activeJourneys = 0;
+    this.stats = { journeys: 0, errors: 0 };
+    this._loopRunning = false;   // 防止 runLoop 重入
   }
 
-  async start() {
+  /** Load restaurants + register sessions + build engine. Idempotent-ish (re-runs loaders). */
+  async prepare() {
     console.log(chalk.bold(`\n  ═════════════════════════════════════════════════`));
     console.log(chalk.bold(`  Realtime User Simulator`));
     console.log(chalk.bold(`  ═════════════════════════════════════════════════\n`));
@@ -766,7 +780,9 @@ class RealtimeSimulator {
     console.log(`  Concurrency:  ${chalk.cyan(this.concurrency)}`);
     console.log(`  Max QPS:      ${chalk.cyan(this.qps)}`);
     console.log(`  Sim users:    ${chalk.cyan(this.simUsers)}`);
-    console.log(`  Anon ratio:   ${chalk.cyan(`${(this.anonymousRatio * 100).toFixed(0)}%`)}\n`);
+    console.log(`  Anon ratio:   ${chalk.cyan(`${(this.anonymousRatio * 100).toFixed(0)}%`)}`);
+    console.log(`  Student-Id:   ${chalk.cyan(this.studentId || '(none)')}`);
+    if (this.adminPort > 0) console.log(`  Admin port:   ${chalk.cyan(this.adminPort)}\n`);
 
     // 1. Load restaurants from MySQL
     await this._loadRestaurants();
@@ -783,15 +799,60 @@ class RealtimeSimulator {
     console.log(`    Anonymous:     ${chalk.cyan(this.sessions.filter(s => s.anonymous).length)}\n`);
 
     this.engine = new JourneyEngine(this.api, this.restaurants, console);
+  }
 
-    // 3. Start simulation loop
+  /** Legacy CLI entrypoint: prepare + setup shutdown + run loop. */
+  async start() {
+    if (this.running) return;
+    await this.prepare();
     this.running = true;
     this._setupShutdown();
     this._printStatsLoop();
-
     console.log(chalk.green('  Simulation started. Press Ctrl+C to stop.\n'));
+    await this._runLoopGuarded();
+  }
 
-    await this._runLoop();
+  /** Admin /start entrypoint (already prepared). Sets running + kicks loop. */
+  async runLoop() {
+    this.running = true;
+    await this._runLoopGuarded();
+  }
+
+  /** Idempotent loop driver — re-entry safe via _loopRunning guard. */
+  async _runLoopGuarded() {
+    if (this._loopRunning) return;
+    this._loopRunning = true;
+    try {
+      const workers = [];
+      for (let i = 0; i < this.concurrency; i++) {
+        workers.push(this._workerLoop(i));
+      }
+      await Promise.all(workers);
+    } finally {
+      this._loopRunning = false;
+    }
+  }
+
+  /** Admin /stop: workerLoop checks this.running and exits. */
+  stop() { this.running = false; }
+
+  setStudentId(sid) { this.studentId = sid; this.api.setStudentId(sid); }
+
+  setQps(q) { this.qps = q; this.bucket = new TokenBucket(q); }
+
+  getStatus() {
+    const eng = this.engine?.stats || {};
+    return {
+      running: this.running,
+      activeJourneys: this.activeJourneys,
+      qps: this.qps,
+      concurrency: this.concurrency,
+      journeys: eng.journeys ?? this.stats.journeys,
+      apiCalls: eng.apiCalls ?? 0,
+      orders: eng.orders ?? 0,
+      errors: eng.errors ?? this.stats.errors,
+      studentId: this.studentId,
+    };
   }
 
   async _loadRestaurants() {
@@ -946,16 +1007,6 @@ class RealtimeSimulator {
     }
   }
 
-  async _runLoop() {
-    // Pre-launch a pool of persistent worker loops
-    // Each worker picks a random session and runs a journey, then repeats
-    const workers = [];
-    for (let i = 0; i < this.concurrency; i++) {
-      workers.push(this._workerLoop(i));
-    }
-    await Promise.all(workers);
-  }
-
   async _workerLoop(workerId) {
     while (this.running) {
       // Check circadian target — sleep if above target
@@ -1055,9 +1106,12 @@ function main() {
     .option('--mysql-port <port>', 'MySQL port', '3306')
     .option('--mysql-user <user>', 'MySQL user', 'root')
     .option('--mysql-password <pwd>', 'MySQL password', 'dbcourse123')
+    .option('--student-id <id>', 'X-Student-Id header value (which student to stress)', '')
+    .option('--admin-port <port>', 'Enable admin API server on this port (0=off)', '0')
     .parse(process.argv);
 
   const opts = program.opts();
+  const adminPort = parseInt(opts.adminPort);
 
   const sim = new RealtimeSimulator({
     apiBase: opts.apiBase,
@@ -1069,12 +1123,27 @@ function main() {
     mysqlPort: parseInt(opts.mysqlPort),
     mysqlUser: opts.mysqlUser,
     mysqlPassword: opts.mysqlPassword,
+    studentId: opts.studentId,
+    adminPort,
   });
 
-  sim.start().catch(err => {
-    console.error(chalk.red(`\n  Fatal: ${err.message}`));
-    process.exit(1);
-  });
+  if (adminPort > 0) {
+    // 生产/admin 模式：prepare 后待命，admin /start 触发
+    sim.prepare().then(() => {
+      import('./admin-server.js').then(({ startAdminServer }) => {
+        startAdminServer(sim, adminPort);
+      });
+    }).catch(err => {
+      console.error(chalk.red(`\n  Fatal: ${err.message}`));
+      process.exit(1);
+    });
+  } else {
+    // 兼容旧 CLI：直接跑
+    sim.start().catch(err => {
+      console.error(chalk.red(`\n  Fatal: ${err.message}`));
+      process.exit(1);
+    });
+  }
 }
 
 main();
