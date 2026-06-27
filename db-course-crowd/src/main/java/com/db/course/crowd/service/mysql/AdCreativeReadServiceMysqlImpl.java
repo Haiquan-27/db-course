@@ -1,12 +1,12 @@
 package com.db.course.crowd.service.mysql;
 
+import com.db.course.common.annotation.StorageBackend;
 import com.db.course.common.exception.StorageBackendException;
 import com.db.course.crowd.mapper.CrowdMetaMapper;
 import com.db.course.crowd.model.AdCreative;
 import com.db.course.crowd.service.AdCreativeReadService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Service;
 
 import java.util.Collections;
@@ -45,7 +45,7 @@ import java.util.List;
 @Slf4j
 @Service("ad-mysql-json")
 @RequiredArgsConstructor
-@Profile("mysql-json")
+@StorageBackend("mysql-json")
 public class AdCreativeReadServiceMysqlImpl implements AdCreativeReadService {
 
     private final CrowdMetaMapper crowdMetaMapper;

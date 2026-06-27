@@ -1,5 +1,6 @@
 package com.db.course.crowd.service.mongo;
 
+import com.db.course.common.annotation.StorageBackend;
 import com.db.course.common.exception.StorageBackendException;
 import com.db.course.crowd.model.AdCreative;
 import com.db.course.crowd.service.AdCreativeReadService;
@@ -11,8 +12,6 @@ import com.mongodb.client.model.Sorts;
 import lombok.extern.slf4j.Slf4j;
 import org.bson.Document;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.context.annotation.Primary;
-import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
@@ -36,8 +35,7 @@ import java.util.stream.Collectors;
  */
 @Slf4j
 @Service("ad-mongo")
-@Primary
-@Profile("mongo")
+@StorageBackend("mongo")
 public class AdCreativeReadServiceMongoImpl implements AdCreativeReadService {
 
     private final MongoCollection<Document> adCreativeCollection;

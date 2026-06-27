@@ -1,5 +1,6 @@
 package com.db.course.crowd.service.mysql;
 
+import com.db.course.common.annotation.StorageBackend;
 import com.db.course.common.dto.CrowdQueryResponse;
 import com.db.course.common.dto.CrowdUserVO;
 import com.db.course.common.dto.ExpandRequest;
@@ -7,7 +8,6 @@ import com.db.course.crowd.mapper.CrowdMetaMapper;
 import com.db.course.crowd.service.GraphQueryService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.context.annotation.Profile;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
@@ -35,7 +35,7 @@ import java.util.List;
 @Slf4j
 @Service("graph-mysql")
 @RequiredArgsConstructor
-@Profile("mysql-graph")
+@StorageBackend("mysql-graph")
 public class GraphQueryServiceMysqlImpl implements GraphQueryService {
 
     /**

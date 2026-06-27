@@ -1,10 +1,10 @@
 package com.db.course.crowd.service.mysql;
 
+import com.db.course.common.annotation.StorageBackend;
 import com.db.course.common.dto.RecommendationVO;
 import com.db.course.crowd.service.RecQueryService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.context.annotation.Profile;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
@@ -23,7 +23,7 @@ import java.util.List;
 @Slf4j
 @Service("rec-mysql")
 @RequiredArgsConstructor
-@Profile("mysql")
+@StorageBackend("mysql")
 public class RecQueryServiceMysqlImpl implements RecQueryService {
 
     private final JdbcTemplate jdbcTemplate;

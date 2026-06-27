@@ -1,5 +1,6 @@
 package com.db.course.crowd.service.neo4j;
 
+import com.db.course.common.annotation.StorageBackend;
 import com.db.course.common.dto.CrowdQueryResponse;
 import com.db.course.common.dto.CrowdUserVO;
 import com.db.course.common.dto.ExpandRequest;
@@ -12,8 +13,6 @@ import org.neo4j.driver.Result;
 import org.neo4j.driver.Session;
 import org.neo4j.driver.Transaction;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.context.annotation.Primary;
-import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
@@ -33,8 +32,7 @@ import java.util.List;
 @Slf4j
 @Service("graph-neo4j")
 @RequiredArgsConstructor
-@Primary
-@Profile("neo4j")
+@StorageBackend("neo4j")
 public class GraphQueryServiceNeo4jImpl implements GraphQueryService {
 
     private final Driver neo4jDriver;

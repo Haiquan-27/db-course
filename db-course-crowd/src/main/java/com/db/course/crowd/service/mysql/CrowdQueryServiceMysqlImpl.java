@@ -1,5 +1,6 @@
 package com.db.course.crowd.service.mysql;
 
+import com.db.course.common.annotation.StorageBackend;
 import com.db.course.common.dto.CrowdQueryResponse;
 import com.db.course.common.dto.CrowdUserVO;
 import com.db.course.common.dto.PageResult;
@@ -8,7 +9,6 @@ import com.db.course.crowd.mapper.CrowdMetaMapper;
 import com.db.course.crowd.service.CrowdQueryService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
@@ -26,7 +26,7 @@ import java.util.List;
 @Slf4j
 @Service("crowd-mysql")
 @RequiredArgsConstructor
-@Profile("mysql")
+@StorageBackend("mysql")
 public class CrowdQueryServiceMysqlImpl implements CrowdQueryService {
 
     private final CrowdMetaMapper crowdMetaMapper;

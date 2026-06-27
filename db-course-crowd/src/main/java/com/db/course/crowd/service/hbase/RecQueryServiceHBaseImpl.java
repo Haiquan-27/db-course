@@ -1,5 +1,6 @@
 package com.db.course.crowd.service.hbase;
 
+import com.db.course.common.annotation.StorageBackend;
 import com.db.course.common.dto.RecommendationVO;
 import com.db.course.common.exception.StorageBackendException;
 import com.db.course.common.utils.JsonUtils;
@@ -15,8 +16,6 @@ import org.apache.hadoop.hbase.client.Result;
 import org.apache.hadoop.hbase.client.Table;
 import org.apache.hadoop.hbase.util.Bytes;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.context.annotation.Primary;
-import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Service;
 
 import java.io.IOException;
@@ -36,8 +35,7 @@ import java.util.List;
 @Slf4j
 @Service("rec-hbase")
 @RequiredArgsConstructor
-@Profile("hbase")
-@Primary
+@StorageBackend("hbase")
 public class RecQueryServiceHBaseImpl implements RecQueryService {
 
     private final Connection hbaseConnection;
