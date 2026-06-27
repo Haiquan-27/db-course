@@ -16,8 +16,11 @@ import request from '@/api/request'
  *  - graph:  图扩展 (neo4j / mysql-graph)
  *  - ad:     广告创意 (mongo / mysql-json)
  *
- * 持久化：session 写 localStorage（key `dine:storage-session`），null 时清除；
- * defaults 不持久化（每次刷新从后端拉，保证公共默认与全集群一致）。
+ * 持久化：
+ *  - session 写 localStorage（key `dine:storage-session`），null 时清除；
+ *  - last   写 localStorage（key `dine:storage-last`），用于 SelectBackend 的 picked 回填；
+ *    resetSession 不清除 last（让"每次强制确认" + "默认勾选上次值"共存）。
+ *  defaults 不持久化（每次刷新从后端拉，保证公共默认与全集群一致）。
  *
  * ApiResponse 解包：dining-api 与 crowd-api 都用 ApiResponse.success 包裹，返回形如
  *  `{code:0, data:{...}}`。dining-frontend 的 axios 响应拦截器返回原始 axios response
@@ -26,6 +29,7 @@ import request from '@/api/request'
  */
 
 const SESSION_KEY = 'dine:storage-session'
+const LAST_KEY = 'dine:storage-last'
 
 // 维度 → 取值集合 + 默认（与 spec §3.2 / 后端 DefaultBackendService 一致）
 export const DIM_OPTIONS = {
@@ -50,9 +54,19 @@ function loadSession() {
   return null   // null = 未确认（守卫拦截）
 }
 
+function loadLast() {
+  // 上次确认的选择（用于 SelectBackend 的 picked 回填，resetSession 不清除）
+  try {
+    const raw = JSON.parse(localStorage.getItem(LAST_KEY) || 'null')
+    if (raw && DIM_KEYS.every(k => raw[k] && ALL_VALUES.has(raw[k]))) return raw
+  } catch (e) {}
+  return null
+}
+
 export const useStorageConfigStore = defineStore('storageConfig', () => {
   const session = ref(loadSession())                       // null 或 {dining,crowd,graph,ad}
   const defaults = ref({ ...DEFAULTS })                    // 公共默认（顶栏显示/改）
+  const last = ref(loadLast())                             // 上次确认值（SelectBackend 回填用）
 
   const isComplete = computed(() => session.value !== null
     && DIM_KEYS.every(k => session.value[k] && ALL_VALUES.has(session.value[k])))
@@ -64,9 +78,14 @@ export const useStorageConfigStore = defineStore('storageConfig', () => {
   }
   function confirmSession(partial) {                       // 守卫"确认进入"：一次写全 4 维
     session.value = { dining: partial.dining, crowd: partial.crowd, graph: partial.graph, ad: partial.ad }
-    try { localStorage.setItem(SESSION_KEY, JSON.stringify(session.value)) } catch (e) {}
+    try {
+      localStorage.setItem(SESSION_KEY, JSON.stringify(session.value))
+      // 同步写 last key 供下次 SelectBackend 回填
+      localStorage.setItem(LAST_KEY, JSON.stringify(session.value))
+    } catch (e) {}
+    last.value = { ...session.value }
   }
-  function resetSession() {                                // 登出/重选
+  function resetSession() {                                // 登出/重选 —— 只清 session，不清 last
     session.value = null
     try { localStorage.removeItem(SESSION_KEY) } catch (e) {}
   }
@@ -96,7 +115,7 @@ export const useStorageConfigStore = defineStore('storageConfig', () => {
   }
 
   return {
-    session, defaults, isComplete,
+    session, defaults, last, isComplete,
     setSession, confirmSession, resetSession, loadDefaults, setDefault,
     DIM_OPTIONS,
   }

@@ -1,6 +1,13 @@
 import { createRouter, createWebHistory } from 'vue-router'
+import { useStorageConfigStore } from '@/stores/storageConfig'
 
 const routes = [
+  {
+    path: '/select-backend',
+    name: 'SelectBackend',
+    component: () => import('@/components/SelectBackend.vue'),
+    meta: { title: '选择后端', public: true }
+  },
   {
     path: '/',
     name: 'Home',
@@ -35,13 +42,13 @@ const routes = [
     path: '/login',
     name: 'Login',
     component: () => import('@/views/LoginPage.vue'),
-    meta: { title: '登录' }
+    meta: { title: '登录', public: true }
   },
   {
     path: '/register',
     name: 'Register',
     component: () => import('@/views/RegisterPage.vue'),
-    meta: { title: '注册' }
+    meta: { title: '注册', public: true }
   },
   {
     path: '/profile',
@@ -68,9 +75,13 @@ const router = createRouter({
   routes
 })
 
-// 动态标题
+// 动态标题 + 后端选择守卫
+// pinia 已在 main.js L14 `app.use(pinia)` 先于 L16 `app.use(router)` 注册，守卫内调 store 安全。
 router.beforeEach((to, from, next) => {
   document.title = to.meta.title ? `${to.meta.title} - 美食点餐平台` : '美食点餐平台'
+  const store = useStorageConfigStore()
+  if (to.meta.public || to.name === 'SelectBackend') { next(); return }
+  if (!store.isComplete) { next({ name: 'SelectBackend' }); return }
   next()
 })
 
