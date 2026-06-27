@@ -742,7 +742,7 @@
         {
           "datasource": "${DS_PROMETHEUS}",
           "editorMode": "code",
-          "expr": "rate(hbase_regionserver_requests[5m])",
+          "expr": "sum(rate(hbase_regionserver_read_requests[5m])) + sum(rate(hbase_regionserver_write_requests[5m]))",
           "legendFormat": "{{type}}",
           "range": true,
           "refId": "A"

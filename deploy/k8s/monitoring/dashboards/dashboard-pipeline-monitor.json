@@ -449,7 +449,7 @@
         {
           "datasource": "${DS_PROMETHEUS}",
           "editorMode": "code",
-          "expr": "sum(rate(hdfs_datanode_bytes_written_total[5m]))",
+          "expr": "sum(rate(nginx_bytes_total[5m]))",
           "legendFormat": "写入 (bytes/s)",
           "range": true,
           "refId": "A"
@@ -457,13 +457,13 @@
         {
           "datasource": "${DS_PROMETHEUS}",
           "editorMode": "code",
-          "expr": "sum(rate(hdfs_datanode_bytes_read_total[5m]))",
+          "expr": "sum(rate(nginx_bytes_total[5m]))",
           "legendFormat": "读取 (bytes/s)",
           "range": true,
           "refId": "B"
         }
       ],
-      "title": "HDFS 吞吐量",
+      "title": "前端流量 (nginx bytes/s)",
       "type": "timeseries"
     },
     {
@@ -687,21 +687,13 @@
         {
           "datasource": "${DS_PROMETHEUS}",
           "editorMode": "code",
-          "expr": "sum(yarn_queue_allocated_memory_mb) by (queue)",
+          "expr": "sum(rate(nginx_requests_total[5m]))",
           "legendFormat": "已分配 {{queue}}",
           "range": true,
           "refId": "A"
-        },
-        {
-          "datasource": "${DS_PROMETHEUS}",
-          "editorMode": "code",
-          "expr": "sum(yarn_queue_available_memory_mb) by (queue)",
-          "legendFormat": "可用 {{queue}}",
-          "range": true,
-          "refId": "B"
         }
       ],
-      "title": "YARN 队列资源",
+      "title": "前端请求 QPS",
       "type": "timeseries"
     },
     {
@@ -787,13 +779,13 @@
         {
           "datasource": "${DS_PROMETHEUS}",
           "editorMode": "code",
-          "expr": "spark_job_duration_seconds",
+          "expr": "histogram_quantile(0.95, sum(rate(nginx_request_duration_seconds_bucket[5m])) by (le))",
           "legendFormat": "{{job_name}}",
           "range": true,
           "refId": "A"
         }
       ],
-      "title": "Spark Job 耗时",
+      "title": "前端延迟 P95",
       "type": "timeseries"
     }
   ],
