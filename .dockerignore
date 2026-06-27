@@ -5,5 +5,7 @@ db-course-crowd-frontend/node_modules
 docs/
 deploy/
 scripts/
+!scripts/data-generator/
+!scripts/data-generator/**
 *.md
 **/.claude
