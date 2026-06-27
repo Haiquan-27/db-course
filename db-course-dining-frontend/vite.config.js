@@ -15,6 +15,11 @@ export default defineConfig({
       '/api': {
         target: 'http://localhost:8080',
         changeOrigin: true
+      },
+      '/crowd-api': {
+        target: 'http://localhost:8081',
+        changeOrigin: true,
+        rewrite: p => p.replace(/^\/crowd-api/, '')
       }
     }
   }

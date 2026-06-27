@@ -22,6 +22,9 @@
             </template>
           </el-input>
         </div>
+        <div class="backend-switcher-area">
+          <DiningBackendSwitcher />
+        </div>
         <div class="nav-area">
           <el-button text @click="$router.push('/')">首页</el-button>
           <el-button text circle @click="$router.push('/cart')" aria-label="购物车">
@@ -68,6 +71,7 @@ import { useRouter } from 'vue-router'
 import { useUserStore } from '@/stores/user'
 import { useCartStore } from '@/stores/cart'
 import { Search, ArrowDown, ShoppingCart } from '@element-plus/icons-vue'
+import DiningBackendSwitcher from '@/components/DiningBackendSwitcher.vue'
 
 const router = useRouter()
 const userStore = useUserStore()
