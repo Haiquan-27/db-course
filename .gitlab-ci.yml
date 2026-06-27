@@ -375,6 +375,27 @@ openresty-base-image:
     - if: $CI_COMMIT_BRANCH == "master"
       changes:
         - deploy/openresty/*
+
+# ---------- jmx-exporter 镜像 (kafka/hbase jmx sidecar, vendor jar 自建) ----------
+# bitnami/jmx-exporter 已从 docker.io 删除, 自建 (eclipse-temurin JRE + jmx_prometheus_httpserver.jar)。
+# ENTRYPOINT: java -jar /jmx.jar <port> <config>, sidecar args 传 [listen, config.yml]。
+jmx-exporter-image:
+  stage: package-base
+  image:
+    name: $KANIKO_IMAGE
+    entrypoint: [""]
+  extends: .kaniko_harbor_auth
+  script:
+    - /kaniko/executor
+        --skip-tls-verify
+        --context=${CI_PROJECT_DIR}/deploy/jmx
+        --dockerfile=Dockerfile
+        --destination=${REGISTRY}/jmx-exporter:${CI_COMMIT_TAG:-$CI_COMMIT_SHORT_SHA}
+        --destination=${REGISTRY}/jmx-exporter:latest
+  rules:
+    - if: $CI_COMMIT_BRANCH == "master"
+      changes:
+        - deploy/jmx/*
   allow_failure: true
 
 # =============================================================================

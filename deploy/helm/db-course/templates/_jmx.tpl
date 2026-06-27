@@ -60,12 +60,9 @@ rules:
    依赖 pod volume: name=jmx-config, configMap.name=jmx-exporter-config */}}
 {{- define "db-course.jmxSidecar" -}}
 - name: jmx-exporter
-  image: bitnami/jmx-exporter:0.20.0
-  imagePullPolicy: IfNotPresent
-  command:
-    - /opt/bitnami/jmx-exporter/bin/jmx_exporter
+  image: harbor.bbt.sspu.edu.cn/sspu/jmx-exporter:latest
+  imagePullPolicy: Always
   args:
-    - httpserver
     - "{{ .listen }}"
     - /etc/jmx-exporter/config.yml
   ports:
@@ -78,7 +75,7 @@ rules:
       readOnly: true
   resources:
     requests:
-      cpu: 100m
+      cpu: 125m
       memory: 128Mi
     limits:
       cpu: 500m
