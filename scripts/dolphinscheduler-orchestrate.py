@@ -755,8 +755,8 @@ DT=$(date +%Y%m%d)
 
 {_CI_PULL_SHELL}
 
-SPARK_JAR=/tmp/db-course-spark.jar
-ci_pull "db-course-spark/target/db-course-spark-1.0.0.jar" "backend-build" "$SPARK_JAR"
+SPARK_JAR=hdfs://10.100.1.114:9000/db-course/t01/jars/db-course-spark-1.0.0.jar
+# ci_pull skipped (jar pre-uploaded to HDFS)/target/db-course-spark-1.0.0.jar" "backend-build" "$SPARK_JAR"
 
 {yarn_base}
 
@@ -831,8 +831,8 @@ DT=$(date +%Y%m%d)
 
 {_CI_PULL_SHELL}
 
-SPARK_JAR=/tmp/db-course-spark.jar
-ci_pull "db-course-spark/target/db-course-spark-1.0.0.jar" "backend-build" "$SPARK_JAR"
+SPARK_JAR=hdfs://10.100.1.114:9000/db-course/t01/jars/db-course-spark-1.0.0.jar
+# ci_pull skipped (jar pre-uploaded to HDFS)/target/db-course-spark-1.0.0.jar" "backend-build" "$SPARK_JAR"
 
 {yarn_base}
 
@@ -887,8 +887,8 @@ DT=$(date +%Y%m%d)
 
 {_CI_PULL_SHELL}
 
-SPARK_JAR=/tmp/db-course-spark.jar
-ci_pull "db-course-spark/target/db-course-spark-1.0.0.jar" "backend-build" "$SPARK_JAR"
+SPARK_JAR=hdfs://10.100.1.114:9000/db-course/t01/jars/db-course-spark-1.0.0.jar
+# ci_pull skipped (jar pre-uploaded to HDFS)/target/db-course-spark-1.0.0.jar" "backend-build" "$SPARK_JAR"
 
 {yarn_base}
 
@@ -948,8 +948,8 @@ DT=$(date +%Y%m%d)
 
 {_CI_PULL_SHELL}
 
-SPARK_JAR=/tmp/db-course-spark.jar
-ci_pull "db-course-spark/target/db-course-spark-1.0.0.jar" "backend-build" "$SPARK_JAR"
+SPARK_JAR=hdfs://10.100.1.114:9000/db-course/t01/jars/db-course-spark-1.0.0.jar
+# ci_pull skipped (jar pre-uploaded to HDFS)/target/db-course-spark-1.0.0.jar" "backend-build" "$SPARK_JAR"
 
 {yarn_base}
 
@@ -1072,8 +1072,8 @@ DT=$(date +%Y%m%d)
 
 {_CI_PULL_SHELL}
 
-SPARK_JAR=/tmp/db-course-spark.jar
-ci_pull "db-course-spark/target/db-course-spark-1.0.0.jar" "backend-build" "$SPARK_JAR"
+SPARK_JAR=hdfs://10.100.1.114:9000/db-course/t01/jars/db-course-spark-1.0.0.jar
+# ci_pull skipped (jar pre-uploaded to HDFS)/target/db-course-spark-1.0.0.jar" "backend-build" "$SPARK_JAR"
 
 {yarn_base}
 
