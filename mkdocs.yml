@@ -43,29 +43,18 @@ theme:
 # 文档导航
 nav:
   - 首页: index.md
-  - 架构设计:
-    - 系统架构总览: architecture.md
-    - 数据流转图: architecture/data-flow.md
-    - 多租户部署架构: architecture/overview.md
-    - 设计规格概述: specs.md
-    - 完整设计规格书: superpowers/specs/2026-06-05-crowd-packet-system-design.md
-    - 模拟支付设计: superpowers/specs/2026-06-15-mock-payment-design.md
   - 教学实验:
-    - 01. 系统概览与实验准备: tutorial/01-system-overview.md
-    - 02. 数据库对比实验: tutorial/02-database-compare.md
-    - 03. 大数据全流程实操: tutorial/03-bigdata-pipeline-walkthrough.md
-    - 04. Spark 人群计算: tutorial/04-spark-crowd.md
-    - 05. 数据生成器: tutorial/05-data-generator.md
-    - 06. 查看我的数据: tutorial/06-check-my-data.md
-    - 07. 点餐平台: tutorial/07-dining-platform.md
-    - 08. 埋点数据流: tutorial/08-track-flow.md
-    - 09. Hive 数据仓库: tutorial/09-hive-warehouse.md
-    - 10. Neo4j 图扩展: tutorial/10-neo4j-graph.md
-    - 11. 环境搭建与部署: tutorial/11-environment-setup.md
-  - 部署与运维:
-    - 使用手册: deployment/handbook.md
+    - 实验1 系统全貌与环境上手: tutorial/01-overview.md
+    - 实验2 数据生成与埋点采集: tutorial/02-data-and-tracking.md
+    - 实验3 实时管道 (Flink): tutorial/03-flink-pipeline.md
+    - 实验4 批处理管道 (Spark): tutorial/04-spark-pipeline.md
+    - 实验5 存储后端性能对比: tutorial/05-backend-compare.md
+    - 实验6 图扩展与推荐 (进阶): tutorial/06-graph-and-rec.md
+  - 参考:
+    - 数据流全景(架构): architecture/data-flow.md
     - 中间件连接串: deployment/connection-strings.md
-    - Helm 多租户部署设计: superpowers/specs/2026-06-24-helm-multi-tenant-deployment-design.md
+  - 进阶(可选):
+    - 自行部署与打包: deployment/handbook.md
 
 # Markdown 扩展
 markdown_extensions:

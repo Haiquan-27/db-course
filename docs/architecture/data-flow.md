@@ -421,6 +421,136 @@ crowd-frontend HeatmapBoard
 
 ---
 
+## 技术栈
+
+| 类别 | 技术 |
+|------|------|
+| 后端 | Java 17 / Spring Boot 3.2 / MyBatis / Lombok |
+| 前端 | Vue 3 / Vite / Pinia / Axios |
+| 大数据计算 | Spark 3.5（Scala）/ Flink（Java，on YARN；pom 版本 1.13.6，运行镜像 `flink-hadoop:1.12.7`） |
+| 消息 | Kafka |
+| 存储 | HDFS / HBase / Hive / MySQL / MongoDB / Redis / Neo4j |
+| 调度 | DolphinScheduler |
+| 部署 | Kubernetes（RKE2 / Rancher）/ Helm |
+| 监控 | Prometheus / Grafana（集群级） |
+| CI/CD | GitLab CI → `harbor.bbt.sspu.edu.cn` |
+
+---
+
+## 部署拓扑（全公用架构）
+
+本平台为**全公用架构（命名隔离多租户）**：所有中间件与前后端部署一次、全集群共享于 namespace `bigdata-infra-mxk`；学生 onboarding 时**不创建 namespace、不部署独立中间件**，而是在公用层内按学生 ID（`<id>`）分配带前缀的命名隔离资源。Spark / Flink 作业提交到公用 YARN，driver 在公用节点运行，须用 FQDN 连接各服务。
+
+```mermaid
+flowchart LR
+  subgraph Shared["公用层 bigdata-infra-mxk (部署 1 次, 全集群共享)"]
+    direction TB
+    FE["dining-fe / crowd-fe / assets"]
+    DINING["dining-api + flume"]
+    NGINX["nginx-strategy 网关"]
+    CAH["crowd-api-hbase (prod,hbase,neo4j,mongo)"]
+    CAM["crowd-api-mysql (prod,mysql,neo4j,mongo)"]
+    CMG["crowd-api-mysql-graph (prod,hbase,mysql-graph,mongo)"]
+    CMJ["crowd-api-mysql-json (prod,hbase,neo4j,mysql-json)"]
+    MYSQL[(MySQL)] REDIS[(Redis)] MONGO[(MongoDB)] NEO[(Neo4j)]
+    HDFS[HDFS] KAFKA[Kafka] HBASE[HBase] ZK[ZooKeeper] DS[DolphinScheduler]
+  end
+  subgraph Student["学生资源 (公用 ns 内, 按 <id> 命名隔离)"]
+    direction TB
+    SD["db_course_dining_<id> / db_course_crowd_<id>"]
+    SH["crowd:<id>_tag / crowd:<id>_packet"]
+    SK["track-raw-<id> / /db-course/<id>/"]
+  end
+  subgraph Compute["计算层 (公用 YARN 10.100.1.114:8032)"]
+    SPARK[spark 作业]
+    FLINK[flink 作业]
+  end
+
+  FE -->|X-DB-Backend header| NGINX
+  NGINX --> CAH
+  NGINX --> CAM
+  NGINX --> CMG
+  NGINX --> CMJ
+  DINING --> MYSQL
+  DINING --> REDIS
+  DINING -.track-log.-> KAFKA
+  KAFKA --> SPARK
+  KAFKA --> FLINK
+  SPARK --> HDFS
+  SPARK --> HBASE
+  CAH --> HBASE
+  CAM --> MYSQL
+  CMG --> MYSQL
+  CMJ --> MYSQL
+  CAH -.neo4j/mongo profile.-> NEO
+  CAH -.neo4j/mongo profile.-> MONGO
+```
+
+**关键约束：**
+
+- **公用层**（`bigdata-infra-mxk`，教师部署 1 次）：前端、共享后端 dining-api、4 个 crowd-api 实例、大数据中间件（HDFS / YARN / Kafka / HBase / ZooKeeper / DolphinScheduler）、MySQL / Redis / MongoDB / Neo4j、nginx 网关、监控。全租户共享。
+- **学生资源**（公用 namespace 内，按 `<id>` 命名隔离）：不另建 namespace，靠目录 / topic / 表 / 库前缀做逻辑隔离（`/db-course/<id>/`、`track-raw-<id>`、`crowd:<id>_tag` / `crowd:<id>_packet`、`db_course_dining_<id>` / `db_course_crowd_<id>`）。Neo4j / MongoDB 为公用实例，多学生共用。
+- **计算层**：Spark / Flink 不单独部署集群，提交到公用 YARN（`spark-submit --master yarn` / `flink run -m yarn-cluster`，RM `10.100.1.114:8032`）。driver 在公用节点，**必须用 FQDN 连接所有服务**（DNS 后缀为 `svc.sspu.local`，**非** Kubernetes 默认 `cluster.local`），例如 `hdfs-namenode-svc.bigdata-infra-mxk.svc.sspu.local:9000`，否则 DNS 解析失败。
+
+---
+
+## @Profile 切换机制 + 实例路由
+
+crowd-api 共定义 **4 个服务接口、8 个 `@Profile` 实现**（覆盖 6 个 profile：`hbase` / `mysql` / `neo4j` / `mysql-graph` / `mongo` / `mysql-json`）：
+
+| 接口 | 实现（profile） | 干什么 |
+|------|----------------|--------|
+| `CrowdQueryService` | `hbase` / `mysql` | 人群包用户列表查询 |
+| `GraphQueryService` | `neo4j` / `mysql-graph` | N 度图扩展、相似用户 |
+| `AdCreativeReadService` | `mongo` / `mysql-json` | 广告创意读取 |
+| `RecQueryService` | `hbase` / `mysql` | ALS 个性化推荐 |
+
+切 profile 即换存储后端，无需改代码，便于教学对比。
+
+**4 个 crowd-api 实例**（每实例一个 Deployment，启动时激活覆盖全部 4 接口的 profile 组合，运行时不可切换）：
+
+| 实例 | 激活 profile | 角色 |
+|------|-------------|------|
+| `crowd-api-hbase` | `prod,hbase,neo4j,mongo` | 默认 / 快路径，兼承 neo4j、mongo 查询 |
+| `crowd-api-mysql` | `prod,mysql,neo4j,mongo` | 人群包走 MySQL（慢对比），图 / 广告仍走 neo4j / mongo |
+| `crowd-api-mysql-graph` | `prod,hbase,mysql-graph,mongo` | 图走 MySQL 递归 CTE（慢对比） |
+| `crowd-api-mysql-json` | `prod,hbase,neo4j,mysql-json` | 广告走 MySQL JSON_EXTRACT（慢对比） |
+
+**前端 → nginx → 实例路由**：前端在请求头加 `X-DB-Backend: <值>`，nginx 按 `$http_x_db_backend` 映射到对应 upstream：
+
+| 前端选择 | `X-DB-Backend` 值 | nginx upstream | 命中实例 |
+|---------|------------------|---------------|---------|
+| HBase | `hbase` | `crowd-api-hbase-svc:8081` | `crowd-api-hbase` |
+| MySQL | `mysql` | `crowd-api-mysql-svc:8081` | `crowd-api-mysql` |
+| MySQL-graph | `mysql-graph` | `crowd-api-mysql-graph-svc:8081` | `crowd-api-mysql-graph` |
+| MySQL-json | `mysql-json` | `crowd-api-mysql-json-svc:8081` | `crowd-api-mysql-json` |
+| Neo4j | `neo4j` | `crowd-api-hbase-svc:8081` | 复用 `crowd-api-hbase`（无独立实例） |
+| Mongo | `mongo` | `crowd-api-hbase-svc:8081` | 复用 `crowd-api-hbase`（无独立实例） |
+
+> 路由真值见 `deploy/k8s/nginx-strategy/strategy-nginx-deploy.yaml`。`neo4j` / `mongo` 两个 header 别名指向 `crowd-api-hbase-svc`，因为该实例同时激活了 `neo4j`、`mongo` 二级 profile。端点**无 `/api/v1` 前缀**（如 `/api/crowd`、`/api/ad`、`/api/rec`、`/api/crowd/graph`、`/api/benchmark`）。
+
+---
+
+## 中间件角色
+
+| 中间件 | 在本系统干什么 |
+|--------|--------------|
+| MySQL | 业务存储（dining）+ 多后端对比基线（crowd：分页 / 递归 CTE / JSON 列） |
+| Redis | 缓存 + 实时计数器（Flink 写入 PV / UV-HLL / 类型计数） |
+| Flume | dining-api sidecar，tail `events.log` 推送到 Kafka |
+| Kafka | 埋点消息缓冲，topic `track-raw-<id>`（16 分区） |
+| Flink | 实时 ETL（精确一次），清洗 / 去重 / 富化，5 个 Sink |
+| HDFS | 分布式存储底座，Flink 流式落盘 + Hive 数仓数据源 |
+| Hive | ODS / DWS / ADS 数仓分层，Spark SQL 计算入口 |
+| Spark | 批处理（6 个作业：补数 / 维表同步 / 标签 / 人群包 / ALS / 图构建） |
+| HBase | 人群包主存储（`crowd:<id>_packet`）+ ALS 推荐（`crowd:<id>_als_rec`） |
+| Neo4j | 图关系主存储（User-Restaurant 图，N 度扩展对比基准） |
+| MongoDB | 广告创意文档存储（嵌套 content / targeting / stats） |
+| DolphinScheduler | 批处理调度（每日 02:00 触发 Spark DAG，独立 workflow 可重跑） |
+| YARN | 公用资源调度（Spark / Flink 作业提交到此，`10.100.1.114:8032`） |
+
+---
+
 ## 数据隔离 (全公用 + `<id>` 命名)
 
 | 存储 | 隔离方式 | 示例 (id=t01) |
