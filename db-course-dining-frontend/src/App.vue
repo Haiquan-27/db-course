@@ -63,21 +63,16 @@
 </template>
 
 <script setup>
-import { ref, inject, onMounted } from 'vue'
+import { ref, inject } from 'vue'
 import { useRouter } from 'vue-router'
 import { useUserStore } from '@/stores/user'
 import { useCartStore } from '@/stores/cart'
-import { useStorageConfigStore } from '@/stores/storageConfig'
 import { Search, ArrowDown, ShoppingCart } from '@element-plus/icons-vue'
 
 const router = useRouter()
 const userStore = useUserStore()
 const cartStore = useCartStore()
 const tracker = inject('$tracker')
-
-// 每次进站清空 session：守卫必拦截到 SelectBackend，强制每次重新确认后端
-// （store.last 独立持久化，SelectBackend 仍能回填上次选择 —— resetSession 不清 last）
-onMounted(() => useStorageConfigStore().resetSession())
 
 const searchKeyword = ref('')
 
