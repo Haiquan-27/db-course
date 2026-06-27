@@ -80,7 +80,7 @@
             当前：<strong>{{ dbBackendStore.current.label }}</strong>
             <span class="footer-current-desc">({{ dbBackendStore.current.desc }})</span>
           </span>
-          <span class="footer-hint">切换后所有请求带 <code>X-DB-Backend</code></span>
+          <span class="footer-hint">切换写入学生 <code>X-Student-Id</code> 的默认后端</span>
         </div>
       </div>
     </el-popover>
@@ -93,9 +93,12 @@ import { Coin, ArrowDown } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import { useDbBackendStore, DB_COMPARE_GROUPS } from '../stores/dbBackend'
 import { useDashboardStore } from '../stores/dashboard'
+import { useStudentIdStore } from '../stores/studentId'
+import request from '../api/request'
 
 const dbBackendStore = useDbBackendStore()
 const dashboardStore = useDashboardStore()
+const studentIdStore = useStudentIdStore()
 
 // 组选择 v-model (与 store.activeGroup 双向)
 const activeTab = ref(dbBackendStore.activeGroup)
@@ -117,21 +120,31 @@ function handleGroupChange(key) {
   dbBackendStore.setActiveGroup(key)
 }
 
-// 在某组里点快/慢按钮：切 backend (store.set 会同步派生 activeGroup)
+// 在某组里点快/慢按钮：POST crowd-api 改该学生在该维度的默认 storage-backend。
+// 请求拦截器自动带 X-Student-Id；crowd-api 据此路由后续请求 (Plan 1)。
+// dbBackendStore.set 仅用于本地 UI 高亮，不再驱动路由。
+const DIM_MAP = { crowd: 'crowd', graph: 'graph', ad: 'ad' }
+
 async function selectSide(group, side) {
   const target = group[side].value
-  if (target === dbBackendStore.backend) return
-  dbBackendStore.set(target)
-  dbBackendStore.setActiveGroup(group.key)
-  activeTab.value = group.key
-  ElMessage.success(
-    `已切到 ${group[side].label}，对比 ${group[side === 'fast' ? 'slow' : 'fast'].label} 的延迟差异`
-  )
-  // 切换后重新发请求验证路由生效 (列表刷新；失败也不阻塞 UI)
+  const sid = studentIdStore.id
+  if (!sid) {
+    ElMessage.warning('请先在顶栏输入你的学生 ID')
+    return
+  }
+  const dim = DIM_MAP[group.key]
   try {
-    await dashboardStore.fetchStats()
+    await request.post('/admin/storage-default', { [dim]: target })
+    dbBackendStore.set(target)
+    dbBackendStore.setActiveGroup(group.key)
+    activeTab.value = group.key
+    ElMessage.success(`已把学生 ${sid} 的 ${group.label} 默认改为 ${group[side].label}`)
+    // 路由已生效，刷新仪表盘 (失败不阻塞 UI；错误已在 request.js 响应拦截器里提示)
+    try {
+      await dashboardStore.fetchStats()
+    } catch (e) {}
   } catch (e) {
-    // 错误已在 request.js 响应拦截器里提示
+    ElMessage.error('切换失败')
   }
 }
 </script>

@@ -1,6 +1,5 @@
 import axios from 'axios'
 import { ElMessage } from 'element-plus'
-import { useDbBackendStore } from '../stores/dbBackend'
 import { useStudentIdStore } from '../stores/studentId'
 
 const request = axios.create({
@@ -11,21 +10,13 @@ const request = axios.create({
   }
 })
 
-// 请求拦截器：注入当前选中的数据库后端 + 学生 ID 到请求 header
-// - X-DB-Backend: nginx-strategy 据此把请求路由到对应 crowd-api 实例
-//   (Spring @Profile 在启动时固定，前端切换靠多实例 + 路由)
-// - X-Student-Id: 后端 (data-volume-api 等) 据此拼出该学生的
-//   库名/表名/topic/路径 (db_course_crowd_<id> / crowd:<id>_packet / ...)
+// 请求拦截器：注入当前学生 ID 到请求 header
+// - X-Student-Id: crowd-api 据此 (a) 拼出该学生的库名/表名/topic/路径
+//   (db_course_crowd_<id> / crowd:<id>_packet / ...), 并 (b) 查该学生的默认
+//   storage-backend 做应用层路由 (Plan 1)。crowd-frontend 不再注入
+//   X-DB-Backend —— 切换器改为 POST /admin/storage-default 改该学生默认。
 request.interceptors.request.use(
   (config) => {
-    try {
-      const dbStore = useDbBackendStore()
-      if (dbStore?.backend) {
-        config.headers['X-DB-Backend'] = dbStore.backend
-      }
-    } catch (e) {
-      // store 尚未初始化，降级为不带 header (nginx 回退默认后端 hbase)
-    }
     try {
       const sidStore = useStudentIdStore()
       if (sidStore?.hasId) {
