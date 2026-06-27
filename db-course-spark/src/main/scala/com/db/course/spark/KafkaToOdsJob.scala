@@ -148,7 +148,7 @@ object KafkaToOdsJob {
       .option("endingOffsets", "latest")
       .option("failOnDataLoss", "false")
       .load()
-      .limit(maxOffsets)
+      .limit(maxOffsets.toInt)
   }
 
   private def parseKafkaMessages(spark: SparkSession, kafkaDf: DataFrame): DataFrame = {
