@@ -592,10 +592,32 @@ object ALSRecJob {
     spark: SparkSession, recsDF: DataFrame, adsDb: String, dt: String): Unit = {
     import spark.implicits._
 
-    recsDF.withColumn("dt", lit(dt))
-      .write.mode("overwrite").format("orc")
-      .option("orc.compress", "snappy")
-      .insertInto(s"$adsDb.ads_als_rec")
+    // Write to Hive ads_als_rec using SQL INSERT OVERWRITE (column NAME matching,
+    // not positional like insertInto). recsDF carries provenance columns
+    // (data_source / model_version / rec_gen_date) consumed by the HBase and MySQL
+    // sinks below, but the deployed t01_ads.ads_als_rec Hive table (see
+    // scripts/dolphinscheduler-orchestrate.py init DDL) only has 5 non-partition
+    // columns (user_id, device_id, restaurant_id, predicted_score, rank) and uses
+    // different names (predicted_score vs predicted_rating). Positional insertInto
+    // would mis-map by position and raise INSERT_COLUMN_ARITY_MISMATCH. We project
+    // to the table columns here: user_key→user_id, user_key→device_id (mirrors the
+    // dws_user_tag device_id=user_id convention; recsDF has no separate device_id),
+    // predicted_rating→predicted_score, and drop the provenance columns.
+    val projected = recsDF.select(
+      $"user_key".as("user_id"),
+      $"user_key".as("device_id"),
+      $"restaurant_id",
+      $"predicted_rating".as("predicted_score"),
+      $"rank"
+    ).withColumn("dt", lit(dt))
+
+    println(s"[ALSRecJob] Writing to $adsDb.ads_als_rec via INSERT OVERWRITE for dt=$dt")
+    projected.createOrReplaceTempView("ads_als_rec_temp")
+    spark.sql(s"""
+      INSERT OVERWRITE TABLE $adsDb.ads_als_rec PARTITION (dt)
+      SELECT user_id, device_id, restaurant_id, predicted_score, rank, dt
+      FROM ads_als_rec_temp
+    """)
 
     println(s"[ALSRecJob] Wrote to $adsDb.ads_als_rec for dt=$dt")
 

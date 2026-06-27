@@ -492,13 +492,20 @@ object CrowdComputeJob {
     val withPartition = allCrowds
       .withColumn("dt", lit(dt))
 
-    // NOTE: Do NOT use .partitionBy() with .insertInto() — table already has partition columns defined
-    withPartition
-      .write
-      .mode("overwrite")
-      .format("orc")
-      .option("orc.compress", "snappy")
-      .insertInto(s"${adsDb}.ads_crowd_packet")
+    // Write to Hive ads_crowd_packet using SQL INSERT OVERWRITE (column NAME matching,
+    // not positional like insertInto). The allCrowds DataFrame carries a
+    // freshness_score column that the deployed t01_ads.ads_crowd_packet table (see
+    // scripts/dolphinscheduler-orchestrate.py init DDL) does NOT have (the shared
+    // `ads` database table does, but per-student tables do not). Positional
+    // insertInto would therefore raise INSERT_COLUMN_ARITY_MISMATCH.TOO_MANY_DATA_COLUMNS.
+    // SELECT projects exactly the 6 table non-partition columns (in table order) + dt.
+    println(s"[CrowdComputeJob] Writing to ${adsDb}.ads_crowd_packet via INSERT OVERWRITE for dt=$dt")
+    withPartition.createOrReplaceTempView("ads_crowd_packet_temp")
+    spark.sql(s"""
+      INSERT OVERWRITE TABLE ${adsDb}.ads_crowd_packet PARTITION (dt)
+      SELECT crowd_id, user_id, device_id, crowd_name, tags, add_time, dt
+      FROM ads_crowd_packet_temp
+    """)
 
     val totalRows = withPartition.count()
     println(s"[CrowdComputeJob] Wrote $totalRows rows to ${adsDb}.ads_crowd_packet for dt=$dt")

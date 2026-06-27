@@ -905,14 +905,23 @@ object TagExtractionJob {
     val withPartition = userTags
       .withColumn("dt", lit(dt))
 
-    // Write in overwrite mode for the specific partition
-    // NOTE: Do NOT use .partitionBy() with .insertInto() — table already has partition columns defined
-    withPartition
-      .write
-      .mode("overwrite")
-      .format("orc")
-      .option("orc.compress", "snappy")
-      .insertInto(s"${hiveDb}.dws_user_tag")
+    // Write to Hive dws_user_tag using SQL INSERT OVERWRITE (column NAME matching,
+    // not positional like insertInto). The userTags DataFrame carries ~42 feature
+    // columns (RFM / lifecycle / funnel / graph enrichment), but the deployed
+    // dws_user_tag Hive table (see scripts/dolphinscheduler-orchestrate.py init DDL)
+    // only has 17 non-partition columns — positional insertInto would raise
+    // INSERT_COLUMN_ARITY_MISMATCH.TOO_MANY_DATA_COLUMNS. We explicitly project the
+    // DataFrame to the table's non-partition columns (in table order) + dt.
+    println(s"[TagExtractionJob] Writing to ${hiveDb}.dws_user_tag via INSERT OVERWRITE for dt=$dt")
+    withPartition.createOrReplaceTempView("dws_user_tag_temp")
+    spark.sql(s"""
+      INSERT OVERWRITE TABLE ${hiveDb}.dws_user_tag PARTITION (dt)
+      SELECT user_id, device_id, cuisine_tags, taste_tags, active_meal, price_level,
+             order_freq, meal_scene, device_type, os_type,
+             total_events_30d, total_orders_30d, total_spend_30d, avg_order_value,
+             city, district, tag_gen_date, dt
+      FROM dws_user_tag_temp
+    """)
 
     println(s"[TagExtractionJob] Wrote ${hiveDb}.dws_user_tag for dt=$dt")
 
