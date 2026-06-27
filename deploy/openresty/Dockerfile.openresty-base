@@ -7,6 +7,6 @@
 #   - 主 nginx.conf（http 块 init_by_lua 初始化 nginx_requests_total / nginx_bytes_total /
 #     nginx_request_duration_seconds 指标，include conf.d/*.conf）
 # 各服务的 conf.d（server 块）负责 log_by_lua 记录 + location /metrics 输出。
-FROM openresty/openresty:alpine-fat
-RUN apk add --no-cache git && git config --global http.sslVerify false && luarocks install lua-resty-prometheus 0.202
+FROM openresty/openresty:alpine
+COPY prometheus.lua /usr/local/openresty/lualib/prometheus.lua
 COPY nginx.conf /usr/local/openresty/nginx/conf/nginx.conf
