@@ -611,6 +611,7 @@ class MasterCoordinator {
    * @param {string} [options.mysqlUser='root'] - MySQL user.
    * @param {string} [options.mysqlPassword='dbcourse123'] - MySQL password.
    * @param {boolean} [options.dryRun=false] - If true, only compute stats, don't send.
+   * @param {string} [options.studentId=''] - X-Student-Id header for batch replay (which student's traffic).
    */
   constructor(options) {
     this.profileName = options.profile || 'demo';
@@ -624,6 +625,7 @@ class MasterCoordinator {
     this.mysqlHost = options.mysqlHost || 'mysql-svc';
     this.mysqlUser = options.mysqlUser || 'root';
     this.mysqlPassword = options.mysqlPassword || 'dbcourse123';
+    this.studentId = options.studentId || '';
 
     this.config = null;
     this.seedData = null;
@@ -715,7 +717,8 @@ class MasterCoordinator {
             apiBase: this.apiBase,
             workerId: w,
             city,
-            batchSize: this.config.batch_size || 50
+            batchSize: this.config.batch_size || 50,
+            studentId: this.studentId
           });
           if (this.mode === 'playwright') {
             await worker.initialize();
@@ -905,6 +908,7 @@ function main() {
     .option('--mysql-user <user>', 'MySQL user', 'root')
     .option('--mysql-password <pass>', 'MySQL password', 'dbcourse123')
     .option('--dry-run', 'Compute stats without sending events', false)
+    .option('--student-id <id>', 'X-Student-Id header for batch replay (which student to attribute traffic to)', '')
     .parse(process.argv);
 
   const opts = program.opts();
@@ -921,6 +925,7 @@ function main() {
     mysqlHost: opts.mysqlHost,
     mysqlUser: opts.mysqlUser,
     mysqlPassword: opts.mysqlPassword,
+    studentId: opts.studentId,
   });
 
   coordinator.run()
