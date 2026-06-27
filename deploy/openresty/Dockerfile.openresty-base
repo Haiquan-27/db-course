@@ -8,5 +8,5 @@
 #     nginx_request_duration_seconds 指标，include conf.d/*.conf）
 # 各服务的 conf.d（server 块）负责 log_by_lua 记录 + location /metrics 输出。
 FROM openresty/openresty:alpine-fat
-RUN luarocks install lua-resty-prometheus
+RUN apk add --no-cache git && luarocks install lua-resty-prometheus
 COPY nginx.conf /usr/local/openresty/nginx/conf/nginx.conf

@@ -55,6 +55,7 @@ cache:
 # =============================================================================
 stages:
   - build
+  - package-base
   - integration-test
   - package
   - deploy
@@ -358,7 +359,7 @@ data-generator-image:
 # 用 --context=deploy/openresty 子目录构建（避开根 .dockerignore 排除 deploy/）。
 # 仅 deploy/openresty/ 变更时构建；首次需手动 run 此 job 让 base 进 harbor，之后 frontend 可 pull latest。
 openresty-base-image:
-  stage: package
+  stage: package-base
   image:
     name: $KANIKO_IMAGE
     entrypoint: [""]
