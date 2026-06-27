@@ -106,24 +106,24 @@ Each has a corresponding `application-{profile}.yml`. Switching profiles swaps t
 - API modules in `src/api/` mirror backend controller endpoints
 - Client-side tracking SDK at `src/sdk/dine-tracker.js`
 
-## Kubernetes Deployment (Helm 多租户)
+## Kubernetes Deployment (Helm)
 
-部署由单个 Helm chart 驱动 (`deploy/helm/db-course/`)，通过 values profile 切换两层：**公用层**（hdfs/yarn/dolphinscheduler/kafka/hbase/zookeeper）部署一次到 `bigdata-infra-mxk`；**学生层**（mysql/redis/mongo/neo4j/hive-metastore + dining/crowd 应用）每学生独立命名空间 `db-course-<id>`。flink/spark 作业提交到公用 YARN（不部署 k8s 集群）。详见 `docs/deployment/handbook.md` 与设计文档 `docs/superpowers/specs/2026-06-24-helm-multi-tenant-deployment-design.md`。
+部署由单个 Helm chart 驱动 (`deploy/helm/db-course/`)。**标准教学部署采用"全公用架构"**：所有中间件与前后端部署一次、全集群共享于 namespace `bigdata-infra-mxk`；每位学生 onboarding 时在公用层内按 `<id>` 分配**命名隔离**的资源（MySQL 库 / Kafka topic / HBase 表 / HDFS 目录前缀），**不创建 namespace、不部署独立中间件实例**。flink/spark 作业提交到公用 YARN（不部署 k8s 集群）。chart 另含一个**可选的多租户 tenant 层**（`profiles/tenant.yaml`：每学生独立 namespace `db-course-<id>` + 独立中间件），标准教学路径不启用。详见 `docs/deployment/handbook.md` 与设计文档 `docs/superpowers/specs/2026-06-24-helm-multi-tenant-deployment-design.md`。
 
 - Teacher (shared infra, deploy/rebuild once into `bigdata-infra-mxk`):
   ```bash
   bash deploy/helm/deploy-infra.sh --rebuild     # 首次或灾备
   bash deploy/helm/deploy-infra.sh --status      # 查看公用层状态
   ```
-- Student onboarding (per-student namespace `db-course-<id>`, shared HDFS isolated under `/db-course/<id>/`, per-student DolphinScheduler account+project):
+- Student onboarding (全公用架构：在公用 `bigdata-infra-mxk` 内按 `<id>` 创建命名隔离资源 + DolphinScheduler 账号/项目；不创建 namespace、不部署中间件):
   ```bash
-  bash deploy/helm/onboard-student.sh <student-id>          # 部署 + init hooks + DS 账号
+  bash deploy/helm/onboard-student.sh <student-id>          # init 命名资源 + DS 账号
   bash deploy/helm/onboard-student.sh <student-id> --status # 查看
   bash deploy/helm/onboard-student.sh <student-id> --uninstall
   ```
-- Chart layout: `deploy/helm/db-course/{Chart.yaml,values.yaml,profiles/{infra,tenant}.yaml,templates/{_helpers.tpl,_monitoring.tpl,configmap,secrets,namespace,infra/*,tenant/*,networking/*,hooks/*}}`. Profiles control which layer renders: `profiles/infra.yaml` enables `infra.*`; `profiles/tenant.yaml` enables `tenant.*`.
-- Tenant naming derivation (in `_helpers.tpl`): tenant.id → namespace `db-course-<id>`, HDFS root `/db-course/<id>/`, MySQL dbs `db_course_{dining,crowd}_<id>` + `hive_metastore_<id>`, Kafka topic `track-raw-<id>`, HBase tables `crowd:<id>_{tag,packet}`, Neo4j dedicated instance (default `neo4j` db — Community Edition), DS project `db-course-<id>`.
-- Connection addressing: tenant apps reach same-ns middleware via short names (`mysql-svc` etc.); shared infra reached via FQDN (`hdfs-namenode-svc.bigdata-infra-mxk.svc.sspu.local`, DNS suffix `svc.sspu.local` not default `cluster.local`). spark/flink drivers run on公用 YARN (`10.100.1.114:8032`) so they must use FQDN for ALL services including tenant ones. Full connection strings + spark-submit/flink-run templates in `docs/deployment/connection-strings.md`.
+- Chart layout: `deploy/helm/db-course/{Chart.yaml,values.yaml,profiles/{infra,tenant}.yaml,templates/{_helpers.tpl,_monitoring.tpl,configmap,secrets,namespace,infra/*,tenant/*,networking/*,hooks/*}}`. `profiles/infra.yaml` enables `infra.*`（公用层，标准部署用）；`profiles/tenant.yaml` enables `tenant.*`（可选多租户层，标准教学不启用）。
+- 命名约定（`_helpers.tpl`）：公用层统一 namespace `bigdata-infra-mxk`；学生资源靠 `<id>` 前缀隔离 —— HDFS root `/db-course/<id>/`、MySQL dbs `db_course_{dining,crowd}_<id>` + `hive_metastore_<id>`、Kafka topic `track-raw-<id>`、HBase tables `crowd:<id>_{tag,packet}`、DS project `db-course-<id>`。Neo4j 为公用实例（Community Edition，只有默认 `neo4j` 库，全局 `:User{user_id}`，无 per-student 隔离属性）。（可选 tenant 层另派生独立 namespace `db-course-<id>`，非标准路径。）
+- Connection addressing: 所有应用都在公用 `bigdata-infra-mxk`，同 ns 内可用短名；spark/flink driver 跑在公用 YARN (`10.100.1.114:8032`)，**必须用 FQDN**（DNS 后缀 `svc.sspu.local`，**非**默认 `cluster.local`）。公用服务 FQDN 如 `hdfs-namenode-svc.bigdata-infra-mxk.svc.sspu.local`。完整连接串 + spark-submit/flink-run 模板见 `docs/deployment/connection-strings.md`。
 - Monitoring: Cluster-level Prometheus + Grafana (not self-deployed by the chart). All chart pods carry `prometheus.io/scrape`, `prometheus.io/port`, `prometheus.io/path` annotations for automatic discovery. Grafana dashboards / exporters live in `deploy/k8s/monitoring/` (kept as cluster-level, outside the chart).
 - Kubeconfig files: `student.yaml`, `teacher.yaml` (Rancher cluster at `bbt.sspu.edu.cn`).
 

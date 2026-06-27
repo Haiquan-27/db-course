@@ -393,8 +393,8 @@ open http://localhost:7474
 # 登录 (与 config/docker-compose.yml 的 NEO4J_AUTH 一致): neo4j / password
 ```
 
-!!! warning "库名错配 (重要)"
-    `application-neo4j.yml` 把 serving 层指向 `database: ref-graph`，但 `GraphBuildJob` / `CrowdExpandProcedure` 都用 `SessionConfig.forDatabase("neo4j")` 写/读**默认 `neo4j` 库**。结果是 build 写入的数据 serving 端查不到。要么在集群侧建 `ref-graph` 库并把 build 作业也切到该库，要么把 yml 改回 `database: neo4j`。Neo4j Community Edition 只有一个默认库，部署时尤其要注意。
+!!! note "统一使用默认 `neo4j` 库"
+    build（`GraphBuildJob` / `CrowdExpandProcedure` / `GraphEnrichJob`）与 serving（`application-neo4j.yml` 的 `database`、`GraphQueryServiceNeo4jImpl`）**都指向默认 `neo4j` 库**。Neo4j Community Edition 只有一个默认库，部署时切勿改成 Enterprise 才支持的 `ref-graph` 之类自定义库名，否则 build 写入的数据 serving 端会查不到。
 
 在 Neo4j Browser 中执行以下查询:
 

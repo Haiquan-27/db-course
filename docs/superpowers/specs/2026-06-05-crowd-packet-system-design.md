@@ -1908,7 +1908,7 @@ Top 20%    用户 → 人均 8 事件/天  → 贡献 75.0% 总量
 ┌─────────────────────────────────────────────────────────────────┐
 │ 阶段1: 种子数据导入 (纯 SQL, 不走 API, ~10分钟)                    │
 │                                                                  │
-│  scripts/data-generator/generate-seed-sql.py                     │
+│  scripts/data-generator/generate-seed-sql.js                     │
 │  输入: seed/ 目录下所有 YAML/CSV 文件                              │
 │  输出: SQL 批量 INSERT 脚本                                       │
 │  执行: mysql < seed_all.sql                                      │
@@ -2186,7 +2186,7 @@ db-course/
 │   │   ├── worker.js                  # Playwright Worker
 │   │   ├── user-journey-generator.js  # 马尔可夫链行为序列生成
 │   │   ├── validate-data.js           # 数据真实性自动验证
-│   │   ├── generate-seed-sql.py       # 种子数据 → SQL 批量脚本
+│   │   ├── generate-seed-sql.js       # 种子数据 → SQL 批量脚本
 │   │   ├── profiles.yml               # 速率配置 (demo/lab/full_day)
 │   │   └── seed/                      # 种子数据文件
 │   │       ├── restaurants/

@@ -39,7 +39,7 @@ public class GraphQueryServiceNeo4jImpl implements GraphQueryService {
 
     private final Driver neo4jDriver;
 
-    @Value("${neo4j.database:ref-graph}")
+    @Value("${neo4j.database:neo4j}")
     private String database;
 
     @Override

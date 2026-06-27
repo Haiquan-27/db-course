@@ -12,8 +12,7 @@
 // Relationship types:
 //   (:User)-[:VIEWED {count, last_time}]->(:Restaurant)
 //   (:User)-[:ORDERED {count, total_spend, last_time}]->(:Restaurant)
-//   (:User)-[:PREFERS {weight}]->(:Cuisine)
-//   (:User)-[:LIKES {weight}]->(:Taste)
+//   (无 PREFERS / LIKES —— 菜系/口味画像由 ORDERED→BELONGS_TO/HAS_TASTE 聚合，不单独建边)
 //   (:User)-[:CO_VISIT {common_restaurant, count}]->(:User)
 //   (:User)-[:CO_TASTE {taste, similarity}]->(:User)
 //   (:Restaurant)-[:BELONGS_TO]->(:Cuisine)
