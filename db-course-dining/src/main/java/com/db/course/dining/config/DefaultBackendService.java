@@ -15,8 +15,15 @@ public class DefaultBackendService {
             "dining", "cached", "crowd", "hbase", "graph", "neo4j", "ad", "mongo");
 
     public String getPublic(String dim) {
-        String v = redis.opsForValue().get("storage:default:" + dim);
-        return v != null ? v : DEFAULTS.getOrDefault(dim, "cached");
+        try {
+            String v = redis.opsForValue().get("storage:default:" + dim);
+            return v != null ? v : DEFAULTS.getOrDefault(dim, "cached");
+        } catch (Exception e) {
+            // Redis unavailable (e.g. connection down, or a non-stubbed mock in tests):
+            // fall back to the hardcoded default rather than NPE the caller. The
+            // StorageContextInterceptor calls this on every request, so it must never throw.
+            return DEFAULTS.getOrDefault(dim, "cached");
+        }
     }
     public void setPublic(String dim, String val) {
         redis.opsForValue().set("storage:default:" + dim, val, TTL);
