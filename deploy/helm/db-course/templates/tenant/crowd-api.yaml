@@ -46,7 +46,7 @@ spec:
               name: http
           env:
             - name: SPRING_PROFILES_ACTIVE
-              value: "prod,hbase,neo4j,mongo"
+              value: "prod"
             - name: SERVER_PORT
               value: "8081"
             - name: MYSQL_HOST

@@ -15,13 +15,16 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 /**
  * Integration tests for Graph Expand API endpoint.
- * Uses @ActiveProfiles("mysql-graph") so the expand operation runs
- * against the H2 database with real test data via MySQL recursive CTE.
+ * <p>
+ * The test sets {@code X-Crowd-Backend=mysql-graph} via the storage
+ * interceptor so GraphQueryRouter dispatches to GraphQueryServiceMysqlImpl,
+ * which runs the expand against the H2 database with real test data via
+ * MySQL recursive CTE.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         classes = {CrowdApplication.class, CrowdTestInfraConfig.class})
 @AutoConfigureMockMvc
-@ActiveProfiles({"mysql-graph", "test"})
+@ActiveProfiles("test")
 class GraphExpandIntegrationTest {
 
     @Autowired
@@ -39,6 +42,7 @@ class GraphExpandIntegrationTest {
                 """;
 
         mockMvc.perform(post("/api/crowd/graph/expand")
+                        .header("X-Graph-Backend", "mysql-graph")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(expandRequest))
                 .andExpect(status().isOk())
@@ -61,6 +65,7 @@ class GraphExpandIntegrationTest {
                 """;
 
         mockMvc.perform(post("/api/crowd/graph/expand")
+                        .header("X-Graph-Backend", "mysql-graph")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(expandRequest))
                 .andExpect(status().isOk())
@@ -82,6 +87,7 @@ class GraphExpandIntegrationTest {
                 """;
 
         mockMvc.perform(post("/api/crowd/graph/expand")
+                        .header("X-Graph-Backend", "mysql-graph")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(expandRequest))
                 .andExpect(status().isOk())
@@ -102,6 +108,7 @@ class GraphExpandIntegrationTest {
                 """;
 
         mockMvc.perform(post("/api/crowd/graph/expand")
+                        .header("X-Graph-Backend", "mysql-graph")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(expandRequest))
                 .andExpect(status().isOk())
@@ -121,6 +128,7 @@ class GraphExpandIntegrationTest {
                 """;
 
         mockMvc.perform(post("/api/crowd/graph/expand")
+                        .header("X-Graph-Backend", "mysql-graph")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(invalidRequest))
                 .andExpect(status().isBadRequest());
@@ -138,6 +146,7 @@ class GraphExpandIntegrationTest {
                 """;
 
         mockMvc.perform(post("/api/crowd/graph/expand")
+                        .header("X-Graph-Backend", "mysql-graph")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(invalidRequest))
                 .andExpect(status().isBadRequest());

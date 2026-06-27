@@ -3,7 +3,10 @@ server:
 
 spring:
   profiles:
-    active: hbase
+    # Storage backends are now wired unconditionally (single instance connects
+    # HBase + MySQL + Neo4j + Mongo). The only profile is the deployment
+    # target (e.g. `prod`), driven by SPRING_PROFILES_ACTIVE.
+    active: ${SPRING_PROFILES_ACTIVE:prod}
   application:
     name: db-course-crowd
   jackson:
@@ -31,12 +34,6 @@ mybatis:
     map-underscore-to-camel-case: true
     log-impl: org.apache.ibatis.logging.stdout.StdOutImpl
 
-# ========== Crowd-specific settings ==========
-crowd:
-  storage: hbase
-  graph: neo4j
-  ad-store: mongo
-
 # ========== Actuator & Metrics ==========
 management:
   endpoints:
@@ -56,5 +53,3 @@ management:
         step: 30s
     tags:
       application: ${spring.application.name}
-      storage: ${crowd.storage}
-      graph: ${crowd.graph}

@@ -18,13 +18,14 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 /**
  * Integration tests for Crowd Query API endpoints.
- * Uses @ActiveProfiles("hbase") to activate the HBase storage backend.
- * HBase operations are mocked via CrowdTestInfraConfig.
+ * <p>
+ * The CrowdQueryRouter defaults to the HBase backend, so requests hit the
+ * HBase impl (whose HBase {@code Connection} is mocked by CrowdTestInfraConfig).
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         classes = {CrowdApplication.class, CrowdTestInfraConfig.class})
 @AutoConfigureMockMvc
-@ActiveProfiles({"hbase", "test"})
+@ActiveProfiles("test")
 class CrowdQueryIntegrationTest {
 
     @Autowired

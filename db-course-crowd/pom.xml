@@ -225,6 +225,18 @@
                     </annotationProcessorPaths>
                 </configuration>
             </plugin>
+            <!-- Exclude @Tag("testcontainers") tests from `mvn test` so the
+                 unit/integration suite runs green in CI / local dev boxes
+                 without a Docker daemon. Run TC tests explicitly with:
+                   mvn test -pl db-course-crowd -Dgroups=testcontainers
+                 (requires Docker). -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <configuration>
+                    <excludedGroups>testcontainers</excludedGroups>
+                </configuration>
+            </plugin>
         </plugins>
     </build>
 </project>

@@ -15,13 +15,14 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 /**
  * Integration tests for Benchmark API endpoint.
- * Uses the mysql profile so crowd queries run against the H2 database
- * with real test data and the BenchmarkController can operate.
+ * <p>
+ * BenchmarkController discovers every {@code CrowdQueryService} bean
+ * (router + hbase + mysql impls) and runs each against the H2 test data.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         classes = {CrowdApplication.class, CrowdTestInfraConfig.class})
 @AutoConfigureMockMvc
-@ActiveProfiles({"mysql", "test"})
+@ActiveProfiles("test")
 class BenchmarkIntegrationTest {
 
     @Autowired
@@ -38,7 +39,10 @@ class BenchmarkIntegrationTest {
                 .andExpect(jsonPath("$.code").value(0))
                 .andExpect(jsonPath("$.data.benchmarks").isArray())
                 .andExpect(jsonPath("$.data.benchmarks.length()").value(greaterThanOrEqualTo(1)))
-                .andExpect(jsonPath("$.data.benchmarks[0].backend").value("mysql"));
+                // All backends (router/hbase/mysql) are now wired unconditionally;
+                // bean iteration order is not guaranteed, so assert membership.
+                .andExpect(jsonPath("$.data.benchmarks[*].backend",
+                        hasItem(anyOf(equalTo("mysql"), equalTo("hbase")))));
     }
 
     @Test

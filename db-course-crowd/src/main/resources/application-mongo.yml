@@ -1,7 +1,0 @@
-crowd:
-  ad-store: mongo
-
-mongodb:
-  uri: mongodb://localhost:27017
-  database: db_course_crowd
-  collection-ad-creatives: ad_creatives

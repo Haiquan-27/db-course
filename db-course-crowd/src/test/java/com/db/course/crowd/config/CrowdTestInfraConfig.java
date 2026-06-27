@@ -17,9 +17,9 @@ import org.neo4j.driver.Driver;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
-import org.springframework.context.annotation.Profile;
 import org.springframework.data.redis.connection.RedisConnectionFactory;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.ValueOperations;
 
 import java.util.Collections;
 import java.util.Iterator;
@@ -31,18 +31,22 @@ import static org.mockito.ArgumentMatchers.anyString;
  * Test infrastructure configuration providing mock beans for external
  * storage backends (HBase, Neo4j, MongoDB, Redis) used by crowd module tests.
  * <p>
- * Infrastructure beans (HBase Connection, Neo4j Driver, MongoClient) are
- * annotated with @Profile so they match the corresponding storage profile.
- * Service interface fallbacks use @ConditionalOnMissingBean so real
- * implementations (when activated via @Profile) take precedence.
+ * Since Task 6 removed {@code @Profile} from the storage Config classes, the
+ * single test Spring context wires ALL four stores unconditionally. This class
+ * overrides every storage-client bean with Mockito mocks so {@code @SpringBootTest}
+ * runs green WITHOUT real HBase / Neo4j / Mongo / Redis infrastructure.
+ * <p>
+ * {@code spring.main.allow-bean-definition-overriding=true} (set in
+ * {@code application-test.yml}) lets these mocks replace the real
+ * {@code @Configuration}-produced beans.
  */
 @TestConfiguration
 public class CrowdTestInfraConfig {
 
     // ==================== Infrastructure Mocks ====================
+    // Unconditional — single test context wires every store.
 
     @Bean
-    @Profile("hbase")
     public Connection hbaseConnection() {
         Connection mockConn = Mockito.mock(Connection.class);
         Table mockTable = Mockito.mock(Table.class);
@@ -62,25 +66,29 @@ public class CrowdTestInfraConfig {
     }
 
     @Bean
-    @Profile("neo4j")
     public Driver neo4jDriver() {
         return Mockito.mock(Driver.class);
     }
 
     @Bean
-    @Profile("mongo")
     public MongoClient mongoClient() {
         MongoClient client = Mockito.mock(MongoClient.class);
         MongoDatabase db = Mockito.mock(MongoDatabase.class);
-        MongoCollection col = Mockito.mock(MongoCollection.class);
+        MongoCollection<?> col = Mockito.mock(MongoCollection.class);
         Mockito.when(client.getDatabase(anyString())).thenReturn(db);
-        Mockito.when(db.getCollection(anyString())).thenReturn(col);
+        // doReturn bypasses Mockito's generic type inference for MongoCollection<T>.
+        Mockito.doReturn(col).when(db).getCollection(anyString());
         return client;
     }
 
+    @Bean
+    public MongoDatabase mongoDatabase(MongoClient mongoClient) {
+        return Mockito.mock(MongoDatabase.class);
+    }
+
     // ==================== Service interface fallbacks ====================
-    // These ensure controllers can be wired even when a @Profile'd
-    // implementation is not active for the current test.
+    // Routers (@Primary) normally satisfy these interfaces; the fallbacks
+    // remain as a safety net in case a sliced test bypasses component-scan.
 
     @Bean
     @ConditionalOnMissingBean(CrowdQueryService.class)
@@ -101,6 +109,8 @@ public class CrowdTestInfraConfig {
     }
 
     // ==================== Redis Mock ====================
+    // StringRedisTemplate#opsForValue() must return a non-null ValueOperations,
+    // otherwise CrowdCacheService throws NPE during request handling.
 
     @Bean
     public RedisConnectionFactory redisConnectionFactory() {
@@ -108,7 +118,11 @@ public class CrowdTestInfraConfig {
     }
 
     @Bean
-    public StringRedisTemplate stringRedisTemplate() {
-        return Mockito.mock(StringRedisTemplate.class);
+    public StringRedisTemplate stringRedisTemplate(RedisConnectionFactory cf) {
+        StringRedisTemplate template = Mockito.mock(StringRedisTemplate.class);
+        @SuppressWarnings("unchecked")
+        ValueOperations<String, String> valueOps = Mockito.mock(ValueOperations.class);
+        Mockito.when(template.opsForValue()).thenReturn(valueOps);
+        return template;
     }
 }
