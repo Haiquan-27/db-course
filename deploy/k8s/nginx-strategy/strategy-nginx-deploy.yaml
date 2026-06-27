@@ -165,14 +165,16 @@ data:
         # (用变量 + resolver：proxy_pass 用变量时 nginx 运行时解析 DNS，避免启动期硬解析)
         set $crowd_api_rv crowd-api-svc.bigdata-infra-mxk.svc.sspu.local:8081;
         location /crowd-api/ {
-            proxy_pass http://$crowd_api_rv/;
+            rewrite ^/crowd-api/(.*)$ /$1 break;
+            proxy_pass http://$crowd_api_rv;
             proxy_set_header Host $host;
             proxy_set_header X-Real-IP $remote_addr;
         }
         # 反代 realtime-generator admin API：crowd-frontend benchmark 页启停/选学生用
         set $generator_api realtime-generator-svc.bigdata-infra-mxk.svc.sspu.local:9099;
         location /generator/ {
-            proxy_pass http://$generator_api/;
+            rewrite ^/generator/(.*)$ /$1 break;
+            proxy_pass http://$generator_api;
             proxy_set_header Host $host;
         }
         location / {
