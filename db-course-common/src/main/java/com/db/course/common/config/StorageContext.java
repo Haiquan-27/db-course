@@ -12,10 +12,17 @@ public final class StorageContext {
 
     private static final ThreadLocal<String> BACKEND_HOLDER = new ThreadLocal<>();
     private static final ThreadLocal<Long> START_TIME_HOLDER = new ThreadLocal<>();
+    private static final ThreadLocal<String> DINING_CACHE_HOLDER = new ThreadLocal<>();
+    private static final ThreadLocal<String> CROWD_BACKEND_HOLDER = new ThreadLocal<>();
+    private static final ThreadLocal<String> GRAPH_BACKEND_HOLDER = new ThreadLocal<>();
+    private static final ThreadLocal<String> AD_BACKEND_HOLDER = new ThreadLocal<>();
+    private static final ThreadLocal<String> STUDENT_ID_HOLDER = new ThreadLocal<>();
 
     private StorageContext() {
         // utility class
     }
+
+    // ===== 原 backend / timer（保留，crowd benchmark 仍用） =====
 
     /**
      * Set the active storage backend for the current thread.
@@ -71,6 +78,23 @@ public final class StorageContext {
         return (System.nanoTime() - startTime) / 1_000_000L;
     }
 
+    // ===== 新维度 =====
+
+    public static void setDiningCache(String v) { DINING_CACHE_HOLDER.set(v); }
+    public static String getDiningCache() { return DINING_CACHE_HOLDER.get(); }
+
+    public static void setCrowdBackend(String v) { CROWD_BACKEND_HOLDER.set(v); }
+    public static String getCrowdBackend() { return CROWD_BACKEND_HOLDER.get(); }
+
+    public static void setGraphBackend(String v) { GRAPH_BACKEND_HOLDER.set(v); }
+    public static String getGraphBackend() { return GRAPH_BACKEND_HOLDER.get(); }
+
+    public static void setAdBackend(String v) { AD_BACKEND_HOLDER.set(v); }
+    public static String getAdBackend() { return AD_BACKEND_HOLDER.get(); }
+
+    public static void setStudentId(String v) { STUDENT_ID_HOLDER.set(v); }
+    public static String getStudentId() { return STUDENT_ID_HOLDER.get(); }
+
     /**
      * Clear all ThreadLocal state for the current thread.
      * Should be called in a finally block or afterCompletion to prevent memory leaks.
@@ -78,5 +102,10 @@ public final class StorageContext {
     public static void clear() {
         BACKEND_HOLDER.remove();
         START_TIME_HOLDER.remove();
+        DINING_CACHE_HOLDER.remove();
+        CROWD_BACKEND_HOLDER.remove();
+        GRAPH_BACKEND_HOLDER.remove();
+        AD_BACKEND_HOLDER.remove();
+        STUDENT_ID_HOLDER.remove();
     }
 }
