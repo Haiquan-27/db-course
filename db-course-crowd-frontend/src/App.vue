@@ -70,7 +70,7 @@
         </el-menu-item>
         <el-menu-item index="/benchmark/stress">
           <el-icon><Histogram /></el-icon>
-          <template #title>压测染色</template>
+          <template #title>压测控制</template>
         </el-menu-item>
       </el-menu>
 

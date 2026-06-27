@@ -67,7 +67,7 @@ const routes = [
     path: '/benchmark/stress',
     name: 'BenchmarkStress',
     component: () => import('../views/BenchmarkStress.vue'),
-    meta: { title: '压测染色', requiresAuth: false }
+    meta: { title: '压测控制', requiresAuth: false }
   }
 ]
 
