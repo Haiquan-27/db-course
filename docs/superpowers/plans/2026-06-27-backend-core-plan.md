@@ -653,10 +653,12 @@ import com.db.course.common.config.StorageContext;
 import com.db.course.dining.service.MenuService;
 import com.db.course.dining.vo.MenuItemDetailVO;
 import com.db.course.dining.vo.MenuItemVO;
+import org.springframework.context.annotation.Primary;
 import org.springframework.stereotype.Service;
 import java.util.List;
 
 @Service
+@Primary   // cache/scan/router 三个 MenuService bean 中，controller 注入优先选 Router
 public class MenuServiceRouter extends BackendRouter<MenuService> implements MenuService {
     public MenuServiceRouter(List<MenuService> impls) { super(impls, "cached"); }
 
@@ -1141,8 +1143,10 @@ import com.db.course.common.dto.PageResult;
 import com.db.course.common.entity.CrowdMeta;
 import org.springframework.stereotype.Service;
 import java.util.List;
+import org.springframework.context.annotation.Primary;
 
 @Service
+@Primary   // hbase/mysql/router 多个 CrowdQueryService bean 中，controller 注入优先 Router
 public class CrowdQueryRouter extends BackendRouter<CrowdQueryService> implements CrowdQueryService {
     public CrowdQueryRouter(List<CrowdQueryService> impls) { super(impls, "hbase"); }
     private CrowdQueryService pick() { return select(StorageContext.getCrowdBackend()); }
@@ -1157,7 +1161,7 @@ public class CrowdQueryRouter extends BackendRouter<CrowdQueryService> implement
 `GraphQueryRouter`：`super(impls,"neo4j")`，`pick()` 用 `getGraphBackend()`。
 `AdCreativeReadRouter`：`super(impls,"mongo")`，`pick()` 用 `getAdBackend()`。
 
-> 每个 Router 不标 `@StorageBackend`（被 BackendRouter 排除，避免自循环）；是各自接口的 `@Service` 唯一注入目标。
+> 每个 Router 不标 `@StorageBackend`（被 BackendRouter 排除，避免自循环）；**都加 `@Primary`**，使 controller 注入各 service 接口时选中 Router（而非 hbase/mysql 等多个 impl 候选）。CrowdQueryRouter / RecQueryRouter / GraphQueryRouter / AdCreativeReadRouter 四个都加 `@Primary`。
 
 - [ ] **Step 4: 跑测试确认通过**
 
