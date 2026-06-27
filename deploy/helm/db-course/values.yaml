@@ -4,7 +4,8 @@ clusterDomain: sspu.local
 
 # ===== 公用层地址 =====
 hdfs:
-  nnHost: hdfs-namenode-svc.bigdata-infra-mxk.svc.sspu.local
+  # 外部公用 HDFS（10.100.1.114），chart 不部署 hdfs，所有组件指向此
+  nnHost: 10.100.1.114
   nnPort: 9000
 yarn:
   rmAddress: 10.100.1.114:8032
