@@ -142,14 +142,17 @@ object KafkaToOdsJob {
   }
 
   private def readKafka(spark: SparkSession, servers: String, topic: String, maxOffsets: Long): DataFrame = {
+    // NOTE: maxOffsetsPerTrigger is streaming-only; in batch mode Spark reads
+    // ALL data from startingOffsets to endingOffsets. Use .limit() to cap the
+    // actual number of records processed (otherwise 32M messages → OOM/timeout).
     spark.read.format("kafka")
       .option("kafka.bootstrap.servers", servers)
       .option("subscribe", topic)
       .option("startingOffsets", "earliest")
       .option("endingOffsets", "latest")
-      .option("maxOffsetsPerTrigger", maxOffsets)
       .option("failOnDataLoss", "false")
       .load()
+      .limit(maxOffsets)
   }
 
   private def parseKafkaMessages(spark: SparkSession, kafkaDf: DataFrame): DataFrame = {
