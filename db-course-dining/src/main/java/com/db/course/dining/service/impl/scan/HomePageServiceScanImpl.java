@@ -1,8 +1,10 @@
-package com.db.course.dining.service.impl;
+package com.db.course.dining.service.impl.scan;
 
+import com.db.course.common.annotation.StorageBackend;
 import com.db.course.dining.mapper.AdCampaignMapper;
 import com.db.course.dining.mapper.RestaurantMapper;
 import com.db.course.dining.service.HomePageService;
+import com.db.course.dining.service.impl.HomePageAdUrlUtil;
 import com.db.course.dining.vo.AdBannerVO;
 import com.db.course.dining.vo.CuisineVO;
 import lombok.RequiredArgsConstructor;
@@ -14,47 +16,20 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.stream.Collectors;
 
-/**
- * Homepage data service implementation.
- */
+/** 纯 MySQL 实现（无 Redis 缓存）—— nocached 维度。 */
 @Slf4j
 @Service
+@StorageBackend("nocached")
 @RequiredArgsConstructor
-public class HomePageServiceImpl implements HomePageService {
+public class HomePageServiceScanImpl implements HomePageService {
 
     private final AdCampaignMapper adCampaignMapper;
     private final RestaurantMapper restaurantMapper;
 
-    public static String imageUrlFor(String adId) {
-        return "/img/ad/" + adId + "_banner.jpg";
-    }
-
-    public static String videoUrlFor(String adId) {
-        return "/video/ad/" + adId + "_promo.mp4";
-    }
-
     @Override
     public List<AdBannerVO> getActiveAds(int limit) {
         List<Map<String, Object>> rows = adCampaignMapper.selectActiveCampaignsWithAdvertiser(limit);
-        return rows.stream().map(row -> {
-            AdBannerVO vo = new AdBannerVO();
-            String adId = (String) row.get("ad_id");
-            vo.setAdId(adId);
-            vo.setCampaignId((String) row.get("campaign_id"));
-            vo.setTitle((String) row.get("title"));
-            String brand = (String) row.get("advertiser_brand");
-            String title = (String) row.get("title");
-            vo.setDescription(brand != null ? brand + " · " + title : title);
-            vo.setImageUrl(imageUrlFor(adId));
-            if ("video".equals(row.get("content_type"))) {
-                vo.setVideoUrl(videoUrlFor(adId));
-            }
-            vo.setBrand(brand);
-            vo.setContentType((String) row.get("content_type"));
-            vo.setAdvertiserId((String) row.get("advertiser_id"));
-            vo.setRestaurantId((String) row.get("restaurant_id"));
-            return vo;
-        }).collect(Collectors.toList());
+        return rows.stream().map(this::toAdBanner).collect(Collectors.toList());
     }
 
     @Override
@@ -80,5 +55,25 @@ public class HomePageServiceImpl implements HomePageService {
     @Override
     public List<String> getDistricts() {
         return restaurantMapper.selectDistricts();
+    }
+
+    private AdBannerVO toAdBanner(Map<String, Object> row) {
+        AdBannerVO vo = new AdBannerVO();
+        String adId = (String) row.get("ad_id");
+        vo.setAdId(adId);
+        vo.setCampaignId((String) row.get("campaign_id"));
+        vo.setTitle((String) row.get("title"));
+        String brand = (String) row.get("advertiser_brand");
+        String title = (String) row.get("title");
+        vo.setDescription(brand != null ? brand + " · " + title : title);
+        vo.setImageUrl(HomePageAdUrlUtil.imageUrlFor(adId));
+        if ("video".equals(row.get("content_type"))) {
+            vo.setVideoUrl(HomePageAdUrlUtil.videoUrlFor(adId));
+        }
+        vo.setBrand(brand);
+        vo.setContentType((String) row.get("content_type"));
+        vo.setAdvertiserId((String) row.get("advertiser_id"));
+        vo.setRestaurantId((String) row.get("restaurant_id"));
+        return vo;
     }
 }

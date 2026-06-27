@@ -29,6 +29,10 @@ public class StorageContextInterceptor implements HandlerInterceptor {
             cache = defaults.getPublic("dining");
         }
         StorageContext.setDiningCache(cache);
+        // 透传 crowd 维度 header —— dining 不消费，只供 CrowdHeaderPropagator 转发到 crowd-api
+        StorageContext.setCrowdBackend(request.getHeader("X-Crowd-Backend"));
+        StorageContext.setGraphBackend(request.getHeader("X-Graph-Backend"));
+        StorageContext.setAdBackend(request.getHeader("X-Ad-Backend"));
         StorageContext.startTimer();
         return true;
     }
