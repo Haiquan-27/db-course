@@ -91,24 +91,20 @@ object KafkaToOdsJob {
         .withColumn("hour", when(col("event_time").isNotNull,
           date_format(to_timestamp(col("event_time")), "HH")).otherwise(lit("00")))
 
-      // Step 4: Write to Hive ODS — select ONLY the columns the Hive table expects,
-      // in the EXACT order (insertInto uses positional matching).
-      // The Kafka schema has extra fields (session_id, referrer, utm_*) that the
-      // Hive table does not have, so we must project to the table's column set.
-      val tableColumns = Seq(
-        "event_id", "device_id", "user_id", "event_type", "page_url",
-        "element_id", "restaurant_id", "duration_ms", "city", "district",
-        "device_type", "os_type", "extra_data", "event_time", "ip", "user_agent",
-        "dt", "hour"  // partition columns must be last
-      )
-      val aligned = withPartition.select(tableColumns.head, tableColumns.tail: _*)
-
-      println(s"[KafkaToOdsJob] Writing ${aligned.columns.length} columns to ${odsDb}.${odsTable}")
-      aligned.write
-        .mode("overwrite")
-        .format("orc")
-        .option("orc.compress", "snappy")
-        .insertInto(s"${odsDb}.${odsTable}")
+      // Step 4: Write to Hive ODS using SQL INSERT OVERWRITE (column NAME matching,
+      // not positional like insertInto). The Kafka schema has extra fields (session_id,
+      // referrer, utm_*) that the Hive table does not have, so we explicitly select
+      // only the table columns by name.
+      println(s"[KafkaToOdsJob] Writing to ${odsDb}.${odsTable} via INSERT OVERWRITE")
+      withPartition.createOrReplaceTempView("kafka_events_temp")
+      spark.sql(s"""
+        INSERT OVERWRITE TABLE ${odsDb}.${odsTable} PARTITION (dt, hour)
+        SELECT event_id, device_id, user_id, event_type, page_url,
+               element_id, restaurant_id, duration_ms, city, district,
+               device_type, os_type, extra_data, event_time, ip, user_agent,
+               dt, hour
+        FROM kafka_events_temp
+      """)
 
       // Step 5: Verify
       val finalCount = spark.sql(
