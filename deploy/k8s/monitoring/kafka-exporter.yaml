@@ -1,0 +1,58 @@
+# Kafka exporter (danielqsj/kafka_exporter) — 不依赖 JMX，用 Kafka protocol 直查 topic/partition/lag
+# 替代 jmx-exporter sidecar（cp-kafka 7.5 JMX agent 在 K8s 连不通 MBean）。
+# 暴露 kafka_topic_partition_current_offset / kafka_consumergroup_lag 等。
+# 注意：不含 broker messagesin（kafka_server_brokertopicmetrics_messagesin_total），
+#       dashboard 该查询改用 offset 增长率近似（sum(rate(kafka_topic_partition_current_offset[5m])) by (topic)）。
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: kafka-exporter
+  namespace: bigdata-infra-mxk
+  labels:
+    app: kafka-exporter
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: kafka-exporter
+  template:
+    metadata:
+      labels:
+        app: kafka-exporter
+    spec:
+      containers:
+        - name: kafka-exporter
+          image: danielqsj/kafka-exporter:v1.9.0
+          args:
+            - --kafka.server=kafka-svc.bigdata-infra-mxk.svc.sspu.local:9092
+          ports:
+            - containerPort: 9308
+              name: metrics
+          livenessProbe:
+            httpGet: {path: /, port: 9308}
+            initialDelaySeconds: 30
+          readinessProbe:
+            httpGet: {path: /metrics, port: 9308}
+            initialDelaySeconds: 15
+          resources:
+            requests: {cpu: 125m, memory: 128Mi}
+            limits: {cpu: 500m, memory: 256Mi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: kafka-exporter-svc
+  namespace: bigdata-infra-mxk
+  labels:
+    app: kafka-exporter
+  annotations:
+    prometheus.io/scrape: "true"
+    prometheus.io/port: "metrics"
+    prometheus.io/path: "/metrics"
+spec:
+  selector:
+    app: kafka-exporter
+  ports:
+    - name: metrics
+      port: 9308
+      targetPort: 9308

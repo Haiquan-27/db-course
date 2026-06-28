@@ -265,7 +265,7 @@
         {
           "datasource": "${DS_PROMETHEUS}",
           "editorMode": "code",
-          "expr": "sum(rate(kafka_server_brokertopicmetrics_messagesin_total[5m])) by (topic)",
+          "expr": "sum(rate(kafka_topic_partition_current_offset[5m])) by (topic)",
           "legendFormat": "{{topic}}",
           "range": true,
           "refId": "A"
@@ -827,7 +827,7 @@
           "type": "prometheus",
           "uid": "${DS_PROMETHEUS}"
         },
-        "definition": "label_values(kafka_server_brokertopicmetrics_messagesin_total, topic)",
+        "definition": "label_values(kafka_topic_partition_current_offset, topic)",
         "hide": 0,
         "includeAll": true,
         "label": "Kafka Topic",
@@ -836,7 +836,7 @@
         "options": [],
         "query": {
           "qryType": 1,
-          "query": "label_values(kafka_server_brokertopicmetrics_messagesin_total, topic)",
+          "query": "label_values(kafka_topic_partition_current_offset, topic)",
           "refId": "PrometheusVariableQueryEditor-VariableQuery"
         },
         "refresh": 1,
