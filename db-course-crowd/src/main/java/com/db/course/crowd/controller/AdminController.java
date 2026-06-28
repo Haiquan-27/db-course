@@ -14,7 +14,7 @@ import java.util.Map;
  * public default.
  */
 @RestController
-@RequestMapping("/admin")
+@RequestMapping("/api/admin")
 @RequiredArgsConstructor
 public class AdminController {
     private final DefaultBackendService defaults;

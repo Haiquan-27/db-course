@@ -165,7 +165,7 @@ data:
         # (用变量 + resolver：proxy_pass 用变量时 nginx 运行时解析 DNS，避免启动期硬解析)
         set $crowd_api_rv crowd-api-svc.bigdata-infra-mxk.svc.sspu.local:8081;
         location /crowd-api/ {
-            rewrite ^/crowd-api/(.*)$ /$1 break;
+            rewrite ^/crowd-api/(.*)$ /api/$1 break;
             proxy_pass http://$crowd_api_rv;
             proxy_set_header Host $host;
             proxy_set_header X-Real-IP $remote_addr;

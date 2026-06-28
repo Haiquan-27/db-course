@@ -19,7 +19,7 @@ class AdminControllerTest {
     final ObjectMapper json = new ObjectMapper();
 
     @Test void postWithSidWritesStudent() throws Exception {
-        mvc.perform(post("/admin/storage-default")
+        mvc.perform(post("/api/admin/storage-default")
                 .header("X-Student-Id","stu1")
                 .contentType("application/json")
                 .content(json.writeValueAsString(Map.of("crowd","mysql"))))
@@ -27,7 +27,7 @@ class AdminControllerTest {
         verify(defaults).setStudent("stu1","crowd","mysql");
     }
     @Test void postWithoutSidWritesPublic() throws Exception {
-        mvc.perform(post("/admin/storage-default")
+        mvc.perform(post("/api/admin/storage-default")
                 .contentType("application/json")
                 .content(json.writeValueAsString(Map.of("crowd","hbase"))))
             .andExpect(status().isOk());
