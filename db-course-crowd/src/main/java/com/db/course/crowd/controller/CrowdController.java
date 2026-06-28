@@ -217,6 +217,7 @@ public class CrowdController {
             return ApiResponse.ok(PageResult.empty());
         }
         List<CrowdMeta> list = crowdMetaMapper.selectCrowdMetaList(offset, size);
+        crowdMetrics.setCrowdCount(total);   // 更新 crowd_total_count gauge（面板用）
         return ApiResponse.ok(PageResult.of(total, list));
     }
 
