@@ -34,15 +34,15 @@
 │   dining-api (系统A)  │         │   crowd-api (系统B)               │
 │   Spring Boot :8080   │         │   Spring Boot :8081               │
 │                       │         │                                  │
-│  ┌─────────────────┐  │         │  按 X-DB-Backend header 路由:    │
+│  ┌─────────────────┐  │         │  单实例, 拦截器按 header 路由:   │
 │  │ TrackController │  │         │                                  │
-│  │ POST /track/    │  │         │  hbase → HBase Scan              │
-│  │   event         │  │         │  mysql → MySQL LIMIT/OFFSET      │
-│  │ POST /track/    │  │         │  neo4j → Neo4j MATCH             │
-│  │   batch         │  │         │  mysql-graph → MySQL 递归CTE     │
-│  │                 │  │         │  mongo → MongoDB find            │
-│  │ 写 track.log    │  │         │  mysql-json → MySQL JSON_EXTRACT │
-│  │ (Logback AOP)   │  │         │                                  │
+│  │ POST /track/    │  │         │  X-Crowd-Backend → hbase / mysql │
+│  │   event         │  │         │  X-Graph-Backend → neo4j /       │
+│  │ POST /track/    │  │         │                    mysql-graph   │
+│  │   batch         │  │         │  X-Ad-Backend    → mongo /       │
+│  │                 │  │         │                    mysql-json    │
+│  │ 写 track.log    │  │         │  (每响应回写 X-Backend /         │
+│  │ (Logback AOP)   │  │         │   X-Latency-Ms)                  │
 │  └────────┬────────┘  │         │  RecommendController             │
 │           │             │         │  GET /api/rec/{userId}           │
 │  ┌────────┴────────┐  │         │  → RecQueryService              │
@@ -177,7 +177,9 @@ track.log (/var/log/db-course/track/events.log)
     │
     ▼
 Flume (dining-api sidecar)
-    │ TAILDIR source → Kafka sink
+    │ Spooldir Source → Kafka sink
+    │ (按文件采集: Logback 用 FixedWindow + 64MB 滚动,
+    │  滚出的归档文件被 spooldir 整文件抓取, 见 config/flume-track.conf)
     │
     ▼
 Kafka topic: track-raw
@@ -337,8 +339,8 @@ dining-frontend
   │
   └── GET /api/rec/{userId} → crowd-api → RecommendController
       → RecQueryService
-          ├── @Profile("hbase") → HBase als_rec 表 (按 user_id Get)
-          └── @Profile("mysql") → MySQL ads_als_rec (WHERE user_id=?)
+          ├── @StorageBackend("hbase") → HBase als_rec 表 (按 user_id Get)
+          └── @StorageBackend("mysql") → MySQL ads_als_rec (WHERE user_id=?)
       → 返回 Top-N 餐厅列表
 ```
 
@@ -348,8 +350,8 @@ dining-frontend
 dining-frontend AdBanner 组件
   └── GET /api/ad/creative/{adId} → crowd-api → AdController
       → AdCreativeReadService
-          ├── @Profile("mongo")      → MongoDB ad_creatives.find({ad_id})
-          └── @Profile("mysql-json") → MySQL t_ad_creative (JSON_EXTRACT)
+          ├── @StorageBackend("mongo")      → MongoDB ad_creatives.find({ad_id})
+          └── @StorageBackend("mysql-json") → MySQL t_ad_creative (JSON_EXTRACT)
       → 返回广告创意 (title, content, targeting, stats)
 ```
 
@@ -376,8 +378,8 @@ dining-frontend AdBanner 组件
 crowd-frontend
   └── GET /api/crowd/{crowdId} → crowd-api → CrowdController
       → CrowdQueryService
-          ├── @Profile("hbase") → HBase Scan (rowkey 前缀, ~10ms) ⚡
-          └── @Profile("mysql") → MySQL LIMIT/OFFSET (~2000ms) 🐢
+          ├── @StorageBackend("hbase") → HBase Scan (rowkey 前缀, ~10ms) ⚡
+          └── @StorageBackend("mysql") → MySQL LIMIT/OFFSET (~2000ms) 🐢
       → 返回人群包用户列表
 ```
 
@@ -447,11 +449,8 @@ flowchart LR
     direction TB
     FE["dining-fe / crowd-fe / assets"]
     DINING["dining-api + flume"]
-    NGINX["nginx-strategy 网关"]
-    CAH["crowd-api-hbase (prod,hbase,neo4j,mongo)"]
-    CAM["crowd-api-mysql (prod,mysql,neo4j,mongo)"]
-    CMG["crowd-api-mysql-graph (prod,hbase,mysql-graph,mongo)"]
-    CMJ["crowd-api-mysql-json (prod,hbase,neo4j,mysql-json)"]
+    NGINX["nginx 网关 (仅转发)"]
+    CROWD["crowd-api (单一实例, 全后端 bean 同载)"]
     MYSQL[(MySQL)] REDIS[(Redis)] MONGO[(MongoDB)] NEO[(Neo4j)]
     HDFS[HDFS] KAFKA[Kafka] HBASE[HBase] ZK[ZooKeeper] DS[DolphinScheduler]
   end
@@ -466,11 +465,13 @@ flowchart LR
     FLINK[flink 作业]
   end
 
-  FE -->|X-DB-Backend header| NGINX
-  NGINX --> CAH
-  NGINX --> CAM
-  NGINX --> CMG
-  NGINX --> CMJ
+  FE -->|"X-Crowd/X-Graph/X-Ad-Backend header"| NGINX
+  NGINX --> CROWD
+  CROWD --> REDIS
+  CROWD -->|按解析后端命中 bean| HBASE
+  CROWD -->|按解析后端命中 bean| MYSQL
+  CROWD -.graph 维度.-> NEO
+  CROWD -.ad 维度.-> MONGO
   DINING --> MYSQL
   DINING --> REDIS
   DINING -.track-log.-> KAFKA
@@ -478,56 +479,54 @@ flowchart LR
   KAFKA --> FLINK
   SPARK --> HDFS
   SPARK --> HBASE
-  CAH --> HBASE
-  CAM --> MYSQL
-  CMG --> MYSQL
-  CMJ --> MYSQL
-  CAH -.neo4j/mongo profile.-> NEO
-  CAH -.neo4j/mongo profile.-> MONGO
 ```
 
 **关键约束：**
 
-- **公用层**（`bigdata-infra-mxk`，教师部署 1 次）：前端、共享后端 dining-api、4 个 crowd-api 实例、大数据中间件（HDFS / YARN / Kafka / HBase / ZooKeeper / DolphinScheduler）、MySQL / Redis / MongoDB / Neo4j、nginx 网关、监控。全租户共享。
+- **公用层**（`bigdata-infra-mxk`，教师部署 1 次）：前端、共享后端 dining-api、**单一 crowd-api 实例**（全后端 bean 同时加载，运行时由应用层拦截器按 header/学生默认/兜底路由）、大数据中间件（HDFS / YARN / Kafka / HBase / ZooKeeper / DolphinScheduler）、MySQL / Redis / MongoDB / Neo4j、nginx 网关（仅做透明转发，不再做 `X-DB-Backend` map）、监控。全租户共享。
 - **学生资源**（公用 namespace 内，按 `<id>` 命名隔离）：不另建 namespace，靠目录 / topic / 表 / 库前缀做逻辑隔离（`/db-course/<id>/`、`track-raw-<id>`、`crowd:<id>_tag` / `crowd:<id>_packet`、`db_course_dining_<id>` / `db_course_crowd_<id>`）。Neo4j / MongoDB 为公用实例，多学生共用。
 - **计算层**：Spark / Flink 不单独部署集群，提交到公用 YARN（`spark-submit --master yarn` / `flink run -m yarn-cluster`，RM `10.100.1.114:8032`）。driver 在公用节点，**必须用 FQDN 连接所有服务**（DNS 后缀为 `svc.sspu.local`，**非** Kubernetes 默认 `cluster.local`），例如 `hdfs-namenode-svc.bigdata-infra-mxk.svc.sspu.local:9000`，否则 DNS 解析失败。
 
 ---
 
-## @Profile 切换机制 + 实例路由
+## 后端切换机制（单实例 + 三维 header + 应用层拦截器）
 
-crowd-api 共定义 **4 个服务接口、8 个 `@Profile` 实现**（覆盖 6 个 profile：`hbase` / `mysql` / `neo4j` / `mysql-graph` / `mongo` / `mysql-json`）：
+crowd-api **只部署一个实例**（helm prod，全后端 bean 同时加载），nginx 仅做透明转发。后端选择**不下沉到 nginx**，而是由应用层 `StorageBenchmarkInterceptor`（`HandlerInterceptor`）在每次请求时解析，并把命中后端与延迟写回响应头。原先的「4 个 crowd-api 实例 + `X-DB-Backend` nginx map」方案已废弃，`crowd-api-backends.yaml` 已删除。
 
-| 接口 | 实现（profile） | 干什么 |
-|------|----------------|--------|
-| `CrowdQueryService` | `hbase` / `mysql` | 人群包用户列表查询 |
-| `GraphQueryService` | `neo4j` / `mysql-graph` | N 度图扩展、相似用户 |
-| `AdCreativeReadService` | `mongo` / `mysql-json` | 广告创意读取 |
-| `RecQueryService` | `hbase` / `mysql` | ALS 个性化推荐 |
+服务实现用 **`@StorageBackend("...")`** 激活（而非 `@Profile`；`@Profile` 仅残留在 Javadoc 历史注释里）。crowd-api 共暴露 **3 个对比维度**，每维 2 个后端标识：
 
-切 profile 即换存储后端，无需改代码，便于教学对比。
+| 维度 | 后端标识 | 接口 | 干什么 |
+|------|---------|------|--------|
+| crowd | `hbase` | `CrowdQueryService` | HBase Scan 人群包用户列表（快路径） |
+| crowd | `mysql` | `CrowdQueryService` | MySQL LIMIT/OFFSET 分页（慢对比） |
+| graph | `neo4j` | `GraphQueryService` | Neo4j MATCH 做 N 度图扩展（快路径） |
+| graph | `mysql-graph` | `GraphQueryService` | MySQL `WITH RECURSIVE` 递归 CTE（慢对比） |
+| ad | `mongo` | `AdCreativeReadService` | MongoDB `find` 读广告创意（快路径） |
+| ad | `mysql-json` | `AdCreativeReadService` | MySQL `JSON_EXTRACT` 读 JSON 列（慢对比） |
 
-**4 个 crowd-api 实例**（每实例一个 Deployment，启动时激活覆盖全部 4 接口的 profile 组合，运行时不可切换）：
+> 此外 `RecQueryService` 有 `hbase` / `mysql` 两实现，属推荐维度的对比，未列入前端三维选择器。
 
-| 实例 | 激活 profile | 角色 |
-|------|-------------|------|
-| `crowd-api-hbase` | `prod,hbase,neo4j,mongo` | 默认 / 快路径，兼承 neo4j、mongo 查询 |
-| `crowd-api-mysql` | `prod,mysql,neo4j,mongo` | 人群包走 MySQL（慢对比），图 / 广告仍走 neo4j / mongo |
-| `crowd-api-mysql-graph` | `prod,hbase,mysql-graph,mongo` | 图走 MySQL 递归 CTE（慢对比） |
-| `crowd-api-mysql-json` | `prod,hbase,neo4j,mysql-json` | 广告走 MySQL JSON_EXTRACT（慢对比） |
+**三维独立 header**（每维互不影响，可同时只切某一维做 A/B）：
 
-**前端 → nginx → 实例路由**：前端在请求头加 `X-DB-Backend: <值>`，nginx 按 `$http_x_db_backend` 映射到对应 upstream：
+- `X-Crowd-Backend: hbase | mysql`
+- `X-Graph-Backend: neo4j | mysql-graph`
+- `X-Ad-Backend: mongo | mysql-json`
 
-| 前端选择 | `X-DB-Backend` 值 | nginx upstream | 命中实例 |
-|---------|------------------|---------------|---------|
-| HBase | `hbase` | `crowd-api-hbase-svc:8081` | `crowd-api-hbase` |
-| MySQL | `mysql` | `crowd-api-mysql-svc:8081` | `crowd-api-mysql` |
-| MySQL-graph | `mysql-graph` | `crowd-api-mysql-graph-svc:8081` | `crowd-api-mysql-graph` |
-| MySQL-json | `mysql-json` | `crowd-api-mysql-json-svc:8081` | `crowd-api-mysql-json` |
-| Neo4j | `neo4j` | `crowd-api-hbase-svc:8081` | 复用 `crowd-api-hbase`（无独立实例） |
-| Mongo | `mongo` | `crowd-api-hbase-svc:8081` | 复用 `crowd-api-hbase`（无独立实例） |
+**header 解析优先级**（`StorageBenchmarkInterceptor` 依次回退）：
 
-> 路由真值见 `deploy/k8s/nginx-strategy/strategy-nginx-deploy.yaml`。`neo4j` / `mongo` 两个 header 别名指向 `crowd-api-hbase-svc`，因为该实例同时激活了 `neo4j`、`mongo` 二级 profile。端点**无 `/api/v1` 前缀**（如 `/api/crowd`、`/api/ad`、`/api/rec`、`/api/crowd/graph`、`/api/benchmark`）。
+1. **显式请求头**：`X-Crowd-Backend` / `X-Graph-Backend` / `X-Ad-Backend`（最高优先级，前端切换器即写这三类 header）。
+2. **学生默认**：携带 `X-Student-Id: <sid>` 时，读 Redis `storage:default:<sid>:<dim>`（每生每维一份，由前端选择器 `POST /admin/storage-default` 写入）。
+3. **公共默认**：读 Redis `storage:default:<dim>`（教师级回退）。
+4. **兜底**：crowd=`hbase` / graph=`neo4j` / ad=`mongo`（专用存储作快路径基线）。
+
+解析结果写入线程局部 `StorageContext`，下游 Service 按 `@StorageBackend` 标识命中对应实现。**每个响应**带两个回显头供前端展示：
+
+- `X-Backend`：本次命中的后端标识（如 `hbase` / `mysql` / `neo4j` / ...）。
+- `X-Latency-Ms`：本次请求处理耗时（毫秒）。
+
+学生端切默认后端走 `POST /admin/storage-default`（带 `X-Student-Id`），由 `DefaultBackendService` 写入 Redis；之后该生所有请求在不带显式 header 时自动走其默认值。
+
+> 端点**无 `/api/v1` 前缀**（如 `/api/crowd`、`/api/ad`、`/api/rec`、`/api/crowd/graph`、`/api/benchmark`）。
 
 ---
 
@@ -537,7 +536,7 @@ crowd-api 共定义 **4 个服务接口、8 个 `@Profile` 实现**（覆盖 6 �
 |--------|--------------|
 | MySQL | 业务存储（dining）+ 多后端对比基线（crowd：分页 / 递归 CTE / JSON 列） |
 | Redis | 缓存 + 实时计数器（Flink 写入 PV / UV-HLL / 类型计数） |
-| Flume | dining-api sidecar，tail `events.log` 推送到 Kafka |
+| Flume | dining-api sidecar，Spooldir Source 抓取 `events.log` 滚出的归档文件（Logback FixedWindow + 64MB 滚动，专为 spooldir 按文件采集设计）推送到 Kafka |
 | Kafka | 埋点消息缓冲，topic `track-raw-<id>`（16 分区） |
 | Flink | 实时 ETL（精确一次），清洗 / 去重 / 富化，5 个 Sink |
 | HDFS | 分布式存储底座，Flink 流式落盘 + Hive 数仓数据源 |

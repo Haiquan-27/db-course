@@ -17,7 +17,7 @@ flowchart LR
   CROWD --> FE["crowd-frontend<br/>对比 DB 性能"]
 ```
 
-> 完整数据流、技术栈、部署拓扑、@Profile 切换机制见 [数据流全景（架构）](architecture/data-flow.md)。
+> 完整数据流、技术栈、部署拓扑、后端切换（@StorageBackend）机制见 [数据流全景（架构）](architecture/data-flow.md)。
 
 ## 你要做什么
 
@@ -38,8 +38,8 @@ flowchart LR
 
 ## 参考
 
-- [数据流全景（架构）](architecture/data-flow.md) —— 技术栈 / 部署拓扑 / @Profile 切换 / 多后端延迟对比
-- [中间件连接串](deployment/connection-strings.md) —— 公用 FQDN / 4 个 crowd-api 实例 / X-DB-Backend 路由
+- [数据流全景（架构）](architecture/data-flow.md) —— 技术栈 / 部署拓扑 / 后端切换（@StorageBackend） / 多后端延迟对比
+- [中间件连接串](deployment/connection-strings.md) —— 公用 FQDN / 单实例 crowd-api / 三维后端选择（X-Crowd-Backend 等）
 - [自行部署与打包（进阶 · 可选）](deployment/handbook.md) —— 有余力的同学自己玩
 
 ---

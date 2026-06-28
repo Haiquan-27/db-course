@@ -1,6 +1,9 @@
-# 项目使用手册
+# 自行部署与打包（进阶 · 可选）
 
-> 面向教师与学生的平台使用手册。涵盖公用层部署、学生 onboarding（命名资源 + DS 账号）、数据库后端切换、作业开发与提交、卸载清理与故障排查。
+!!! abstract "本页定位"
+    本页给**有余力自己部署、打包、运维**的同学参考（公用层部署、jar 打包上传、后端切换原理、故障排查等）。标准教学下，集群环境已由**教师预置**、jar 由 **GitLab CI 自动打包上传 DolphinScheduler**，普通同学**只需跟着【教学实验】走**即可：[`tutorial/01-overview.md`](../tutorial/01-overview.md)。
+
+> 面向教师与进阶学生的部署/打包手册。涵盖公用层部署、学生 onboarding（命名资源 + DS 账号）、数据库后端切换（应用层拦截器模型）、作业开发与提交、卸载清理与故障排查。
 
 ---
 
@@ -8,11 +11,11 @@
 
 本项目是一个**教学型大数据实验平台**，核心目标是让学生**对比不同数据库后端（HBase / MySQL / Neo4j / Mongo）在人群包计算场景下的性能与表达力差异**。采用**全公用 + `<id>` 隔离**架构：
 
-- **公用层**（namespace `bigdata-infra-mxk`，教师部署 1 次，全集群共享）：前端（dining-fe / crowd-fe / assets-server）、共享后端（dining-api / data-volume-api）、**4 个 crowd-api 数据库后端实例**（`crowd-api-hbase/mysql/mysql-graph/mysql-json`，每个激活一组 Spring `@Profile`；neo4j / mongo 二级 profile 随 `crowd-api-hbase` 实例提供，无独立部署）、大数据中间件（hdfs / yarn / kafka / hbase / zookeeper / dolphinscheduler）、关系/缓存/文档/图中间件（mysql / redis / mongodb / neo4j / hive）、nginx-strategy 网关、监控（prometheus / grafana）。
+- **公用层**（namespace `bigdata-infra-mxk`，教师部署 1 次，全集群共享）：前端（dining-fe / crowd-fe / assets-server）、共享后端（dining-api / data-volume-api）、**单实例 crowd-api**（`prod` profile，启动时同时装载 crowd / graph / ad 三维全部后端实现，后端选择由应用层 `StorageBenchmarkInterceptor` 在请求级别解析）、大数据中间件（hdfs / yarn / kafka / hbase / zookeeper / dolphinscheduler）、关系/缓存/文档/图中间件（mysql / redis / mongodb / neo4j / hive）、nginx-strategy 网关（仅转发）、监控（prometheus / grafana）。
 - **计算层**：Spark / Flink 作业提交到公用 YARN（`10.100.1.114:8032`），不部署 k8s 计算集群；作业统一通过 DolphinScheduler 调度。
 - **学生身份**：**前端输入的 `<id>`**（不是 SSO/登录），通过 `X-Student-Id` header 传给后端。后端按 `<id>` 拼库名/表名/topic/目录/key/label 隔离数据。**没有学生 namespace**——所有数据靠命名规则隔离。
 
-学生在前端通过"数据库后端选择器"切换 `X-DB-Backend` header，nginx 路由到对应 crowd-api 实例，直观对比同一业务在不同数据库上的响应；通过"我的ID"输入框（`X-Student-Id`）实现每人数据互不影响。
+学生在前端通过"三维后端选择器"（crowd / graph / ad）发 `X-Crowd-Backend` / `X-Graph-Backend` / `X-Ad-Backend` header（或保持默认走学生默认配置），由 crowd-api 拦截器在同一实例内挑选对应实现，直观对比同一业务在不同数据库上的响应；通过"我的ID"输入框（`X-Student-Id`）实现每人数据互不影响。
 
 ### 1.1 每个 `<id>` 的资源清单（全公用 + 命名隔离）
 
@@ -66,22 +69,22 @@ mvn clean package -DskipTests
 公用层部署到命名空间 `bigdata-infra-mxk`，**全集群共享**，包含三部分：
 
 1. **大数据中间件**（hdfs / yarn / dolphinscheduler / kafka / hbase / zookeeper）+ MySQL / Redis —— 通过 `deploy-infra.sh`。
-2. **共享前后端**（dining-fe / crowd-fe / assets-server / dining-api / data-volume-api）+ nginx-strategy 网关 + 监控（prometheus / grafana）—— 通过公用层清单。
-3. **多 crowd-api 数据库后端实例**（`crowd-api-hbase/mysql/mysql-graph/mysql-json`）+ 公用 **Neo4j / MongoDB** —— 通过 `crowd-api-backends.yaml` + `neo4j-mongodb.yaml`。
+2. **共享前后端**（dining-fe / crowd-fe / assets-server / dining-api / data-volume-api）+ 单实例 **crowd-api**（helm chart 的 tenant 层，`prod` profile，启动时装载全部三维后端实现）+ nginx-strategy 网关 + 监控（prometheus / grafana）—— 通过 `deploy-infra.sh`。
+3. 公用 **Neo4j / MongoDB**（crowd-api 的 graph / ad 维度依赖）—— 通过 `neo4j-mongodb.yaml`。
+
+> 注：旧版"4 个 crowd-api 实例（`crowd-api-hbase/mysql/mysql-graph/mysql-json`）+ `crowd-api-backends.yaml` + nginx `X-DB-Backend` 路由"模型已废弃，`crowd-api-backends.yaml` 已删除。现在 crowd-api 是**单实例**，后端选择下沉到应用层 `StorageBenchmarkInterceptor`（见 §5），nginx 只做转发。
 
 ### 3.1 首次部署或灾备重建
 
 ```bash
-# (1) 部署/重建公用大数据中间件 + 共享前后端 + nginx 网关到 bigdata-infra-mxk
+# (1) 部署/重建公用大数据中间件 + 共享前后端 + 单实例 crowd-api + nginx 网关到 bigdata-infra-mxk
 bash deploy/helm/deploy-infra.sh --rebuild
 
-# (2) 部署 4 个 crowd-api 数据库后端实例 (每 @Profile 组一个)
-kubectl apply -f deploy/k8s/app/crowd-api-backends.yaml
-
-# (3) 部署公用 Neo4j + MongoDB (crowd-api-hbase 实例的 neo4j / mongo 二级 profile 依赖)
+# (2) 部署公用 Neo4j + MongoDB (crowd-api 的 graph / ad 维度依赖)
 kubectl apply -f deploy/k8s/app/neo4j-mongodb.yaml
 
-# 注: dining-api / dining-fe / crowd-fe / assets-server / nginx-strategy 由 deploy-infra.sh 一并拉起
+# 注: dining-api / dining-fe / crowd-fe / assets-server / crowd-api / nginx-strategy 由 deploy-infra.sh 一并拉起
+# crowd-api 单实例以 prod profile 启动，同时激活 crowd(hbase/mysql) / graph(neo4j/mysql-graph) / ad(mongo/mysql-json) 全部实现
 ```
 
 `deploy-infra.sh` 底层执行：
@@ -102,11 +105,11 @@ bash deploy/helm/deploy-infra.sh --status
 应看到 hdfs / yarn / dolphinscheduler / kafka / hbase / zookeeper 的 StatefulSet/Deployment 全部 `READY`。
 
 ```bash
-# 验证共享前后端 + 4 个 crowd-api 后端实例 + 公用 Neo4j/Mongo
+# 验证共享前后端 + 单实例 crowd-api + 公用 Neo4j/Mongo
 kubectl -n bigdata-infra-mxk get pods | grep -E "dining|crowd-api|nginx|crowd-fe|dining-fe|assets|neo4j|mongo"
-kubectl -n bigdata-infra-mxk get svc  | grep -E "crowd-api-.*-svc|neo4j-svc|mongodb-svc"
-# 期望看到 crowd-api-hbase / crowd-api-mysql / crowd-api-mysql-graph / crowd-api-mysql-json 四个 Service
-# 以及 neo4j-svc / mongodb-svc（neo4j / mongo 二级 profile 随 crowd-api-hbase 实例提供，无独立 Service）
+kubectl -n bigdata-infra-mxk get svc  | grep -E "crowd-api-svc|neo4j-svc|mongodb-svc"
+# 期望看到单个 crowd-api-svc（不再有 crowd-api-hbase/mysql/mysql-graph/mysql-json 四个 Service）
+# 以及 neo4j-svc / mongodb-svc（crowd-api 的 graph / ad 维度依赖）
 ```
 
 > 注：公用组件一旦就绪通常长期运行，常规教学流程**无需**反复 `--rebuild`，除非灾备恢复或镜像升级。
@@ -169,59 +172,83 @@ bash deploy/helm/onboard-student.sh t01 --status
 
 ## 5. 数据库后端切换（核心教学使用）
 
-这是本平台的核心教学交互——让学生对比**同一业务在不同数据库后端上的响应**。前端选择器 → `X-DB-Backend` header → nginx 路由 → 对应 crowd-api 实例。
+这是本平台的核心教学交互——让学生对比**同一业务在不同数据库后端上的响应**。当前采用**单实例 + 应用层拦截器**模型：crowd-api 只有一个实例（`prod` profile），所有三维后端实现同时装载；后端选择由 `StorageBenchmarkInterceptor` 在请求级别解析。
 
 ### 5.1 工作原理
 
 ```
 学生浏览器 (crowd-fe)
-   │  ① 顶部"数据库后端"下拉选择 HBase / MySQL / Neo4j / Mongo
-   │  ② axios 拦截器给每个请求加 header: X-DB-Backend: <选择>
+   │  ① 顶部三维选择器（人群 / 图 / 广告）或"我的ID"
+   │  ② axios 拦截器给每个请求加 header:
+   │       X-Student-Id: <id>
+   │       X-Crowd-Backend / X-Graph-Backend / X-Ad-Backend: <选择> (可选)
    ▼
-nginx-strategy 网关 (公用 ns)
-   │  ③ 按 $http_x_db_backend 映射到对应 upstream
+nginx-strategy 网关 (公用 ns, 仅转发)
    ▼
-crowd-api-<backend>-svc (公用 ns, 每后端一个实例, 各自 @Profile)
-   │  ④ 该实例启动时激活对应 profile, 连对应数据中间件
+crowd-api-svc (公用 ns, 单实例, prod profile)
+   │  ③ StorageBenchmarkInterceptor.preHandle 按三维解析后端标识
+   │     → 写入 StorageContext
+   │  ④ Service 实现按 @StorageBackend(...) 激活对应实现
    ▼
 公用 HBase / MySQL / Neo4j / Mongo
+   │  ⑤ afterCompletion 写响应头 X-Backend / X-Latency-Ms
+   ▼
+学生浏览器观察延迟与结果
 ```
 
 ### 5.2 使用步骤
 
-1. 打开 crowd-frontend（广告后台/看板）。
-2. 顶部 **数据库后端** 选择器选一个（如 Neo4j）。
-3. 操作人群包查询/导出/图表，观察响应与结果。
-4. 切换到另一个后端（如 HBase），重复操作，对比**延迟、结果表达力、适用场景**。
+1. 打开 crowd-frontend（广告后台/看板），在顶部输入"我的ID"（如 `t01`）。
+2. 用**三维后端选择器**选 crowd / graph / ad 各自的后端（或保持默认走学生默认配置）。
+3. 操作人群包查询/导出/图表，观察响应头 `X-Backend` 与 `X-Latency-Ms`。
+4. 切换到另一组后端，重复操作，对比**延迟、结果表达力、适用场景**。
+5. 想给某学生**持久化默认后端**（下次进入自动应用）：用 `POST /admin/storage-default`（见 §5.4）。
 
-### 5.3 路由映射
+### 5.3 三维 × 后端标识 + 解析优先级
 
-| 前端选择 | `X-DB-Backend` | crowd-api 实例 | Spring Profile | 数据中间件 |
-|---------|---------------|---------------|---------------|-----------|
-| HBase | `hbase` | `crowd-api-hbase` | `hbase` | 公用 HBase |
-| MySQL | `mysql` | `crowd-api-mysql` | `mysql` | 公用 MySQL |
-| MySQL graph | `mysql-graph` | `crowd-api-mysql-graph` | `mysql-graph` | 公用 MySQL（递归 CTE 图查询） |
-| MySQL json | `mysql-json` | `crowd-api-mysql-json` | `mysql-json` | 公用 MySQL（JSON 列存广告创意） |
-| Neo4j | `neo4j` | 走 `crowd-api-hbase` 实例 | `hbase,neo4j`（二级 profile） | 公用 Neo4j（`neo4j-mongodb.yaml` 部署） |
-| Mongo | `mongo` | 走 `crowd-api-hbase` 实例 | `hbase,mongo`（二级 profile） | 公用 MongoDB（`neo4j-mongodb.yaml` 部署） |
+crowd-api 把存储拆成三个**独立维度**，每个请求三维各自解析、各自激活对应实现：
 
-> 部署的 crowd-api 实例只有 **4 个**：`crowd-api-hbase` / `crowd-api-mysql` / `crowd-api-mysql-graph` / `crowd-api-mysql-json`。`neo4j` / `mongo` 不是独立实例——它们的 header 由 nginx 路由到 `crowd-api-hbase` 实例，该实例同时装载 `neo4j` / `mongo` 二级 profile。所有 crowd-api 实例都连**公用** Neo4j / MongoDB（由 §3.1 第 3 步 `neo4j-mongodb.yaml` 部署到 `bigdata-infra-mxk`），不存在"学生 ns 私有" Neo4j/Mongo。
+| 维度 | 可选后端标识 | 对应中间件 |
+|------|------------|-----------|
+| **crowd**（人群包查询） | `hbase` / `mysql` | 公用 HBase / 公用 MySQL |
+| **graph**（图查询/N 度扩展） | `neo4j` / `mysql-graph` | 公用 Neo4j / 公用 MySQL（递归 CTE） |
+| **ad**（广告创意读） | `mongo` / `mysql-json` | 公用 MongoDB / 公用 MySQL（JSON 列存） |
+
+**每个维度的后端解析优先级**（在 `StorageBenchmarkInterceptor.preHandle` 中执行）：
+
+1. **显式请求 header**：`X-Crowd-Backend` / `X-Graph-Backend` / `X-Ad-Backend`（最高优先级，临时覆盖）。
+2. **学生默认**：当请求带 `X-Student-Id` 时，读 Redis 键 `storage:default:<sid>:<dim>`（由 `DefaultBackendService` 查询，前端选择器走 `POST /admin/storage-default` 写入）。
+3. **公共默认**：未带学生 ID 或学生未设默认时，读公共默认配置。
+4. **兜底**：以上都缺失时，`crowd=hbase` / `graph=neo4j` / `ad=mongo`。
+
+> 关键变化：服务实现不再用 Spring `@Profile` 激活，而是用自定义注解 **`@StorageBackend(dim="crowd", value="mysql")`** 等标注；拦截器把解析结果写入 `StorageContext`，应用层据此在请求级别挑选实现，互不干扰。响应统一带 `X-Backend`（crowd 维度代表值）+ `X-Latency-Ms` 头，便于前端/抓包观察延迟。
 
 ### 5.4 命令行验证
 
 ```bash
-# 通过 nginx 网关访问，带 header 切换后端（替换为实际域名）
-curl -H "X-DB-Backend: hbase" https://crowd.cdp.bbt.sspu.edu.cn/api/crowd/list
-curl -H "X-DB-Backend: mysql" https://crowd.cdp.bbt.sspu.edu.cn/api/crowd/list
-curl -H "X-DB-Backend: neo4j" https://crowd.cdp.bbt.sspu.edu.cn/api/crowd/list
-curl -H "X-DB-Backend: mongo" https://crowd.cdp.bbt.sspu.edu.cn/api/crowd/list
+# 通过 nginx 网关访问，带 X-Student-Id + 三维 header 切换后端（替换为实际域名）
+# 临时覆盖某维度（最高优先级），用 -sD - 打印响应头看 X-Backend / X-Latency-Ms
+curl -sD - -H "X-Student-Id: t01" -H "X-Crowd-Backend: mysql" \
+  https://crowd.cdp.bbt.sspu.edu.cn/api/crowd/list
 
-# 直连各 crowd-api 实例做对比 (公用 ns Pod 内)
-curl http://crowd-api-hbase-svc:8081/actuator/health
-curl http://crowd-api-mysql-svc:8081/actuator/health
-curl http://crowd-api-mysql-graph-svc:8081/actuator/health
-curl http://crowd-api-mysql-json-svc:8081/actuator/health
-# 注: neo4j / mongo 后端走 crowd-api-hbase-svc (二级 profile)，无独立 Service
+curl -sD - -H "X-Student-Id: t01" -H "X-Graph-Backend: mysql-graph" \
+  https://crowd.cdp.bbt.sspu.edu.cn/api/graph/expand
+
+curl -sD - -H "X-Student-Id: t01" -H "X-Ad-Backend: mysql-json" \
+  https://crowd.cdp.bbt.sspu.edu.cn/api/ad/creative/list
+# 响应头示例:
+#   X-Backend: mysql
+#   X-Latency-Ms: 37
+
+# 给学生 t01 设置默认后端（前端选择器内部即调此接口）
+curl -X POST https://crowd.cdp.bbt.sspu.edu.cn/admin/storage-default \
+  -H "Content-Type: application/json" \
+  -H "X-Student-Id: t01" \
+  -d '{"crowd":"mysql","graph":"neo4j","ad":"mongo"}'
+# 之后 t01 的请求若不带显式 header，自动走上述默认（Redis: storage:default:t01:<dim>）
+
+# 直连单实例 crowd-api 做健康检查（不再有 hbase/mysql/mysql-graph/mysql-json 四个 Service）
+curl http://crowd-api-svc:8081/actuator/health
 ```
 
 ---
@@ -344,14 +371,31 @@ kubectl -n bigdata-infra-mxk exec <neo4j-pod> -- cypher-shell \
 
 ### 8.3 前端切后端无响应 / 404
 
-- nginx upstream 缺失：确认对应 `crowd-api-<backend>-svc` 已部署且健康：
+crowd-api 已改为**单实例 + 应用层拦截器**模型（见 §5），不再有 4 个 `crowd-api-<backend>-svc`，nginx 也不再按 `X-DB-Backend` 路由。排查按新模型走：
+
+- **crowd-api 单实例是否健康**：确认 `crowd-api-svc` 已部署且 Pod 就绪：
   ```bash
   kubectl -n bigdata-infra-mxk get deploy,svc -l app=crowd-api
-  # 应看到 crowd-api-hbase / mysql / mysql-graph / mysql-json 四套
+  # 应看到单个 crowd-api-svc（不再有 hbase/mysql/mysql-graph/mysql-json 四套）
+  kubectl -n bigdata-infra-mxk logs deploy/crowd-api | grep -E "Started|StorageBenchmark"
   ```
-- 确认公用 Neo4j / MongoDB 已部署：`kubectl -n bigdata-infra-mxk get sts neo4j mongodb`（`crowd-api-hbase` 实例的 neo4j / mongo 二级 profile 依赖）。
-- 检查 nginx-strategy 是否包含 `$http_x_db_backend` → upstream 映射（见 [连接串 §4](./connection-strings.md#4-x-db-backend-header-id)）。
-- 手动带 header 验证：`curl -H "X-DB-Backend: neo4j" https://crowd.cdp.bbt.sspu.edu.cn/api/crowd/list`。
+- **拦截器是否读到三维 header**：请求必须带 `X-Student-Id`（否则走公共默认/兜底），可选带 `X-Crowd-Backend` / `X-Graph-Backend` / `X-Ad-Backend` 临时覆盖。手动验证并查看响应头：
+  ```bash
+  curl -sD - -H "X-Student-Id: t01" -H "X-Crowd-Backend: mysql" \
+    https://crowd.cdp.bbt.sspu.edu.cn/api/crowd/list
+  # 应出现响应头 X-Backend: mysql 与 X-Latency-Ms: <n>
+  ```
+- **学生默认后端是否生效**：若前端不带显式 header 但切换无变化，检查 Redis 里学生默认键：
+  ```bash
+  kubectl -n bigdata-infra-mxk exec <redis-pod> -- redis-cli GET storage:default:t01:crowd
+  kubectl -n bigdata-infra-mxk exec <redis-pod> -- redis-cli GET storage:default:t01:graph
+  kubectl -n bigdata-infra-mxk exec <redis-pod> -- redis-cli GET storage:default:t01:ad
+  # 为空则用前端选择器或 POST /admin/storage-default 设置（见 §5.4）
+  ```
+- **公用 Neo4j / MongoDB 是否就绪**：graph / ad 维度依赖公用 Neo4j / MongoDB：
+  ```bash
+  kubectl -n bigdata-infra-mxk get sts neo4j mongodb
+  ```
 
 ### 8.4 onboarding 命名资源初始化失败
 

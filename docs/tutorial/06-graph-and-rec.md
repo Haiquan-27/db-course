@@ -10,7 +10,7 @@
 |---|------|------|
 | 1 | `graph-build` 9 阶段日志 | 阶段 9 把所有边对称写入 `t_user_graph_edge`（CO_VISIT/CO_TASTE 双向各 1 行） |
 | 2 | `crowd-expand` 扩展比 | depth=2 时扩展到种子人数 1.5–3 倍，受 `limit` 上限截断 |
-| 3 | Neo4j vs MySQL 图扩展 | 2 度查询 Neo4j < 50ms，MySQL 递归 CTE 数百 ms；3–4 度 MySQL 量级崩盘 |
+| 3 | Neo4j vs MySQL 图扩展 | 用 DS `crowd-expand` workflow（`CrowdExpandProcedure`，读 HBase 种子→Cypher→写 HBase）计时：2 度扩展 Neo4j < 50ms，MySQL 递归 CTE 数百 ms；3–4 度 MySQL 量级崩盘 |
 | 4 | ALS 推荐 HBase vs MySQL | 同一 `user_id` 两端返回相同 Top-N，延迟 HBase < MySQL（点查 vs 索引扫描） |
 
 ---
@@ -128,7 +128,11 @@ private String buildRelationshipPattern(String expandType) {
 | 8 | MySQL `t_track_event` / `t_order` | `VIEWED` / `ORDERED` |
 | 9 | 镜像所有边到 MySQL `t_user_graph_edge`（对称双写） | 供 MySQL 递归 CTE 后端对比 |
 
-> 关系只有 6 种: `BELONGS_TO` / `HAS_TASTE` / `CO_VISIT` / `CO_TASTE` / `VIEWED` / `ORDERED`。代码里**没有** `PREFERS` / `LIKES`——口味画像由 `(User)-[:ORDERED]->(Restaurant)-[:HAS_TASTE]->(Taste)` 聚合得到。所有层都指向默认 `neo4j` 库。
+> 关系只有 6 种: `BELONGS_TO` / `HAS_TASTE` / `CO_VISIT` / `CO_TASTE` / `VIEWED` / `ORDERED`。代码里**没有** `PREFERS` / `LIKES`，也**没有** `:Crowd` / `:IN_CROWD` 节点——口味画像由 `(User)-[:ORDERED]->(Restaurant)-[:HAS_TASTE]->(Taste)` 聚合得到。所有层都指向默认 `neo4j` 库。
+
+> 🔎 **CO_VISIT / CO_TASTE 的方向性（容易踩坑）**：在 Neo4j 里，这两条关系是**有向单边**（建图时 `MERGE (u1)-[:CO_VISIT]->(u2)`，只存 `u1→u2` 一个方向）。查询时靠 Cypher 的**无向模式** `-[]-` 把它"等价"成双向遍历（`MATCH (u:User)-[:CO_VISIT*1..2]-(similar:User)`，注意箭头方向被去掉了）。
+>
+> **对称双写（u1→u2 和 u2→u1 各一行）只发生在 phase 9 的 MySQL 镜像表 `t_user_graph_edge`**——这正是 MySQL 递归 CTE 后端能正常遍历的前提（递归 CTE 不会自动"反向找"，必须事先把反向边也插进去）。Neo4j 不需要双写，靠 Cypher 无向模式即可。这也是为什么 §4 的"为什么阶段 9 要对称双写"是一个针对 MySQL 的设计问题。
 
 ### 任务 B — ALS 伪评分生成（`ALSRecJob`）
 
@@ -216,14 +220,23 @@ private def readBehaviorRatings(
 # 3) ALS 推荐 —— 端点 GET /api/rec/{userId}?limit=
 curl "http://<crowd-api>/api/rec/u_B4E3A1D02C05?limit=10"
 
-# 4) 图扩展 —— 端点 POST /api/crowd/graph/expand
-curl -X POST "http://<crowd-api>/api/crowd/graph/expand" \
-  -H "Content-Type: application/json" \
-  -d '{"seed_crowd_id":"crowd_dinner_spicy_20260605_a3f2",
-       "expand_depth":2,"expand_type":"co_visit","limit":500000}'
+# 4) 图扩展 —— 用 DS 的 crowd-expand workflow 计时/扩展比（见下方【C2】）
+#    （HTTP 端点 POST /api/crowd/graph/expand 当前返回空，见下方【C2】说明）
 ```
 
-> 端点 `POST /api/crowd/graph/expand`、`GET /api/rec/{userId}?limit=` 由 crowd-api 暴露。后端切换靠 Spring profile（`neo4j` vs `mysql-graph`；推荐端 `hbase` vs `mysql`），按 [实验 5](05-backend-compare.md) 的方法切换后重跑同一个请求对比延迟。
+> 端点 `GET /api/rec/{userId}?limit=` 由 crowd-api 暴露，后端切换靠 Spring profile（`hbase` vs `mysql`）。图扩展的端点 `POST /api/crowd/graph/expand` 见下方【C2】已知限制。
+
+### 【C2】已知限制：`POST /api/crowd/graph/expand` 当前返回空
+
+crowd-api 的 Neo4j 后端 `GraphQueryServiceNeo4jImpl.expandCrowd()` 写的 Cypher 是：
+
+```cypher
+MATCH (seed:User)-[:IN_CROWD]->(:Crowd {crowd_id: $seedCrowdId}) ...
+```
+
+但 **`GraphBuildJob` 根本没有建 `:Crowd` 节点和 `:IN_CROWD` 关系**（前述 9 个阶段只产 `BELONGS_TO/HAS_TASTE/CO_VISIT/CO_TASTE/VIEWED/ORDERED`）。所以这条 HTTP 端点在当前镜像里**必然返回空集**——这是已知限制，不是你填错了 Cypher。
+
+> **怎么实测图扩展延迟 / 扩展比**：请改用 DolphinScheduler 的 `crowd-expand` workflow。它跑的是独立 Java main `CrowdExpandProcedure`，逻辑是**从 HBase 读种子用户 → 对每个种子跑正确的 Cypher（`MATCH (u:User {user_id:$seedId})-[:CO_VISIT*1..2]-(similar:User) ...`）→ 把扩展结果写回 HBase 新 crowd_id**。workflow 日志末尾会打印 `Expansion ratio: X.XX` 和 `Output crowd ID: ...`，这就是图扩展的"实测"数据，请用它的耗时和扩展比填到 §4 的对比表里。
 
 ---
 
@@ -262,4 +275,4 @@ MySQL 后端 `GraphQueryServiceMysqlImpl`（`@Profile("mysql-graph")`）用 `WIT
 
 ## 下一步
 
-图与推荐都跑通后，进入 [实验 7 — 点餐平台与埋点 SDK](02-data-and-tracking.md)，回到数据源头看埋点是怎么写进 `events.log` 的。
+图与推荐都跑通后，进入 [实验 2 · 数据生成与埋点采集（回顾）](02-data-and-tracking.md)，回到数据源头看埋点是怎么写进 `events.log` 的。

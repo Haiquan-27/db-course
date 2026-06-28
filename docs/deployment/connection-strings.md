@@ -20,7 +20,7 @@
 | Neo4j | 公用实例（Community 单 db） | 节点 label / `student_id` 属性 | `:User_t01` 或 `WHERE n.student_id='t01'` |
 | Hive | 公用实例 | 库名 + HDFS 目录 | `t01_ods` / `t01_dws` / `t01_ads` 或 `/db-course/t01/warehouse` |
 | Hive metastore | 公用实例 | 库名 | `hive_metastore_t01` |
-| crowd-api（4 后端实例） | 公用 | — | `crowd-api-{hbase,mysql,mysql-graph,mysql-json}-svc`（neo4j/mongo 走 hbase 实例） |
+| crowd-api（单一实例，应用层选后端） | 公用 | — | `crowd-api-svc:8081`（三维 × 后端标识见 §3） |
 | dining-api / 前端 | 公用 | — | — |
 | DolphinScheduler | 公用 | project 名 | `db-course-t01` |
 | Flink 作业 | 提交公用 YARN | consumer group | `flink-track-etl-t01` |
@@ -51,79 +51,71 @@
 
 ---
 
-## 3. 多 crowd-api 数据库后端实例（公用层）
+## 3. crowd-api 单一实例 + 三维后端（公用层）
 
-公用层部署 **4 个 crowd-api 实例**，每个激活一组 Spring `@Profile`，对应一种数据库后端。前端通过 `X-DB-Backend` header 由 nginx 路由（见 §4）。**注意**：`neo4j` / `mongo` 不是独立实例——这两个二级 profile 随 `crowd-api-hbase` 实例一同激活，nginx 把 `neo4j` / `mongo` header 也路由到 `crowd-api-hbase-svc`（该实例同时装载 `neo4j` / `mongo` profile，按 header 在运行期选用对应 service 实现）。
+公用层只部署 **一个 crowd-api 实例**（helm prod，所有 `@StorageBackend` 实现同时装载，不再用 Spring `@Profile` 分多副本）。**后端选择下沉到应用层**——`StorageBenchmarkInterceptor` 拦截器按 crowd / graph / ad **三个维度**各自独立解析要用的存储后端。nginx 只做转发，不再按 header 路由到不同 Service。
 
-| 数据库后端 | crowd-api 实例 | Spring Profile | Service（公用 ns 内短名） | Service 跨 ns FQDN |
-|-----------|---------------|---------------|--------------------------|---------------------|
-| HBase | `crowd-api-hbase` | `hbase` | `crowd-api-hbase-svc:8081` | `crowd-api-hbase-svc.bigdata-infra-mxk.svc.sspu.local:8081` |
-| MySQL | `crowd-api-mysql` | `mysql` | `crowd-api-mysql-svc:8081` | `crowd-api-mysql-svc.bigdata-infra-mxk.svc.sspu.local:8081` |
-| MySQL graph | `crowd-api-mysql-graph` | `mysql-graph` | `crowd-api-mysql-graph-svc:8081` | `crowd-api-mysql-graph-svc.bigdata-infra-mxk.svc.sspu.local:8081` |
-| MySQL json | `crowd-api-mysql-json` | `mysql-json` | `crowd-api-mysql-json-svc:8081` | `crowd-api-mysql-json-svc.bigdata-infra-mxk.svc.sspu.local:8081` |
-| Neo4j（二级 profile） | 走 `crowd-api-hbase` 实例 | `hbase,neo4j` | `crowd-api-hbase-svc:8081` | `crowd-api-hbase-svc.bigdata-infra-mxk.svc.sspu.local:8081` |
-| Mongo（二级 profile） | 走 `crowd-api-hbase` 实例 | `hbase,mongo` | `crowd-api-hbase-svc:8081` | `crowd-api-hbase-svc.bigdata-infra-mxk.svc.sspu.local:8081` |
+每个维度可选的后端标识（仍是历史名词，便于理解）：
+
+| 维度 | 可选后端标识 | 对应 service 实现（`@StorageBackend(...)`） |
+|------|-------------|------------------------------------------|
+| crowd（人群包查询） | `hbase` / `mysql` | `CrowdQueryServiceHBaseImpl` / `CrowdQueryServiceMysqlImpl` |
+| graph（关系图查询） | `neo4j` / `mysql-graph` | `GraphQueryServiceNeo4jImpl` / `GraphQueryServiceMysqlImpl` |
+| ad（广告创意读取） | `mongo` / `mysql-json` | `AdCreativeReadServiceMongoImpl` / `AdCreativeReadServiceMysqlImpl` |
+
+> **关键**：`neo4j` 不是 crowd 维度的后端，而是 graph 维度；`mongo` 是 ad 维度。三个维度互不耦合，可以在一次请求里同时用 `X-Crowd-Backend: hbase` + `X-Graph-Backend: mysql-graph` + `X-Ad-Backend: mongo`。
+
+| crowd-api 实例 | Service（公用 ns 内短名） | Service 跨 ns FQDN |
+|---------------|--------------------------|---------------------|
+| `crowd-api`（单一） | `crowd-api-svc:8081` | `crowd-api-svc.bigdata-infra-mxk.svc.sspu.local:8081` |
 
 健康检查：
 
 ```bash
-# 在公用 ns Pod 内
-curl http://crowd-api-hbase-svc:8081/actuator/health
-curl http://crowd-api-mysql-svc:8081/actuator/health
-curl http://crowd-api-mysql-graph-svc:8081/actuator/health
-curl http://crowd-api-mysql-json-svc:8081/actuator/health
+# 在公用 ns Pod 内（只有一个 crowd-api-svc）
+curl http://crowd-api-svc:8081/actuator/health
 ```
 
 ---
 
-## 4. 前端数据库后端切换（X-DB-Backend header）+ 全局 ID 机制 {#4-x-db-backend-header-id}
+## 4. 后端切换（X-Crowd-Backend 等 header）+ 全局 ID 机制 {#4-backend-switch}
 
-### 4.1 数据库后端切换
+### 4.1 后端切换机制
 
-crowd-frontend 顶部"数据库后端"选择器（HBase / MySQL / Neo4j / Mongo）→ axios 拦截器给每个请求加 header `X-DB-Backend: <选择>` → nginx-strategy 按 `$http_x_db_backend` 路由到对应 crowd-api 实例。**注意**：`neo4j` / `mongo` 这两个 header 也路由到 `crowd-api-hbase-svc`（该实例同时装载 `neo4j` / `mongo` 二级 profile，按 header 在运行期选用对应 service 实现），不存在独立的 `crowd-api-neo4j` / `crowd-api-mongo` Service。
+crowd-api 是**单一实例**，后端选择由应用层 `StorageBenchmarkInterceptor` 完成，nginx 只做转发。三个维度各有独立请求 header，每个维度按下面优先级解析：
 
-nginx 路由映射表（核心逻辑）：
+1. **显式 header**：`X-Crowd-Backend` / `X-Graph-Backend` / `X-Ad-Backend`（取值见 §3 表）。
+2. **学生默认**：带 `X-Student-Id` 时，从 `DefaultBackendService` 读该学生保存的默认后端。
+3. **公共默认**：所有学生共享的兜底默认。
+4. **内置兜底**：`crowd=hbase`、`graph=neo4j`、`ad=mongo`。
 
-| `X-DB-Backend` header | nginx upstream |
-|----------------------|---------------|
-| `hbase`（或默认） | `crowd-api-hbase-svc:8081` |
-| `mysql` | `crowd-api-mysql-svc:8081` |
-| `mysql-graph` | `crowd-api-mysql-graph-svc:8081` |
-| `mysql-json` | `crowd-api-mysql-json-svc:8081` |
-| `neo4j` | `crowd-api-hbase-svc:8081`（走 hbase 实例的 neo4j profile） |
-| `mongo` | `crowd-api-hbase-svc:8081`（走 hbase 实例的 mongo profile） |
+每个响应都带 `X-Backend`（本次实际用的后端标识，以 crowd 维度为代表）和 `X-Latency-Ms`（本次延迟，毫秒），便于观察对比。
 
-```nginx
-# nginx-strategy 简化示意
-map $http_x_db_backend $crowd_upstream {
-    default       crowd-api-hbase-svc:8081;
-    hbase         crowd-api-hbase-svc:8081;
-    mysql         crowd-api-mysql-svc:8081;
-    mysql-graph   crowd-api-mysql-graph-svc:8081;
-    mysql-json    crowd-api-mysql-json-svc:8081;
-    neo4j         crowd-api-hbase-svc:8081;   # 二级 profile，走 hbase 实例
-    mongo         crowd-api-hbase-svc:8081;   # 二级 profile，走 hbase 实例
-}
-
-server {
-    location /api/ {
-        proxy_pass http://$crowd_upstream;
-        proxy_set_header Host $host;
-        proxy_set_header X-DB-Backend $http_x_db_backend;
-    }
-}
-```
-
-手动测试切换：
+crowd-frontend 顶部选择器调 `POST /admin/storage-default` 修改**学生默认**（带 `X-Student-Id`），后续请求不显式带 header 即走该默认值。
 
 ```bash
-# 通过 nginx 网关访问，带 header 切换后端
-curl -H "X-DB-Backend: hbase"       https://crowd.cdp.bbt.sspu.edu.cn/api/crowd/list
-curl -H "X-DB-Backend: mysql"       https://crowd.cdp.bbt.sspu.edu.cn/api/crowd/list
-curl -H "X-DB-Backend: mysql-graph" https://crowd.cdp.bbt.sspu.edu.cn/api/crowd/list
-curl -H "X-DB-Backend: mysql-json"  https://crowd.cdp.bbt.sspu.edu.cn/api/crowd/list
-curl -H "X-DB-Backend: neo4j"       https://crowd.cdp.bbt.sspu.edu.cn/api/crowd/list
-curl -H "X-DB-Backend: mongo"       https://crowd.cdp.bbt.sspu.edu.cn/api/crowd/list
+# 通过 nginx 网关访问，用显式 header 切换三个维度
+curl -H "X-Student-Id: t01" -H "X-Crowd-Backend: hbase" \
+  "https://crowd.cdp.bbt.sspu.edu.cn/api/crowd/list"
+curl -H "X-Student-Id: t01" -H "X-Crowd-Backend: mysql" \
+  "https://crowd.cdp.bbt.sspu.edu.cn/api/crowd/list"
+curl -H "X-Student-Id: t01" -H "X-Graph-Backend: neo4j" \
+  "https://crowd.cdp.bbt.sspu.edu.cn/api/graph/expand?userId=u1001&depth=2"
+curl -H "X-Student-Id: t01" -H "X-Graph-Backend: mysql-graph" \
+  "https://crowd.cdp.bbt.sspu.edu.cn/api/graph/expand?userId=u1001&depth=2"
+curl -H "X-Student-Id: t01" -H "X-Ad-Backend: mongo" \
+  "https://crowd.cdp.bbt.sspu.edu.cn/api/ad/creative?creativeId=c01"
+curl -H "X-Student-Id: t01" -H "X-Ad-Backend: mysql-json" \
+  "https://crowd.cdp.bbt.sspu.edu.cn/api/ad/creative?creativeId=c01"
+
+# 看响应头里的实际后端 + 延迟
+curl -s -D - -o /dev/null -H "X-Student-Id: t01" -H "X-Crowd-Backend: mysql" \
+  "https://crowd.cdp.bbt.sspu.edu.cn/api/crowd/list" | grep -iE "x-backend|x-latency-ms"
+
+# 改该学生的默认后端（前端选择器内部就是打这个接口）
+curl -X POST -H "Content-Type: application/json" -H "X-Student-Id: t01" \
+  "https://crowd.cdp.bbt.sspu.edu.cn/admin/storage-default" \
+  -d '{"crowd":"mysql","graph":"mysql-graph","ad":"mysql-json"}'
 ```
 
 ### 4.2 全局 ID 机制

@@ -10,7 +10,7 @@
 
 **你将做到**
 
-- 读通 `db-course-flink` 的 `TrackEventEtlJob.java`（Flink 1.12 老式 connector API）核心骨架；
+- 读通 `db-course-flink` 的 `TrackEventEtlJob.java`（老式 connector API）核心骨架；
 - 补全 3 处 `// TODO: 你来填`：反序列化、富化、Sink 路径；
 - 在 DolphinScheduler 运行 `flink-streaming-etl` workflow，观察 Flink 作业在 YARN 上的实时消费行为。
 
@@ -137,6 +137,8 @@ public class EnrichmentFunction implements MapFunction<TrackEvent, TrackEvent> {
 
 > 提示：方法名见 `db-course-flink/.../flink/utils/Ip2CityResolver.java` 与 `UserAgentParser.java`。
 
+> **版本说明（重要）**：本项目 Flink 依赖版本是 **1.13.6**（见 `db-course-flink/pom.xml` 的 `<flink.version>1.13.6</flink.version>`），但**运行镜像**用的是 `flink-hadoop:1.12.7`（见 `deploy/helm/.../tenant` 及 CI 镜像）。也就是说：源码按 1.13.6 编译，部署到 1.12.7 镜像里跑（两者 API 高度兼容，老式 `FlinkKafkaConsumer` 在两个版本都能用）。后续看到"1.12"指的是运行镜像，"1.13.6"指的是 pom 依赖。
+
 ### 3.3 Sink 路径（`TrackEventEtlJob.java` 核心）
 
 HDFS Sink 用的是 **`StreamingFileSink.forRowFormat` + `SimpleStringEncoder`** 写 **JSON 文本**（不是 Parquet bulk writer）。分桶策略是 `DateTimeBucketAssigner("yyyyMMdd/HH")`，与 Hive ODS 的分区 `(dt, hour)` 对齐。请补出 sink 路径与最后一步序列化。
@@ -211,10 +213,12 @@ cleaned.map(TrackEvent::________)
         .addSink(hdfsSink)
         .name("HDFS Sink").uid("hdfs-sink");
 
-env.execute("Track Event ETL Job (Flink 1.12)");
+env.execute("Track Event ETL Job (Flink 1.13.6)");
 ```
 
 > ⚠️ 这段骨架刻意与真实源码一致：用 **`FlinkKafkaConsumer`**（不是新版 `KafkaSource` builder）；Sink 用 **`forRowFormat` + `SimpleStringEncoder`** 写 **JSON 文本**（不是 Parquet bulk writer）。这两点决定了下面的"已知差异"。
+
+> 📝 **关于 checkpoint 模式（以代码为准）**：源码 `TrackEventEtlJob.java` line 47 的注释写着 `AT_LEAST_ONCE for simplicity with local state`，但 **line 49 实际是 `CheckpointingMode.EXACTLY_ONCE`**。注释是早期"先用最简模式跑通"留下的历史遗留错误，**以代码实际值为准：EXACTLY_ONCE**。练习时如果改到 `AT_LEAST_ONCE`，请同步把注释也改对——别再让注释和代码打架。
 
 ### 3.4 自检答案
 
@@ -304,4 +308,4 @@ ODS 有了实时落盘的数据（即使格式不完美），下一步进入 **�
 
 - [实验 4: Spark 人群计算](04-spark-pipeline.md)
 - [数据流全景（架构）](../architecture/data-flow.md)
-- [教程 9: Hive 数据仓库](../architecture/data-flow.md)
+- [Hive 表清单见 `config/hive-ddl.sql` / `architecture/data-flow.md`]

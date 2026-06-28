@@ -47,6 +47,13 @@ ods.t_order        │                                ├─→  ads.ads_crowd_p
 
 **Hive 表清单**（`config/hive-ddl.sql`，共 6 张）：`ods_track_event`（PARQUET）、`dwd_track_event` / `dwd_user_behavior`（ORC）、`dws_user_tag`（ORC，含 RFM/lifecycle/funnel/graph 字段）、`ads_crowd_packet` / `ads_als_rec`（ORC）。本实验直接相关的是 `dws_user_tag` 与 `ads_crowd_packet`。
 
+> 📝 **Hive 库名约定（重要，容易看懵）**：本实验文档里出现的 `dws.dws_user_tag` / `ads.ads_crowd_packet` 等写法，**`dws` / `ads` 实际是 DolphinScheduler 运行时按学生 ID 拼出来的库名**：DS 把 Hive 库设为 `<id>_dws`（DWS 宽表）和 `<id>_ads`（ADS 人群包），ODS 同理是 `<id>_ods`（见 `scripts/dolphinscheduler-orchestrate.py` 的 `get_hive_db_dws/ads/ods`）。换句话说：
+> - 文档/骨架里写的 `dws.dws_user_tag` → 实际跑在 `<id>_dws.dws_user_tag`
+> - 文档/骨架里写的 `ads.ads_crowd_packet` → 实际跑在 `<id>_ads.ads_crowd_packet`
+> - 文档/骨架里写的 `ods.ods_track_event` → 实际跑在 `<id>_ods.ods_track_event`
+>
+> 后面所有 SQL 看到 `dws.` / `ads.` / `ods.` 前缀都按这个规则脑内补学号。`spark-sql`/`beeline` 里直接敲的话要带完整库名（`<id>_dws.dws_user_tag`），否则会报"数据库不存在"。
+
 ---
 
 ## 3. 你的代码任务
@@ -106,6 +113,10 @@ val rfmScored = userRFM
 ```
 
 **判定要点**：分支顺序很重要——按源码顺序从上到下匹配，第一个命中即返回。补 `loyal` 时要避免和已有的 `champions` / `potential_loyal` 冲突。
+
+> 🤔 **思考提示（源码真实逻辑冗余，先想清楚再动手）**：源码里 `loyal`（`r,f,m` 三项均 ≥ 3）这条分支**排在 `potential_loyal`（`r,f` 均 ≥ 3）之前**。问题是：一个用户如果 `r,f,m` 都 ≥ 3，会先被 `loyal` 命中返回；那什么样的用户才会走到 `potential_loyal`？答案是——**几乎没有**（要同时满足 `r,f ≥ 3` 但 `m < 3`，且不被前面几条拦下）。也就是说，真实源码里 `potential_loyal` 这个分支**几乎不可达**，是一处真实的逻辑冗余。
+>
+> 做实验时你可以：① 按源码原样补（接受冗余，对照跑出来 `potential_loyal` 人数几乎为 0）；或者 ② 思考一下"loyal 应该放在哪、potential_loyal 的真实意图是什么"，自己写一版更合理的顺序，并在笔记里记录你改了什么、为什么。两条路都能拿满分，重点是**看懂分支顺序的语义**。
 
 ### 3.3 不需要你写但要知道的部分
 
@@ -223,7 +234,7 @@ kubectl -n bigdata-infra-mxk exec deploy/mysql -- \
    `reversed(crowd_id)` 在前 → 同一个人群包的所有用户在 HBase 上物理连续（前缀扫描高效）；`reversed(user_id)` 在后 → 同一人群包内用户均匀散布到不同 Region，避免热点。
 
 3. **38 种人群类型够用吗？**
-   看 `CrowdComputeJob.scala` 的 `crowdDefs` 全表（8 大类：菜系/口味/餐时 15 种、RFM 5 种、生命周期 4 种、漏斗转化 4 种、时段 2 种、图增强 2 种、地理 1 种、组合 5 种）。思考：为什么要把 RFM 和生命周期拆成两套（一份是连续分数，一份是离散分段）？
+   看 `CrowdComputeJob.scala` 的 `crowdDefs` 全表（按业务维度大致 8 类：菜系/口味/餐时偏好、RFM 分段、生命周期、漏斗转化、时段、图增强、地理、组合——注意这里的"8 类"是文档归纳的业务口径，源码 `category` 字段是每个人群各自一个短代码如 `dinner_spicy` / `rfm_champions`，**未必与这 8 类 1:1 对应**，所以别去硬数"是不是正好 15 种餐时"）。思考：为什么要把 RFM 和生命周期拆成两套（一份是连续分数，一份是离散分段）？
 
 4. **同样的 `crowd_id`，Hive ADS 和 HBase 哪个查询更快？**
    这正是下一个实验要回答的问题。HBase 是为按 RowKey 随机读优化的 KV 存储；Hive ADS 是 OLAP 扫描型存储——它们的查询路径完全不同。
