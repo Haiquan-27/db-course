@@ -43,9 +43,12 @@ public class CrowdMetrics {
         this.meterRegistry = meterRegistry;
 
         // Timer: crowd query latency by backend and operation
+        // label keys 必须与 recordQuery 一致 [component, backend, operation]（Prometheus 一致性）
         this.queryDurationTimer = Timer.builder("crowd_query_duration_seconds")
                 .description("Duration of crowd packet query operations")
                 .tag("component", "crowd-api")
+                .tag("backend", "none")
+                .tag("operation", "none")
                 .publishPercentileHistogram(true)
                 .publishPercentiles(0.5, 0.95, 0.99)
                 .register(meterRegistry);
@@ -54,6 +57,8 @@ public class CrowdMetrics {
         this.exportDurationTimer = Timer.builder("crowd_export_duration_seconds")
                 .description("Duration of crowd packet export operations")
                 .tag("component", "crowd-api")
+                .tag("backend", "none")
+                .tag("format", "none")
                 .publishPercentileHistogram(true)
                 .publishPercentiles(0.5, 0.95, 0.99)
                 .register(meterRegistry);
@@ -62,6 +67,8 @@ public class CrowdMetrics {
         this.exportTotalCounter = Counter.builder("crowd_export_total")
                 .description("Total number of crowd packet exports")
                 .tag("component", "crowd-api")
+                .tag("backend", "none")
+                .tag("format", "none")
                 .register(meterRegistry);
 
         // Gauges for real-time state
@@ -90,6 +97,7 @@ public class CrowdMetrics {
     public void recordQuery(String backend, String operation, long millis) {
         Timer.builder("crowd_query_duration_seconds")
                 .description("Duration of crowd packet query operations")
+                .tag("component", "crowd-api")
                 .tag("backend", backend)
                 .tag("operation", operation)
                 .publishPercentileHistogram(true)
@@ -110,6 +118,7 @@ public class CrowdMetrics {
      */
     public long stopQueryTimer(Timer.Sample sample, String backend, String operation) {
         return sample.stop(Timer.builder("crowd_query_duration_seconds")
+                .tag("component", "crowd-api")
                 .tag("backend", backend)
                 .tag("operation", operation)
                 .publishPercentileHistogram(true)
@@ -125,6 +134,7 @@ public class CrowdMetrics {
     public void recordExport(String backend, String format, long millis, int userCount) {
         Timer.builder("crowd_export_duration_seconds")
                 .description("Duration of crowd packet export operations")
+                .tag("component", "crowd-api")
                 .tag("backend", backend)
                 .tag("format", format)
                 .publishPercentileHistogram(true)
@@ -135,6 +145,7 @@ public class CrowdMetrics {
         Counter.builder("crowd_export_total")
                 .description("Total number of crowd packet exports")
                 .tag("format", format)
+                .tag("component", "crowd-api")
                 .tag("backend", backend)
                 .register(meterRegistry)
                 .increment();
@@ -217,6 +228,7 @@ public class CrowdMetrics {
     public void recordBenchmark(String crowdId, String backend, long millis, int resultCount) {
         Timer.builder("benchmark_query_duration_seconds")
                 .description("Benchmark query duration per backend")
+                .tag("component", "crowd-api")
                 .tag("backend", backend)
                 .tag("crowd_id", crowdId)
                 .publishPercentileHistogram(true)
@@ -235,14 +247,16 @@ public class CrowdMetrics {
         try {
             Timer.builder("benchmark.stress.latency")  // Micrometer appends _seconds for Prometheus
                     .description("Stress test iteration latency")
-                    .tag("backend", backend)
+                    .tag("component", "crowd-api")
+                .tag("backend", backend)
                     .publishPercentileHistogram(true)
                     .publishPercentiles(0.5, 0.95, 0.99)
                     .register(meterRegistry)
                     .record(latencyMs, TimeUnit.MILLISECONDS);
             Counter.builder("benchmark.stress.total")
                     .description("Stress test iterations executed")
-                    .tag("backend", backend)
+                    .tag("component", "crowd-api")
+                .tag("backend", backend)
                     .register(meterRegistry)
                     .increment();
         } catch (Exception e) {

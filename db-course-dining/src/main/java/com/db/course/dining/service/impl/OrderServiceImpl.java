@@ -14,6 +14,7 @@ import com.db.course.dining.mapper.MenuSkuMapper;
 import com.db.course.dining.mapper.OrderItemMapper;
 import com.db.course.dining.mapper.OrderMapper;
 import com.db.course.dining.mapper.RestaurantMapper;
+import com.db.course.dining.monitor.TrackMetrics;
 import com.db.course.dining.service.OrderService;
 import com.db.course.dining.vo.OrderDetailVO;
 import com.db.course.dining.vo.OrderResultVO;
@@ -45,6 +46,7 @@ public class OrderServiceImpl implements OrderService {
     private final MenuSkuMapper menuSkuMapper;
     private final RestaurantMapper restaurantMapper;
     private final SnowflakeIdGenerator snowflakeIdGenerator;
+    private final TrackMetrics trackMetrics;
 
     @Override
     @Transactional
@@ -117,6 +119,9 @@ public class OrderServiceImpl implements OrderService {
         }
 
         log.info("Order created: orderId={}, userId={}, amount={}", orderId, userId, totalAmount);
+
+        trackMetrics.incrementOrder(request.getRestaurantId());
+        trackMetrics.recordOrderAmount(totalAmount.doubleValue());
 
         OrderResultVO result = new OrderResultVO();
         result.setOrderId(orderId);
