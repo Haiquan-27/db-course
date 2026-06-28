@@ -4,6 +4,25 @@
 # 依赖：
 #   - mysql-exporter 需 secrets 补 mysql-exporter-dsn（见 helm templates/secrets.yaml）。
 #   - 部署这三个 exporter Deployment（当前集群未部署，仅清单存在）。
+# ServiceMonitor: Kafka exporter (danielqsj/kafka-exporter, 非 JMX)
+# kafka-exporter-svc label app=kafka-exporter, port metrics(9308)。
+# 不要复用 db-course-kafka SM（那个选 app=kafka 的 broker、port=jmx，broker 无 metrics 端点，scrape 空数据）。
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: db-course-kafka-exporter
+  namespace: bigdata-infra-mxk
+  labels:
+    app: kafka-exporter
+spec:
+  selector:
+    matchLabels:
+      app: kafka-exporter
+  endpoints:
+    - port: metrics
+      path: /metrics
+      interval: 30s
+---
 apiVersion: monitoring.coreos.com/v1
 kind: ServiceMonitor
 metadata:

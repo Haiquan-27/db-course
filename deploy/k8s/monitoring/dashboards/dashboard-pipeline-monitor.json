@@ -595,13 +595,13 @@
         {
           "datasource": "${DS_PROMETHEUS}",
           "editorMode": "code",
-          "expr": "dolphinscheduler_task_status",
-          "legendFormat": "{{status}}",
+          "expr": "sum(rate(ds_api_response_count_total[5m])) by (application)",
+          "legendFormat": "{{application}}",
           "range": true,
           "refId": "A"
         }
       ],
-      "title": "DolphinScheduler 任务状态",
+      "title": "DolphinScheduler API 吞吐 (req/s)",
       "type": "timeseries"
     },
     {

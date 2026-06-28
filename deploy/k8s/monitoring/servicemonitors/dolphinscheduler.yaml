@@ -1,0 +1,19 @@
+# ServiceMonitor: DolphinScheduler API (Spring Boot actuator prometheus)
+# DS 3.x api-server 暴露 /dolphinscheduler/actuator/prometheus（ds_api_response_count_total /
+# executor_queued_tasks / executor_completed_tasks_total 等）。
+# 放 dolphinscheduler ns；kube-prometheus-stack Prometheus selector={} 跨 ns 采集。
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: dolphinscheduler-api
+  namespace: dolphinscheduler
+  labels:
+    app.kubernetes.io/name: dolphinscheduler-api
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: dolphinscheduler-api
+  endpoints:
+    - port: api-port
+      path: /dolphinscheduler/actuator/prometheus
+      interval: 30s

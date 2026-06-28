@@ -650,7 +650,7 @@
         {
           "datasource": "${DS_PROMETHEUS}",
           "editorMode": "code",
-          "expr": "rate(mysql_slow_queries_total[5m])",
+          "expr": "rate(mysql_global_status_slow_queries[5m])",
           "legendFormat": "慢查询",
           "range": true,
           "refId": "A"

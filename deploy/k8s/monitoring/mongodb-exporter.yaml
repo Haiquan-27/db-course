@@ -18,15 +18,28 @@ spec:
       containers:
         - name: mongodb-exporter
           image: percona/mongodb_exporter:0.40.0
+          # URI 走 env MONGODB_URI（percona exporter 支持），从 db-course-secrets 拼带认证。
+          # mongo 开了 auth（MONGO_INITDB_ROOT_USERNAME），无认证 getDiagnosticData/replSetGetStatus 全 Unauthorized。
+          env:
+            - name: MONGODB_USER
+              valueFrom:
+                secretKeyRef: {name: db-course-secrets, key: mongodb-username}
+            - name: MONGODB_PASS
+              valueFrom:
+                secretKeyRef: {name: db-course-secrets, key: mongodb-password}
+            - name: MONGODB_URI
+              value: mongodb://$(MONGODB_USER):$(MONGODB_PASS)@mongodb-svc:27017
           args:
-            - '--mongodb.uri=mongodb://mongodb-svc:27017'
-            - '--collect-all'
+            # 不用 --collect-all（percona 0.40 会因重复 metric MustRegister panic 崩）；
+            # flag 前缀是 --collector.<name>，显式开安全 collector。
+            - '--collector.diagnosticdata'
+            - '--collector.replicasetstatus'
           ports:
             - containerPort: 9216
               name: metrics
           resources:
             requests:
-              cpu: 100m
+              cpu: 125m
               memory: 128Mi
             limits:
               cpu: 500m

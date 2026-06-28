@@ -578,7 +578,7 @@
         {
           "datasource": "${DS_PROMETHEUS}",
           "editorMode": "code",
-          "expr": "sum(kafka_consumer_fetch_manager_records_lag) by (topic)",
+          "expr": "sum(kafka_consumergroup_lag) by (topic)",
           "legendFormat": "{{topic}}",
           "range": true,
           "refId": "A"
