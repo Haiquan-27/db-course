@@ -33,15 +33,19 @@ public class TrackMetrics {
         this.meterRegistry = meterRegistry;
 
         // Counter: total tracking events by event type
+        // 注意: 预注册的 label keys 必须与 incrementTrackEvent 一致 [component, event_type]，
+        // 否则 PrometheusMeterRegistry 因同名 metric label keys 不一致而拒绝输出 increment 的 series
         Counter.builder("track_event_total")
                 .description("Total number of tracking events received")
                 .tag("component", "dining-api")
+                .tag("event_type", "none")
                 .register(meterRegistry);
 
         // Counter: total orders
         Counter.builder("order_created_total")
                 .description("Total number of orders created")
                 .tag("component", "dining-api")
+                .tag("restaurant_id", "none")
                 .register(meterRegistry);
 
         // Gauges
@@ -60,6 +64,7 @@ public class TrackMetrics {
     public void incrementTrackEvent(String eventType) {
         Counter.builder("track_event_total")
                 .description("Total number of tracking events received")
+                .tag("component", "dining-api")
                 .tag("event_type", eventType != null ? eventType : "unknown")
                 .register(meterRegistry)
                 .increment();
@@ -69,12 +74,8 @@ public class TrackMetrics {
      * Increment the track event counter with event type and page.
      */
     public void incrementTrackEvent(String eventType, String pageUrl) {
-        Counter.builder("track_event_total")
-                .description("Total number of tracking events received")
-                .tag("event_type", eventType != null ? eventType : "unknown")
-                .tag("page", pageUrl != null ? pageUrl : "unknown")
-                .register(meterRegistry)
-                .increment();
+        // page 维度忽略：Prometheus 同名 metric 要求 label keys 一致，统一用 [component, event_type]
+        incrementTrackEvent(eventType);
     }
 
     /**
@@ -110,6 +111,7 @@ public class TrackMetrics {
     public void incrementOrder(String restaurantId) {
         Counter.builder("order_created_total")
                 .description("Total number of orders created")
+                .tag("component", "dining-api")
                 .tag("restaurant_id", restaurantId != null ? restaurantId : "unknown")
                 .register(meterRegistry)
                 .increment();
