@@ -218,6 +218,7 @@ public class CrowdController {
         }
         List<CrowdMeta> list = crowdMetaMapper.selectCrowdMetaList(offset, size);
         crowdMetrics.setCrowdCount(total);   // 更新 crowd_total_count gauge（面板用）
+        crowdMetrics.setActiveUsers(total); // crowd_active_users 近似（人群包数据按用户维度近似活跃数）
         return ApiResponse.ok(PageResult.of(total, list));
     }
 
