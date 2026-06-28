@@ -60,7 +60,7 @@ public class TrackMetrics {
     public void incrementTrackEvent(String eventType) {
         Counter.builder("track_event_total")
                 .description("Total number of tracking events received")
-                .tag("event_type", eventType)
+                .tag("event_type", eventType != null ? eventType : "unknown")
                 .register(meterRegistry)
                 .increment();
     }
@@ -71,7 +71,7 @@ public class TrackMetrics {
     public void incrementTrackEvent(String eventType, String pageUrl) {
         Counter.builder("track_event_total")
                 .description("Total number of tracking events received")
-                .tag("event_type", eventType)
+                .tag("event_type", eventType != null ? eventType : "unknown")
                 .tag("page", pageUrl != null ? pageUrl : "unknown")
                 .register(meterRegistry)
                 .increment();
@@ -95,7 +95,7 @@ public class TrackMetrics {
     public void recordTrackEventProcessing(String eventType, long millis) {
         Timer.builder("track_event_process_duration_seconds")
                 .description("Processing duration for track events")
-                .tag("event_type", eventType)
+                .tag("event_type", eventType != null ? eventType : "unknown")
                 .publishPercentileHistogram(true)
                 .publishPercentiles(0.5, 0.95, 0.99)
                 .register(meterRegistry)

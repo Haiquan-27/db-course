@@ -4,6 +4,7 @@ import com.db.course.common.dto.TrackEventRequest;
 import com.db.course.common.entity.SnowflakeIdGenerator;
 import com.db.course.common.entity.TrackEvent;
 import com.db.course.common.utils.JsonUtils;
+import com.db.course.dining.monitor.TrackMetrics;
 import com.db.course.dining.service.TrackService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -32,11 +33,13 @@ public class TrackServiceImpl implements TrackService {
     private static final Logger TRACK_LOGGER = LoggerFactory.getLogger("TRACK_LOGGER");
 
     private final SnowflakeIdGenerator snowflakeIdGenerator;
+    private final TrackMetrics trackMetrics;
 
     @Override
     public String receiveEvent(TrackEventRequest request) {
         String eventId = snowflakeIdGenerator.nextIdStr("e_");
         logEvent(request, eventId);
+        trackMetrics.incrementTrackEvent(request.getEventType());
         return eventId;
     }
 
@@ -47,6 +50,7 @@ public class TrackServiceImpl implements TrackService {
             String eventId = snowflakeIdGenerator.nextIdStr("e_");
             ids.add(eventId);
             logEvent(request, eventId);
+            trackMetrics.incrementTrackEvent(request.getEventType());
         }
         return ids;
     }
