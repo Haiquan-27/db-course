@@ -173,13 +173,13 @@
         {
           "datasource": "${DS_PROMETHEUS}",
           "editorMode": "code",
-          "expr": "avg(flink_taskmanager_job_task_buffers_inPoolUsage) > bool 0.8",
-          "legendFormat": "反压状态",
+          "expr": "flink_jobmanager_job_lastCheckpointDuration",
+          "legendFormat": "checkpoint 耗时(ms)",
           "range": true,
           "refId": "A"
         }
       ],
-      "title": "Flink 反压",
+      "title": "Flink Checkpoint 耗时(ms)",
       "type": "stat"
     },
     {
@@ -357,13 +357,13 @@
         {
           "datasource": "${DS_PROMETHEUS}",
           "editorMode": "code",
-          "expr": "rate(flink_taskmanager_job_task_numRecordsInPerSecond[5m])",
-          "legendFormat": "Records/s",
+          "expr": "rate(flink_jobmanager_job_numberOfCompletedCheckpoints[5m])",
+          "legendFormat": "checkpoint/s",
           "range": true,
           "refId": "A"
         }
       ],
-      "title": "Flink 记录处理速率",
+      "title": "Flink Checkpoint 完成速率",
       "type": "timeseries"
     },
     {
