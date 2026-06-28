@@ -1,6 +1,7 @@
 package com.db.course.crowd.service;
 
 import com.db.course.common.config.StorageContext;
+import com.db.course.crowd.monitor.CrowdMetrics;
 import com.db.course.crowd.service.hbase.CrowdQueryServiceHBaseImpl;
 import com.db.course.crowd.service.mysql.CrowdQueryServiceMysqlImpl;
 import org.junit.jupiter.api.*;
@@ -11,7 +12,8 @@ import static org.junit.jupiter.api.Assertions.*;
 class CrowdQueryRouterTest {
     CrowdQueryService hbase = mock(CrowdQueryServiceHBaseImpl.class);
     CrowdQueryService mysql = mock(CrowdQueryServiceMysqlImpl.class);
-    CrowdQueryRouter router = new CrowdQueryRouter(List.of(hbase, mysql));
+    CrowdMetrics crowdMetrics = mock(CrowdMetrics.class);   // recordQuery/Export 等空实现，不影响路由断言
+    CrowdQueryRouter router = new CrowdQueryRouter(List.of(hbase, mysql), crowdMetrics);
 
     @AfterEach void clear(){ StorageContext.clear(); }
 
