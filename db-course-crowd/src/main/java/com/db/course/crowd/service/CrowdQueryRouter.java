@@ -33,7 +33,7 @@ public class CrowdQueryRouter extends BackendRouter<CrowdQueryService> implement
     }
     @Override public List<String> exportCrowdUsers(String crowdId) {
         long t0 = System.currentTimeMillis();
-        List<String> users;
+        List<String> users = null;
         try { users = pick().exportCrowdUsers(crowdId); }
         finally { long ms = System.currentTimeMillis() - t0;
                   crowdMetrics.recordExport(StorageContext.getCrowdBackend(), "ids", ms, users != null ? users.size() : 0); }
