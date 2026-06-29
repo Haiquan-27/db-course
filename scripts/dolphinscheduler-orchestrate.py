@@ -953,7 +953,7 @@ SPARK_JAR=hdfs://10.100.1.114:9000/db-course/t01/jars/db-course-spark-1.0.0.jar
 echo "=== Running TagExtractionJob for dt=$DT ==="
 $SPARK_HOME/bin/spark-submit $SPARK_YARN_BASE \
   --class com.db.course.spark.TagExtractionJob \
-  $SPARK_JAR --dt $DT --hive-db {get_hive_db_dws()} --ods-db {get_hive_db_ods()} --student-id {SID}
+  $SPARK_JAR --dt $DT --hive-db {get_hive_db_dws()} --ods-db {get_hive_db_ods()} --dwd-db {get_hive_db_dwd()} --student-id {SID}
 echo "TagExtractionJob completed (exit=$?)"
 '''
 

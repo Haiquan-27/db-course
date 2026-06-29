@@ -131,7 +131,7 @@ device_type=mobile, os_type=ios, dt=20260625
 
 1. 登录 DolphinScheduler：`http://dolphinscheduler.bbt.sspu.edu.cn/dolphinscheduler`，进入你的 project `db-course-<id>`。
 2. 找到 `tag-extraction` workflow（cron 每日 `02:30`），点 **运行**；想补历史日期就在参数里改 `dt`。
-3. 在"任务实例"页看日志，应能看到 `[TagExtractionJob] ods_track_event dt=<dt> has N records.` 以及末尾 `[TagExtractionJob] Verified: M rows in dws_user_tag for dt=<dt>`。
+3. 在"任务实例"页看日志，应能看到 `[TagExtractionJob] dwd_track_event dt=<dt> has N records.` 以及末尾 `[TagExtractionJob] Verified: M rows in dws_user_tag for dt=<dt>`。
 
 ### 5.2 查表验证
 

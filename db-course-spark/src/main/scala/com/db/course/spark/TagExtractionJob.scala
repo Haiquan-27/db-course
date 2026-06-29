@@ -26,6 +26,7 @@ object TagExtractionJob {
     val dt = parsedArgs("--dt")
     val hiveDb = parsedArgs.getOrElse("--hive-db", "dws")
     val odsDb = parsedArgs.getOrElse("--ods-db", "ods")
+    val dwdDb = parsedArgs.getOrElse("--dwd-db", "dwd")
     // Target MySQL for t_job_run_stats write (db_course_crowd_<id>). Optional.
     val mysqlUrl = parsedArgs.getOrElse("--mysql-url", "")
     val mysqlUser = parsedArgs.getOrElse("--mysql-user", "root")
@@ -56,7 +57,7 @@ object TagExtractionJob {
       // =====================================================================
       // Step 1: Read source tables
       // =====================================================================
-      trackEvents = readTrackEvents(spark, odsDb, dt)
+      trackEvents = readTrackEvents(spark, dwdDb, dt)
       restaurants = readRestaurants(spark, odsDb)
       menuItems = readMenuItems(spark, odsDb)
       val orders = readOrders(spark, odsDb, dt)
@@ -164,9 +165,9 @@ object TagExtractionJob {
       // =====================================================================
       val outputRows = writeUserTags(spark, userTags, hiveDb, dt)
 
-      // Input rows = ods_track_event partition size for this dt.
+      // Input rows = dwd_track_event partition size for this dt.
       val inputRows = spark.sql(
-        s"SELECT COUNT(*) AS cnt FROM ${odsDb}.ods_track_event WHERE dt = '$dt'"
+        s"SELECT COUNT(*) AS cnt FROM ${dwdDb}.dwd_track_event WHERE dt = '$dt'"
       ).collect()(0).getLong(0)
 
       println(s"[TagExtractionJob] Successfully completed for dt=$dt")
@@ -234,19 +235,19 @@ object TagExtractionJob {
 
     // Check ODS partition
     val count = spark.sql(
-      s"SELECT COUNT(*) AS cnt FROM ${odsDb}.ods_track_event WHERE dt = '$dt'"
+      s"SELECT COUNT(*) AS cnt FROM ${dwdDb}.dwd_track_event WHERE dt = '$dt'"
     ).select("cnt").as[Long].first()
 
-    require(count > 0, s"ods_track_event has 0 records for dt=$dt. " +
+    require(count > 0, s"dwd_track_event has 0 records for dt=$dt. " +
       s"Check if Flink ETL has completed writing data for this partition.")
-    println(s"[TagExtractionJob] ods_track_event dt=$dt has $count records.")
+    println(s"[TagExtractionJob] dwd_track_event dt=$dt has $count records.")
   }
 
   // ==========================================================================
   // Data readers
   // ==========================================================================
 
-  private def readTrackEvents(spark: SparkSession, odsDb: String, dt: String): DataFrame = {
+  private def readTrackEvents(spark: SparkSession, dwdDb: String, dt: String): DataFrame = {
     spark.sql(
       s"""
          |SELECT
@@ -260,10 +261,10 @@ object TagExtractionJob {
          |  os_type,
          |  extra_data,
          |  event_time,
-         |  hour,
+         |  hour(event_time) AS hour,
          |  city,
          |  district
-         |FROM ${odsDb}.ods_track_event
+         |FROM ${dwdDb}.dwd_track_event
          |WHERE dt = '$dt'
          |""".stripMargin
     )
