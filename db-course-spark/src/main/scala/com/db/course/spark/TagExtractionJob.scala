@@ -52,7 +52,7 @@ object TagExtractionJob {
 
     try {
       // Validate Hive table existence
-      validateHiveTables(spark, odsDb, dt)
+      validateHiveTables(spark, dwdDb, dt)
 
       // =====================================================================
       // Step 1: Read source tables
@@ -230,7 +230,7 @@ object TagExtractionJob {
   // Validation
   // ==========================================================================
 
-  private def validateHiveTables(spark: SparkSession, odsDb: String, dt: String): Unit = {
+  private def validateHiveTables(spark: SparkSession, dwdDb: String, dt: String): Unit = {
     import spark.implicits._
 
     // Check ODS partition
