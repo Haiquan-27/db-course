@@ -186,11 +186,11 @@ crowd-frontend-build:
 # ---------- 上传 Spark/Neo4j JAR 到 HDFS ----------
 upload-jars-to-hdfs:
   stage: build
-  image: curlimages/curl:latest
+  image: alpine:latest
   dependencies:
     - backend-build
   before_script:
-    - apk add --no-cache python3
+    - apk add --no-cache curl python3
   script:
     - |
       HDFS_WEB="http://10.100.1.114:9870/webhdfs/v1"
