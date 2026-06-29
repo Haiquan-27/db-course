@@ -4,10 +4,11 @@ DolphinScheduler Orchestration Script for DB Course Big Data Pipeline
 
 Sets up the complete big data workflow in DolphinScheduler:
   1. Creates MySQL datasource
-  2. Creates process definitions (workflows) — 10 independent workflows,
+  2. Creates process definitions (workflows) — 11 independent workflows,
      each triggerable separately for granular rerun capability:
        init-hive-tables    — Hive DDL (manual)
        kafka-to-ods        — KafkaToOdsJob on YARN (daily 02:00)
+       dwd-build           — DwdJob on YARN (daily 02:20)
        tag-extraction      — TagExtractionJob on YARN (daily 02:30)
        crowd-compute       — CrowdComputeJob on YARN (daily 03:00)
        neo4j-graph-build   — GraphBuildJob via $JAVA_HOME/bin/java -jar (daily 03:00)
@@ -164,6 +165,9 @@ def get_flink_group_id():
 
 def get_hive_db_ods():
     return f"{SID}_ods" if SID else "ods"
+
+def get_hive_db_dwd():
+    return f"{SID}_dwd" if SID else "dwd"
 
 def get_hive_db_dws():
     return f"{SID}_dws" if SID else "dws"
@@ -865,6 +869,60 @@ echo "MySQLToOdsJob completed (exit=$?)"
 
 
 # ============================================================
+# Workflow 3.5: dwd-build  (DwdJob on YARN, daily 02:20 — ODS→DWD 明细清洗)
+# ============================================================
+
+def create_dwd_build_workflow():
+    """Create the ODS→DWD cleansing workflow (DwdJob on YARN).
+
+    Reads raw track events from the ODS layer, applies field-level cleansing
+    (de-duplication, null/encoding fixes, normalization) and writes the
+    DWD-level fact table consumed by downstream DWS/ADS jobs.
+    """
+    print("\n=== Creating dwd-build Workflow ===")
+
+    codes = gen_task_codes(1)
+
+    yarn_base = spark_yarn_base(executor_instances=2, executor_cores=2,
+                                executor_memory="4g", driver_memory="2g")
+
+    dwd_build_shell = rf'''#!/bin/bash
+set -e
+export JAVA_HOME=/opt/java/openjdk
+export SPARK_HOME=/opt
+DT=$(date +%Y%m%d)
+
+{_SPARK_LOG4J_SHELL}
+
+SPARK_JAR=hdfs://10.100.1.114:9000/db-course/{SID}/jars/db-course-spark-1.0.0.jar
+
+{yarn_base}
+
+echo "=== Running DwdJob for dt=$DT ==="
+$SPARK_HOME/bin/spark-submit $SPARK_YARN_BASE \
+  --class com.db.course.spark.DwdJob \
+  $SPARK_JAR \
+  --dt $DT --ods-db {get_hive_db_ods()} --dwd-db {get_hive_db_dwd()} --student-id {SID}
+echo "DwdJob completed (exit=$?)"
+'''
+
+    tasks = [
+        make_shell_task(codes[0], "dwd_build", dwd_build_shell, retry_times=1, retry_interval=10),
+    ]
+
+    task_relations = [make_start_relation(codes[0])]
+    locations = [make_location(codes[0], 200, 100)]
+
+    return create_process_definition(
+        name="dwd-build",
+        description=f"ODS→DWD: DwdJob on YARN, 清洗 {get_hive_db_ods()}.ods_track_event 写入 {get_hive_db_dwd()}.dwd_track_event",
+        task_relations=task_relations,
+        task_definitions=tasks,
+        locations=locations,
+    )
+
+
+# ============================================================
 # Workflow 4: tag-extraction  (TagExtractionJob on YARN, daily 02:30)
 # ============================================================
 
@@ -1508,7 +1566,7 @@ def main():
     # Step 2: Create datasource
     create_mysql_datasource()
 
-    # Step 3: Create all 10 workflows
+    # Step 3: Create all 11 workflows
     print("\n=== Creating Process Definitions (Workflows) ===")
 
     workflows = {}
@@ -1522,6 +1580,9 @@ def main():
 
     wf = create_mysql_to_ods_dim_workflow()
     if wf: workflows["mysql-to-ods-dim"] = wf
+
+    wf = create_dwd_build_workflow()
+    if wf: workflows["dwd-build"] = wf
 
     wf = create_tag_extraction_workflow()
     if wf: workflows["tag-extraction"] = wf
@@ -1566,6 +1627,7 @@ def main():
         schedule_map = {
             "kafka-to-ods":       "0 0 2 * * ?",     # 02:00 daily
             "mysql-to-ods-dim":   "10 0 2 * * ?",    # 02:10 daily (after kafka-to-ods)
+            "dwd-build":          "20 0 2 * * ?",    # 02:20 daily (after mysql-to-ods-dim, before tag-extraction)
             "tag-extraction":     "0 30 2 * * ?",    # 02:30 daily
             "crowd-compute":      "0 0 3 * * ?",     # 03:00 daily
             "neo4j-graph-build":  "0 0 3 * * ?",     # 03:00 daily (parallel with crowd-compute)
@@ -1598,6 +1660,7 @@ def main():
     print("\n  Schedules:")
     print("    - kafka-to-ods:       Every day at 02:00 (Asia/Shanghai)")
     print("    - mysql-to-ods-dim:   Every day at 02:10 (Asia/Shanghai)")
+    print("    - dwd-build:          Every day at 02:20 (Asia/Shanghai)")
     print("    - tag-extraction:     Every day at 02:30 (Asia/Shanghai)")
     print("    - crowd-compute:      Every day at 03:00 (Asia/Shanghai)")
     print("    - neo4j-graph-build:  Every day at 03:00 (Asia/Shanghai)")

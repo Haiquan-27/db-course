@@ -21,20 +21,22 @@ flowchart LR
 
 ## 你要做什么
 
-1. **填 pipeline 代码** —— 在 Spark / Flink 作业里按 I/O 要求补全核心算子（每个实验给出骨架和 `// TODO: 你来填`）。
+1. **构建管道** —— 按每个实验给的 I/O spec（输入表 schema / 输出表 schema），在自己的 fork 里**从零写**该阶段的 Spark / Flink job（仓库里的真实 job 是参考答案，写完对照）。
 2. **运行** —— 在 DolphinScheduler（`http://dolphinscheduler.bbt.sspu.edu.cn/dolphinscheduler`）运行对应 workflow。**jar 已由 CI 流水线自动打包并上传**，你不用打包、不用部署。
-3. **观察对比** —— 切换数据库后端（HBase / MySQL / Neo4j / Mongo …），看同一业务在不同存储上的延迟与表达力。**这是本课程的核心目标。**
+3. **观察对比** —— 切换数据库后端（HBase / MySQL / Neo4j / Mongo …），看同一业务在不同存储上的延迟与表达力（贯穿各实验的观察点）。
 
-## 6 个实验（按顺序做）
+## 8 个实验（按管道顺序）
 
-| # | 实验 | 你将学到 |
+| # | 实验 | 你将构建 / 学到 |
 |---|------|---------|
-| 1 | [系统全貌与环境上手](tutorial/01-overview.md) | 系统在做什么、你的数据在哪、如何用 DolphinScheduler 跑作业 |
-| 2 | [数据生成与埋点采集](tutorial/02-data-and-tracking.md) | 行为 → 埋点 → Kafka；数据形态与真实性 |
-| 3 | [实时管道（Flink）](tutorial/03-flink-pipeline.md) | Kafka → HDFS/Hive；流式 ETL 与 exactly-once |
-| 4 | [批处理管道（Spark）](tutorial/04-spark-pipeline.md) | ODS → 人群包/标签；38 种人群类型 |
-| 5 | [存储后端性能对比 ⭐](tutorial/05-backend-compare.md) | **核心**：同一业务在 HBase / MySQL / Neo4j / Mongo 的性能差异 |
-| 6 | [图扩展与推荐（进阶）](tutorial/06-graph-and-rec.md) | Neo4j vs MySQL 递归 CTE；ALS 推荐两后端 |
+| 1 | [上手与环境](tutorial/01-overview.md) | 管道全貌、你的数据在哪、如何用 DolphinScheduler 跑作业 |
+| 2 | [数据生成与埋点](tutorial/02-data-source.md) | 行为 → 埋点 → Kafka；TrackEvent 21 字段（数据源头） |
+| 3 | [Flink 消费程序](tutorial/03-flink-consumer.md) | Kafka → ODS；流式 ETL 与 exactly-once |
+| 4 | [Spark ODS 落地](tutorial/04-spark-ods.md) | Kafka/MySQL → Hive ODS（批落地 + 维表） |
+| 5 | [Spark DWD 明细层](tutorial/05-spark-dwd.md) | ODS → DWD；去重 / 校验 / 类型规范 |
+| 6 | [Spark DWS 标签层](tutorial/06-spark-dws.md) | DWD → 标签宽表；RFM / 漏斗 / 生命周期 |
+| 7 | [Spark ADS 人群包](tutorial/07-spark-ads.md) | DWS → 人群包（38 种）；HBase vs MySQL |
+| 8 | [图扩展与推荐（进阶）](tutorial/08-graph-rec.md) | Neo4j N度 vs MySQL 递归 CTE；ALS 推荐 |
 
 ## 参考
 

@@ -114,6 +114,10 @@
     ║     MySQL t_restaurant/menu_item/t_order                 ║
     ║     → Hive ODS 同名维表 (ORC)                            ║
     ║                                                          ║
+    ║   任务 B2: DwdJob (明细清洗 ODS→DWD)                     ║
+    ║     Hive ODS ods_track_event → DWD dwd_track_event       ║
+    ║     (去重 event_id + 校验 + event_time→TIMESTAMP)        ║
+    ║                                                          ║
     ║   任务 C: TagExtractionJob (标签提取)                     ║
     ║     Hive ODS (事件+维表) → DWS dws_user_tag              ║
     ║     (用户画像: 菜系/口味/价格/频次/场景/设备)              ║

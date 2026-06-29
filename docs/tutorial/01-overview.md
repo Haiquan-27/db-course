@@ -1,6 +1,6 @@
-# 实验 1：系统全貌与环境上手
+# 实验 1 · 系统全貌与环境上手
 
-> 这是**第一个实验**——首页极简说明之后，5 分钟内完成"看懂系统在做什么、找到自己的数据、跑通一个作业"。
+> **第一个实验——5 分钟上手**：看懂整条大数据管道在做什么、找到自己按 ID 隔离的数据、在 DolphinScheduler 里跑通一个作业。本实验**无代码任务**，只做"观察 + 验证"。
 
 ---
 
@@ -8,46 +8,57 @@
 
 完成本实验后，你将：
 
-1. 用 **一句话 + 一张数据流图** 理解整个平台在做什么。
-2. 知道自己的环境**已就绪**，自己的数据按 `<id>` **隔离在哪几个存储里**。
-3. 学会在 **DolphinScheduler 里找到并运行**一个 workflow（作业）。
-4. 用 **一条命令 / 一个 curl** 查到"我的数据"。
+1. 用 **一段话 + 一张管道地图** 理解整个平台在做什么。
+2. 知道自己的环境**已就绪**，数据按 `<id>` 隔离在哪几个存储里。
+3. 明白**学生只做两件事**：按 I/O spec 写管道 job + 切换 header 观察不同 DB 后端性能。
+4. 学会在 **DolphinScheduler 里找到并运行**一个 workflow，并用 **curl + `X-Student-Id`** 查到"我的数据"。
 
 ### 你将观察到什么
 
-- 系统全景图里 12 种中间件如何串联，你的 ID 如何在库名/表名/topic/目录上体现。
-- 在 DolphinScheduler 运行 `crowd-compute` workflow 后，自己的 MySQL/HBase 里冒出人群包数据。
-- 同一条 `curl /api/crowd/list`，带不同的 `X-Crowd-Backend` / `X-Graph-Backend` / `X-Ad-Backend` header，由 crowd-api 内的应用层拦截器选用不同后端，响应头 `X-Backend` / `X-Latency-Ms` 直接给出本次用的后端和延迟。
+- 管道地图里数据如何从埋点一路流到人群包/推荐/广告。
+- 在 DolphinScheduler 运行 workflow 后，自己的 MySQL/HBase 里冒出数据。
+- 同一条 `curl /api/crowd/list`，带不同的 `X-Crowd-Backend` header，由 **crowd-api 单实例 + `StorageBenchmarkInterceptor`** 选用不同后端，响应头 `X-Backend` / `X-Latency-Ms` 直接给出本次后端与延迟。
 
 ---
 
-## 2. 背景与 I/O
+## 2. 背景与管道地图
 
-**一句话**：点餐平台（系统 A）产生用户行为埋点，经过大数据管道（Kafka → Flink/Spark）清洗计算后，把"人群包"写到 4 种数据库后端，广告平台（系统 B）查询这些人群包做精准投放。
-
-完整数据流图与每一段的代码出处见 [架构 · 数据流全景](../architecture/data-flow.md)——本篇不再重复，下面只给出与"上手"相关的最小示意：
+**一段话**：点餐平台（系统 A）产生用户行为埋点 → Kafka → Flink 实时清洗 → Spark 批处理（ODS → DWD → DWS → ADS）→ 图/推荐 → 写入多种 DB 后端 → 广告平台（系统 B）的 crowd-api 按请求 header 选用不同后端查询人群包做精准投放。完整架构与每段代码出处见 [架构 · 数据流全景](../architecture/data-flow.md)，下面只给出与本系列相关的最小示意：
 
 ```mermaid
 flowchart LR
-    A["点餐平台<br/>dining-api<br/>→ events.log"] --> B["Kafka<br/>track-raw-<id>"]
-    B --> C["Flink ETL<br/>+ Spark 批处理"]
-    C --> D["HBase / MySQL / Neo4j / MongoDB<br/>(按 <id> 隔离)"]
-    D --> E["crowd-api（单一实例）<br/>应用层拦截器按 header 选后端"]
-    E --> F["crowd-frontend<br/>切换后端对比"]
+    A["数据生成<br/>data-generator"] --> B["dining-api<br/>写 events.log"]
+    B --> C["Flume sidecar<br/>→ Kafka track-raw-&#60;id&#62;"]
+    C --> D["Flink ETL<br/>streaming ETL"]
+    D --> E["Spark ODS<br/>原始落地"]
+    E --> F["Spark DWD<br/>明细层"]
+    F --> G["Spark DWS<br/>汇总层"]
+    G --> H["Spark ADS<br/>人群包/标签"]
+    H --> I["图/推荐<br/>Neo4j + ALS"]
+    I --> J["crowd-api<br/>单实例 + 拦截器"]
+    J --> K["crowd-frontend<br/>切后端对比"]
 ```
 
-**你的 I/O**：
+每层对应的 job（仓库里的真实代码是**参考答案**，你在自己的 fork 里按 I/O spec 从零写）：
 
-- **输入**：你的学生 ID（如 `t01`），决定所有数据的命名隔离。
-- **输出**：运行 workflow 后落库的"我的数据" + 一条确认数据存在的查询结果。
+| 层 | 仓库参考 job | 输入 → 输出 |
+|----|-------------|------------|
+| 数据生成 | `scripts/data-generator/master-coordinator.js` | seed/ + profiles.yml → MySQL + Kafka |
+| Flink 实时 | `db-course-flink` `TrackEtlJob` | Kafka `track-raw-<id>` → HDFS Parquet + Redis + MySQL |
+| Spark ODS | `db-course-spark` `OdsJob` | Parquet → Hive `<id>_ods` |
+| Spark DWD | `db-course-spark` `DwdJob` | ODS → Hive `<id>_dwd` |
+| Spark DWS | `db-course-spark` `DwsJob` | DWD → Hive `<id>_dws` |
+| Spark ADS | `db-course-spark` `CrowdComputeJob` | DWS → HBase `crowd:<id>_packet` + MySQL `t_crowd_meta` |
+| 图/推荐 | `db-course-neo4j` / Spark ALS | DWS → Neo4j `:User_<id>` + HBase `als_rec` |
+| 查询服务 | `db-course-crowd` crowd-api | 多后端 → HTTP（按 header 路由） |
 
 ---
 
-## 3. 我的资源（按 `<id>` 隔离）
+## 3. 你的环境已就绪
 
-> 教师已经为公用集群（namespace `bigdata-infra-mxk`）预部署了全部中间件，并按 `<id>` 给你建好了命名资源。**你不需要部署、不需要打包**——jar 由 CI（`.gitlab-ci.yml`）打包，由 `dolphinscheduler-orchestrate.py` 注册成 workflow 并上传到 HDFS。
+> 教师已为公用集群（namespace `bigdata-infra-mxk`）预部署全部中间件，并按 `<id>` 给你建好命名资源。**你不需要部署、不需要打包**——jar 由 CI（`.gitlab-ci.yml`）打包，注册成 workflow 上传到 HDFS。
 
-把下表的 `<id>` 换成你的 ID（如 `t01`）就是你自己的资源：
+把下表 `<id>` 换成你的学号（如 `t01`）就是你的资源：
 
 | 组件 | 隔离方式 | 你的资源（id=`t01`） |
 |------|---------|---------------------|
@@ -55,9 +66,9 @@ flowchart LR
 | HBase | 表前缀 | `crowd:t01_tag` / `crowd:t01_packet` |
 | Kafka | topic | `track-raw-t01` / `track-clean-t01` |
 | HDFS | 目录 | `/db-course/t01/` |
-| Hive | 库名 | `t01_ods` / `t01_dws` / `t01_ads`（首次跑作业时自动建） |
+| Hive | 库名 | `t01_ods` / `t01_dwd` / `t01_dws` / `t01_ads`（首次跑作业时自动建） |
 | MongoDB | db | `db_t01` |
-| Neo4j | label / `student_id` 属性 | `:User_t01` 或 `WHERE n.student_id='t01'` |
+| Neo4j | label / 属性 | `:User_t01` 或 `WHERE n.student_id='t01'` |
 | Redis | key 前缀 | `track:counter:total:t01:20260626` |
 | DolphinScheduler | project | `db-course-t01` |
 | Flink | consumer group | `flink-track-etl-t01` |
@@ -66,62 +77,56 @@ flowchart LR
 
 ---
 
-## 4. 运行与验证
+## 4. 学生只做两件事
 
-### 4.1 登录 DolphinScheduler
+**第一件：按 I/O spec 从零写管道 job**（实验 2~6 的核心）。每篇实验给出"输入 → 输出"的明确 spec，你在自己的 fork 里实现；仓库里的真实 job 是参考答案，对照学习。
+
+**第二件：切换 header 观察不同 DB 后端性能**。crowd-api 是**单一实例**，内部 `StorageBenchmarkInterceptor` 按三个维度独立路由：
+
+- `X-Crowd-Backend` → `hbase` / `mysql`（人群包查询）
+- `X-Graph-Backend` → `neo4j` / `mysql-graph`（图扩展）
+- `X-Ad-Backend` → `mongo` / `mysql-json`（广告创意）
+
+后端选型由 `@StorageBackend` 注解标记（**不是** Spring `@Profile`，也**不存在 4 个 crowd-api 实例**）。每个响应回写 `X-Backend`（本次用的后端）和 `X-Latency-Ms`（本次延迟），后续实验就是反复切这些 header，量化对比。
+
+---
+
+## 5. 运行与验证
+
+### 5.1 登录 DolphinScheduler
 
 1. 浏览器打开 **http://dolphinscheduler.bbt.sspu.edu.cn/dolphinscheduler**
-2. 用你的学生账号登录（账号 `student-<id>`，由教师 onboarding 时创建）。
-3. 切换到你的 project **`db-course-<id>`**（左上角项目选择器）。
+2. 用学生账号登录（账号 `student-<id>`，由教师 onboarding 时创建）。
+3. 左上角项目选择器切到 **`db-course-<id>`**。
 
-> project 里已经有 10 个由教师预置的 workflow，全部按 `<id>` 参数化好了。
+> project 里已有教师预置的若干 workflow，全部按 `<id>` 参数化。
 
-### 4.2 运行一个 workflow
+### 5.2 找到并运行一个 workflow
 
-在 **工作流定义**（Workflow Definition）页找到 `crowd-compute`，点 **运行**（Run）。
+在 **工作流定义**（Workflow Definition）页找到 `crowd-compute`，点 **运行**（Run）。它会：
 
-这个 workflow 会：
-
-1. 读 Kafka `track-raw-<id>` 的事件数据。
-2. 在公用 YARN 上跑 `CrowdComputeJob`（Spark），算出人群包。
+1. 读 Hive `<id>_dws` 的汇总数据；
+2. 在公用 YARN 上跑 `CrowdComputeJob`（Spark），算出人群包；
 3. 把结果写到 **MySQL `db_course_crowd_<id>.t_crowd_meta`** 和 **HBase `crowd:<id>_packet`**。
 
-等状态变成 **成功**（Success），通常 2~5 分钟。
+等状态变 **成功**（通常 2~5 分钟）。
 
-### 4.3 查"我的数据"
+### 5.3 用 curl 查"我的数据"
 
-下面任选一条即可看到刚落库的人群包：
-
-**MySQL**（查人群包元数据行数）：
+crowd-api 走 nginx 网关，**无 `/api/v1` 前缀**；`<id>` 通过 header 传，后端通过 header 切：
 
 ```bash
-kubectl -n bigdata-infra-mxk exec deploy/mysql -- \
-  mysql -uroot -p"$(kubectl -n bigdata-infra-mxk exec deploy/mysql -- printenv MYSQL_ROOT_PASSWORD)" \
-  db_course_crowd_t01 -e \
-  "SELECT crowd_id, user_count, create_time FROM t_crowd_meta ORDER BY create_time DESC LIMIT 5;"
-```
-
-**HBase**（看人群包的 rowKey 采样）：
-
-```bash
-kubectl -n bigdata-infra-mxk exec deploy/hbase-master -- bash -c '
-  echo "scan \"crowd:t01_packet\", {LIMIT => 3}" | hbase shell -n'
-```
-
-**crowd-api**（直接打 API 看人群包列表——注意**无 `/api/v1` 前缀**，`<id>` 通过 header 传）：
-
-```bash
-# 通过 nginx 网关，带 X-Student-Id 隔离数据，带 X-Crowd-Backend 切换人群查询后端
+# 列人群包：X-Student-Id 隔离数据，X-Crowd-Backend 选后端
 curl -s -H "X-Student-Id: t01" -H "X-Crowd-Backend: mysql" \
   "https://crowd.cdp.bbt.sspu.edu.cn/api/crowd/list?page=1&size=5" \
   | python3 -m json.tool
 ```
 
-成功标志：`/api/crowd/list` 返回非空 `records`，MySQL `t_crowd_meta` 有行，HBase scan 有 rowKey——**这就是"我的数据"，已经按 `<id>` 与其他同学完全隔离**。
+成功标志：返回非空 `records`——**这就是"我的数据"，已按 `<id>` 与其他同学完全隔离**。
 
-### 4.4 切换后端看一眼（不写代码）
+### 5.4 切后端看一眼（不写代码）
 
-crowd-api 是**单一实例**，但内部按三个维度（crowd / graph / ad）独立切后端。把上面 curl 的 `X-Crowd-Backend` 换成 `hbase` 再跑一次，对比返回——同一条人群包，分别从 HBase 和 MySQL 取出来，**响应头 `X-Backend` 直接告诉你这次用了哪个后端、`X-Latency-Ms` 给出延迟**：
+把 `X-Crowd-Backend` 换成 `hbase` 再跑一次，对比响应头里的 `X-Backend` / `X-Latency-Ms`：
 
 ```bash
 for b in hbase mysql; do
@@ -132,18 +137,18 @@ for b in hbase mysql; do
 done
 ```
 
-> 后端切换的完整机制（三维 × 后端标识、学生默认、`POST /admin/storage-default`）见 [连接串 §4](../deployment/connection-strings.md)。后续实验的核心就是**反复切这些 header，观察不同数据库在自己擅长/不擅长场景下的延迟与表达力差异**。
+> 后端切换的完整机制（三维 × 后端标识、学生默认、`POST /admin/storage-default`）见 [连接串 §4](../deployment/connection-strings.md)。
 
 ---
 
-## 5. 观察与思考
+## 6. 观察与思考
 
-- 同一个 `crowd-compute` workflow，为什么最后会同时落到 MySQL **和** HBase？两种存储各自擅长什么？（提示：关系查询 vs. 高吞吐点查。）
-- 同一个 `X-Crowd-Backend: neo4j` 不会切换 crowd 查询的存储——`neo4j` 属于 graph 维度。三维（crowd/graph/ad）分别由哪些后端承担？（提示：见 [连接串 §3](../deployment/connection-strings.md)。）
-- 你的数据隔离是"物理隔离"还是"命名隔离"？如果另一位同学的 ID 是 `li_si`，你的 `t01` 库和他会互相污染吗？
+- 同一个 `crowd-compute` workflow，为什么最后同时落到 MySQL **和** HBase？两种存储各自擅长什么？（提示：关系查询 vs. 高吞吐点查。）
+- `X-Crowd-Backend: neo4j` 不会切换 crowd 查询的存储——`neo4j` 属于 graph 维度。三维（crowd/graph/ad）分别由哪些后端承担？
+- 你的数据隔离是"物理隔离"还是"命名隔离"？另一位同学 ID 是 `li_si`，你的 `t01` 库会和他互相污染吗？
 
 ---
 
 ## 下一步
 
-环境就绪、数据可见、API 可通——进入 [实验 2：数据库对比实验](02-data-and-tracking.md)，正式动手对比 HBase / MySQL / Neo4j / MongoDB 在人群包场景下的性能差异。
+环境就绪、数据可见、API 可通——进入 [实验 2 · 数据生成与埋点](02-data-source.md)，从管道的数据源头开始：理解埋点事件结构、调 profile 看数据量。

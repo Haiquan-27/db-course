@@ -44,12 +44,14 @@ theme:
 nav:
   - 首页: index.md
   - 教学实验:
-    - 实验1 系统全貌与环境上手: tutorial/01-overview.md
-    - 实验2 数据生成与埋点采集: tutorial/02-data-and-tracking.md
-    - 实验3 实时管道 (Flink): tutorial/03-flink-pipeline.md
-    - 实验4 批处理管道 (Spark): tutorial/04-spark-pipeline.md
-    - 实验5 存储后端性能对比: tutorial/05-backend-compare.md
-    - 实验6 图扩展与推荐 (进阶): tutorial/06-graph-and-rec.md
+    - 实验1 上手与环境: tutorial/01-overview.md
+    - 实验2 数据生成与埋点: tutorial/02-data-source.md
+    - 实验3 Flink 消费程序: tutorial/03-flink-consumer.md
+    - 实验4 Spark ODS 落地: tutorial/04-spark-ods.md
+    - 实验5 Spark DWD 明细层: tutorial/05-spark-dwd.md
+    - 实验6 Spark DWS 标签层: tutorial/06-spark-dws.md
+    - 实验7 Spark ADS 人群包: tutorial/07-spark-ads.md
+    - 实验8 图扩展与推荐 (进阶): tutorial/08-graph-rec.md
   - 参考:
     - 数据流全景(架构): architecture/data-flow.md
     - 中间件连接串: deployment/connection-strings.md
