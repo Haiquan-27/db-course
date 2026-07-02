@@ -33,6 +33,13 @@ const HOURLY_WEIGHTS = [
   0.50, 0.55, 0.45, 0.30, 0.20, 0.10, // 18-23
 ];
 
+/**
+ * 保底流量：凌晨（0-5 点）原始权重仅 0.01~0.02，几乎是峰值的 1%，导致夜间 Kafka/管道
+ * 几乎无数据、监控面板断流。用此下限把有效权重抬高——effectiveWeight = max(weight, MIN)，
+ * 即使在最冷门的小时也至少有 MIN 比例的并发在产流。可用 --min-weight 覆盖。
+ */
+const MIN_HOURLY_WEIGHT_DEFAULT = 0.15;
+
 /** Journey templates with Markov states and transition probabilities. */
 const JOURNEY_TEMPLATES = [
   {
@@ -755,6 +762,8 @@ class RealtimeSimulator {
     this.anonymousRatio = opts.anonymousRatio ?? 0.99;
     this.studentId = opts.studentId || '';
     this.adminPort = opts.adminPort || 0;
+    // 保底流量下限（凌晨等冷门时段的有效权重地板）
+    this.minWeight = Math.max(0, Math.min(1, opts.minWeight != null ? opts.minWeight : MIN_HOURLY_WEIGHT_DEFAULT));
     this.mysqlHost = opts.mysqlHost || 'mysql-svc';
     this.mysqlPort = opts.mysqlPort || 3306;
     this.mysqlUser = opts.mysqlUser || 'root';
@@ -782,6 +791,7 @@ class RealtimeSimulator {
     console.log(`  Sim users:    ${chalk.cyan(this.simUsers)}`);
     console.log(`  Anon ratio:   ${chalk.cyan(`${(this.anonymousRatio * 100).toFixed(0)}%`)}`);
     console.log(`  Student-Id:   ${chalk.cyan(this.studentId || '(none)')}`);
+    console.log(`  Min weight:   ${chalk.cyan(this.minWeight)} ${chalk.gray('(凌晨保底有效权重地板)')}`);
     if (this.adminPort > 0) console.log(`  Admin port:   ${chalk.cyan(this.adminPort)}\n`);
 
     // 1. Load restaurants from MySQL
@@ -852,6 +862,8 @@ class RealtimeSimulator {
       orders: eng.orders ?? 0,
       errors: eng.errors ?? this.stats.errors,
       studentId: this.studentId,
+      minWeight: this.minWeight,
+      hourWeight: Math.max(HOURLY_WEIGHTS[new Date().getHours()] ?? 0, this.minWeight),
     };
   }
 
@@ -1011,7 +1023,7 @@ class RealtimeSimulator {
     while (this.running) {
       // Check circadian target — sleep if above target
       const hour = new Date().getHours();
-      const weight = HOURLY_WEIGHTS[hour];
+      const weight = Math.max(HOURLY_WEIGHTS[hour], this.minWeight);
       const targetActive = Math.max(1, Math.round(this.concurrency * weight));
 
       // If too many workers active, this worker sleeps longer
@@ -1043,7 +1055,7 @@ class RealtimeSimulator {
       if (!this.running) { clearInterval(interval); return; }
       const s = this.engine?.stats || {};
       const hour = new Date().getHours();
-      const weight = HOURLY_WEIGHTS[hour];
+      const weight = Math.max(HOURLY_WEIGHTS[hour], this.minWeight);
       const target = Math.max(1, Math.round(this.concurrency * weight));
       process.stdout.write(
         `\r  ${chalk.cyan(new Date().toLocaleTimeString())} ` +
@@ -1107,6 +1119,7 @@ function main() {
     .option('--mysql-user <user>', 'MySQL user', 'root')
     .option('--mysql-password <pwd>', 'MySQL password', 'dbcourse123')
     .option('--student-id <id>', 'X-Student-Id header value (which student to stress)', '')
+    .option('--min-weight <f>', '保底流量：每小时有效权重下限（凌晨冷门时段地板，0-1）', '0.15')
     .option('--admin-port <port>', 'Enable admin API server on this port (0=off)', '0')
     .parse(process.argv);
 
@@ -1124,6 +1137,7 @@ function main() {
     mysqlUser: opts.mysqlUser,
     mysqlPassword: opts.mysqlPassword,
     studentId: opts.studentId,
+    minWeight: parseFloat(opts.minWeight),
     adminPort,
   });
 
