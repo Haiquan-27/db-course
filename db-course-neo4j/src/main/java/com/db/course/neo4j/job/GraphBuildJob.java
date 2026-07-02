@@ -533,9 +533,10 @@ public class GraphBuildJob {
         // GROUP BY over ~1M users' orders runs for hours. co-visit edges only need
         // a meaningful subgraph, which the top-K active users provide.
         String activeUsersSubquery =
-                " (SELECT user_id FROM t_order " +
-                "  WHERE status = 'completed' " +
-                "  GROUP BY user_id ORDER BY COUNT(*) DESC LIMIT " + maxGraphUsers + ") ";
+                " (SELECT user_id FROM (" +
+                "   SELECT user_id FROM t_order WHERE status = 'completed' " +
+                "   GROUP BY user_id ORDER BY COUNT(*) DESC LIMIT " + maxGraphUsers +
+                " ) AS active_users) ";
         String sql = "SELECT o1.user_id AS user_id1, " +
                 "o2.user_id AS user_id2, " +
                 "o1.restaurant_id AS common_restaurant, " +
@@ -789,7 +790,9 @@ public class GraphBuildJob {
                 row.put("userId", rs.getString("user_id"));
                 row.put("restaurantId", rs.getString("restaurant_id"));
                 row.put("count", rs.getInt("cnt"));
-                row.put("totalSpend", rs.getBigDecimal("total_spend"));
+                // SUM(actual_amount) returns BigDecimal, which the Neo4j driver
+                // can't serialize — convert to double (was: rs.getBigDecimal).
+                row.put("totalSpend", rs.getDouble("total_spend"));
                 row.put("lastTime", rs.getString("last_time"));
                 batch.add(row);
 

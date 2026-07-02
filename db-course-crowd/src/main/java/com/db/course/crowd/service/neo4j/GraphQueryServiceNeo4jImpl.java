@@ -56,13 +56,17 @@ public class GraphQueryServiceNeo4jImpl implements GraphQueryService {
 
         String relationshipPattern = buildRelationshipPattern(expandType);
 
-        // Cypher: find users in seed crowd, then traverse to similar users
+        // Cypher: find users in seed crowd, then traverse to similar users.
+        // depth & limit are INLINED via String.format — Neo4j does NOT accept
+        // parameters in a variable-length relationship range (*1..$depth) nor in
+        // LIMIT ($limit), which throws a Cypher syntax error. seedCrowdId stays a
+        // real parameter (property value) to avoid injection.
         String cypher = String.format(
                 "MATCH (seed:User)-[:IN_CROWD]->(:Crowd {crowd_id: $seedCrowdId}) " +
-                "MATCH (seed)-[r:%s*1..$depth]-(similar:User) " +
+                "MATCH (seed)-[r:%s*1..%d]-(similar:User) " +
                 "RETURN DISTINCT similar.user_id AS user_id, similar.device_id AS device_id " +
-                "LIMIT $limit",
-                relationshipPattern);
+                "LIMIT %d",
+                relationshipPattern, depth, limit);
 
         List<CrowdUserVO> users = new ArrayList<>();
 
@@ -73,9 +77,7 @@ public class GraphQueryServiceNeo4jImpl implements GraphQueryService {
             try (Transaction tx = session.beginTransaction()) {
                 Result result = tx.run(cypher,
                         org.neo4j.driver.Values.parameters(
-                                "seedCrowdId", seedCrowdId,
-                                "depth", depth,
-                                "limit", limit));
+                                "seedCrowdId", seedCrowdId));
 
                 while (result.hasNext()) {
                     Record record = result.next();
