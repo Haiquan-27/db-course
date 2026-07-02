@@ -455,8 +455,15 @@ flowchart LR
     DINING["dining-api + flume"]
     NGINX["nginx 网关 (仅转发)"]
     CROWD["crowd-api (单一实例, 全后端 bean 同载)"]
-    MYSQL[(MySQL)] REDIS[(Redis)] MONGO[(MongoDB)] NEO[(Neo4j)]
-    HDFS[HDFS] KAFKA[Kafka] HBASE[HBase] ZK[ZooKeeper] DS[DolphinScheduler]
+    MYSQL[(MySQL)]
+    REDIS[(Redis)]
+    MONGO[(MongoDB)]
+    NEO[(Neo4j)]
+    HDFS[HDFS]
+    KAFKA[Kafka]
+    HBASE[HBase]
+    ZK[ZooKeeper]
+    DS[DolphinScheduler]
   end
   subgraph Student["学生资源 (公用 ns 内, 按 <id> 命名隔离)"]
     direction TB

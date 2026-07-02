@@ -64,10 +64,10 @@
 flowchart LR
     P["profiles.yml<br/>+ seed/"] --> G["data-generator<br/>master-coordinator.js"]
     G -->|"HTTP POST<br/>/api/v1/track/batch"| D["dining-api"]
-    D -->|"mysql2 / JPA"| M["MySQL<br/>db_course_dining_&#60;id&#62;"]
+    D -->|"mysql2 / JPA"| M["MySQL<br/>db_course_dining_⟨id⟩"]
     D -->|"@TrackEventLog AOP<br/>+ Logback"| L["events.log<br/>/var/log/db-course/track/"]
     L -->|"Spooldir Source<br/>64MB 滚动"| F["Flume sidecar"]
-    F -->|"File Channel<br/>→ Kafka Sink"| K["Kafka<br/>track-raw-&#60;id&#62; 16 分区"]
+    F -->|"File Channel<br/>→ Kafka Sink"| K["Kafka<br/>track-raw-⟨id⟩ 16 分区"]
 ```
 
 各环节职责：

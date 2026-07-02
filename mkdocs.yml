@@ -71,7 +71,11 @@ markdown_extensions:
       custom_fences:
         - name: mermaid
           class: mermaid
-          format: !!python/name:pymdownx.superfences.fence_code_format
+          # fence_div_format 输出 <div class="mermaid">…</div>（而非 <pre><code>）。
+          # readthedocs 主题会加载 highlight.js 扫描所有 <pre><code> 自动高亮，
+          # 会把 mermaid 源码当 CSS 误判并改写 <code> 内部，导致 mermaid 读到带
+          # hljs span 的脏文本而抛 "No diagram type detected"。div 不被 hljs 处理。
+          format: !!python/name:pymdownx.superfences.fence_div_format
   - pymdownx.highlight:
       anchor_linenums: true
       line_spans: __span

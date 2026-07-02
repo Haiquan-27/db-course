@@ -28,7 +28,7 @@
 ```mermaid
 flowchart LR
     A["数据生成<br/>data-generator"] --> B["dining-api<br/>写 events.log"]
-    B --> C["Flume sidecar<br/>→ Kafka track-raw-&#60;id&#62;"]
+    B --> C["Flume sidecar<br/>→ Kafka track-raw-⟨id⟩"]
     C --> D["Flink ETL<br/>streaming ETL"]
     D --> E["Spark ODS<br/>原始落地"]
     E --> F["Spark DWD<br/>明细层"]
