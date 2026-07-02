@@ -785,60 +785,63 @@ object ALSRecJob {
           |VALUES (?, ?, ?, ?, ?, ?, ?, ?)
           |""".stripMargin
 
-      // Collect recommendations to the driver. The recommendation set is
-      // (numUsers x topN) and is already materialised in recsDF; for typical
-      // teaching-scale inputs (≤ a few hundred k rows) this fits driver memory
-      // and the batched insert dominates wall time, not the collect.
-      val rows = recsDF.select(
+      // IMPORTANT: do NOT collect() recsDF to the driver. At teaching scale this
+      // is ~(numUsers × topN) rows — ~10^7 for the current dataset — and pulling
+      // them all into the 4g driver OOMs the job right after the ~10-min ALS
+      // training (this is the als-rec workflow's daily failure). Write per
+      // partition from the executors instead: each partition opens its own JDBC
+      // connection and batch-inserts. The driver `conn` above is only used for
+      // the idempotent CREATE TABLE + partition wipe.
+      val insertSqlLocal = insertSql
+      val batchSizeLocal = batchSize
+      val dtLocal = dt
+      val mysqlUrlLocal = mysqlUrl
+      val mysqlUserLocal = mysqlUser
+      val mysqlPassLocal = mysqlPass
+
+      recsDF.select(
           "user_key", "restaurant_id", "predicted_rating",
           "rank", "data_source", "model_version", "rec_gen_date"
-        ).collect()
-
-      var pstmt: PreparedStatement = null
-      try {
-        pstmt = conn.prepareStatement(insertSql)
-        var inBatch = 0
-
-        rows.foreach { row =>
-          val userId = row.getAs[String]("user_key")
-          val restaurantId = row.getAs[String]("restaurant_id")
-          // ALS predicted_rating is a float in the model; cast to Double for DOUBLE col.
-          val predictedRating = row.getAs[Double]("predicted_rating")
-          val rank = row.getAs[Int]("rank")
-          val dataSource = Option(row.getAs[String]("data_source")).orNull
-          val modelVersion = Option(row.getAs[String]("model_version")).orNull
-          val recGenDate = Option(row.getAs[String]("rec_gen_date")).orNull
-
-          pstmt.setString(1, userId)
-          pstmt.setString(2, restaurantId)
-          pstmt.setDouble(3, predictedRating)
-          pstmt.setInt(4, rank)
-          pstmt.setString(5, dataSource)
-          pstmt.setString(6, modelVersion)
-          pstmt.setString(7, recGenDate)
-          pstmt.setString(8, dt)
-          pstmt.addBatch()
-          inBatch += 1
-
-          if (inBatch >= batchSize) {
-            val r = pstmt.executeBatch()
-            conn.commit()
-            totalInserted += r.count(_ > 0)
-            pstmt.clearBatch()
-            inBatch = 0
+        ).foreachPartition { (iter: Iterator[org.apache.spark.sql.Row]) =>
+          var pconn: JdbcConnection = null
+          var ps: PreparedStatement = null
+          try {
+            pconn = DriverManager.getConnection(mysqlUrlLocal, mysqlUserLocal, mysqlPassLocal)
+            pconn.setAutoCommit(false)
+            ps = pconn.prepareStatement(insertSqlLocal)
+            var n = 0
+            while (iter.hasNext) {
+              val row = iter.next()
+              ps.setString(1, row.getAs[String]("user_key"))
+              ps.setString(2, row.getAs[String]("restaurant_id"))
+              // ALS predicted_rating is a float in the model; cast to Double for DOUBLE col.
+              ps.setDouble(3, row.getAs[Double]("predicted_rating"))
+              ps.setInt(4, row.getAs[Int]("rank"))
+              ps.setString(5, Option(row.getAs[String]("data_source")).orNull)
+              ps.setString(6, Option(row.getAs[String]("model_version")).orNull)
+              ps.setString(7, Option(row.getAs[String]("rec_gen_date")).orNull)
+              ps.setString(8, dtLocal)
+              ps.addBatch()
+              n += 1
+              if (n >= batchSizeLocal) {
+                ps.executeBatch()
+                pconn.commit()
+                ps.clearBatch()
+                n = 0
+              }
+            }
+            if (n > 0) {
+              ps.executeBatch()
+              pconn.commit()
+            }
+          } finally {
+            if (ps != null) try { ps.close() } catch { case _: Exception => }
+            if (pconn != null)
+              try { pconn.setAutoCommit(true); pconn.close() } catch { case _: Exception => }
           }
         }
 
-        if (inBatch > 0) {
-          val r = pstmt.executeBatch()
-          conn.commit()
-          totalInserted += r.count(_ > 0)
-        }
-
-        println(s"[ALSRecJob] ads_als_rec backfill done: rows~=$totalInserted for dt=$dt")
-      } finally {
-        if (pstmt != null) try { pstmt.close() } catch { case _: Exception => }
-      }
+      println(s"[ALSRecJob] ads_als_rec backfill done (foreachPartition) for dt=$dt")
     } catch {
       case e: Exception =>
         // Whole-step failure (e.g. can't reach MySQL, permission denied):
