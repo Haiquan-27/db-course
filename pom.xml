@@ -33,7 +33,12 @@
         <mybatis-spring-boot.version>3.0.3</mybatis-spring-boot.version>
 
         <!-- Big data versions -->
-        <scala.version>2.13.8</scala.version>
+        <!-- Scala 2.12 (NOT 2.13): the Spark runtime image apache/spark:3.5.0 ships
+             Scala 2.12, and Spark's <:< evidence is scala.Predef.<:< in 2.12 (vs the
+             top-level scala.<:< that only exists in 2.13). A 2.13-compiled jar throws
+             NoClassDefFoundError: scala/<:< on the 2.12 runtime. Keep all spark/kafka
+             artifacts on _2.12 to match. -->
+        <scala.version>2.12.18</scala.version>
         <spark.version>3.5.6</spark.version>
         <flink.version>1.12.7</flink.version>
         <hadoop.version>3.3.6</hadoop.version>

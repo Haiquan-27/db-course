@@ -766,7 +766,7 @@ SPARK_JAR=hdfs://10.100.1.114:9000/db-course/t01/jars/db-course-spark-1.0.0.jar
 
 echo "=== Running KafkaToOdsJob for dt=$DT ==="
 $SPARK_HOME/bin/spark-submit $SPARK_YARN_BASE \
-  --packages org.apache.spark:spark-sql-kafka-0-10_2.13:3.5.6 \
+  --packages org.apache.spark:spark-sql-kafka-0-10_2.12:3.5.6 \
   --conf spark.jars.ivy=/tmp/ivy \
   --class com.db.course.spark.KafkaToOdsJob \
   $SPARK_JAR \
