@@ -93,6 +93,8 @@ crowd-api 是**单一实例**，后端选择由应用层 `StorageBenchmarkInterc
 
 crowd-frontend 顶部选择器调 `POST /admin/storage-default` 修改**学生默认**（带 `X-Student-Id`），后续请求不显式带 header 即走该默认值。
 
+> **前端入口（带截图）**：点餐前端「选择本次后端」框（本次会话具体值 header）、点餐前端顶栏「默认后端」（公共默认，控制数据生成器等无 header 流量）、广告平台顶栏「数据库后端对比」（按学生默认，控制压测目标）、广告平台「压测控制」页（留空学生 ID = 压测老师的无前缀表）。详见 [前端后端切换 UI](../architecture/frontend-backend-switch.md)。
+
 ```bash
 # 通过 nginx 网关访问，用显式 header 切换三个维度
 curl -H "X-Student-Id: t01" -H "X-Crowd-Backend: hbase" \

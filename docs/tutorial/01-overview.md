@@ -89,6 +89,8 @@ flowchart LR
 
 后端选型由 `@StorageBackend` 注解标记（**不是** Spring `@Profile`，也**不存在 4 个 crowd-api 实例**）。每个响应回写 `X-Backend`（本次用的后端）和 `X-Latency-Ms`（本次延迟），后续实验就是反复切这些 header，量化对比。
 
+> **前端怎么切？** 点餐前端进主界面前有「选择本次后端」框（本次会话生效）、顶栏有「默认后端」（控制数据生成器等无 header 流量）；广告平台顶栏有「数据库后端对比」（按学生控制压测落到哪个后端）、还有「压测控制」页（留空学生 ID = 压测老师的无前缀表）。四个入口各管什么、截图示意见 [参考 · 前端后端切换 UI](../architecture/frontend-backend-switch.md)。
+
 ---
 
 ## 5. 运行与验证

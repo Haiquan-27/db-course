@@ -14,7 +14,10 @@
       <p>并发：{{ status.activeJourneys }} | QPS：{{ status.qps }} | 已完成旅程：{{ status.journeys }}</p>
       <p>错误数：{{ status.errors }}</p>
     </div>
-    <p class="hint">启动后，生成器以该学生 ID 产流，crowd-api 按学生在切换器里设的默认路由，压垮对应实现。</p>
+    <p class="hint">
+      填学生 ID：生成器带 <code>X-Student-Id</code> 产流，crowd-api 按该学生在顶栏切换器（DbBackendTabs）里设的默认路由，压垮对应实现。<br/>
+      <strong>留空学生 ID</strong>：生成器不带 <code>X-Student-Id</code>，crowd-api 走【公共默认】后端、dining-api 写【固定库】——即压测<strong>老师的无前缀表</strong>（不带 <code>&lt;id&gt;</code> 前缀的表）。
+    </p>
   </div>
 </template>
 
@@ -29,8 +32,12 @@ const running = ref(false)
 const status = ref(null)
 let timer = null
 async function start() {
-  if (!sid.value) { ElMessage.warning('填学生 ID'); return }
-  try { await startStress(sid.value); running.value = true; ElMessage.success('已启动'); refresh() }
+  // 学生 ID 可留空：留空时生成器不带 X-Student-Id，crowd-api 走【公共默认】后端、
+  // dining-api 写【固定库】——即压测老师的无前缀表（不带 <id> 前缀的表）。
+  // 填了 ID 则压该学生按切换器（顶栏 DbBackendTabs）设定的默认后端实现。
+  const id = (sid.value || '').trim()
+  const target = id || '老师/公共表（无 <id> 前缀）'
+  try { await startStress(id); running.value = true; ElMessage.success(`已启动压测 → ${target}`); refresh() }
   catch (e) { ElMessage.error('启动失败') }
 }
 async function stop() {

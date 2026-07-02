@@ -17,7 +17,10 @@ export function startAdminServer(sim, port) {
   app.post('/start', async (req, res) => {
     try {
       const { studentId, qps } = req.body || {};
-      if (studentId) sim.setStudentId(studentId);
+      // 显式传 studentId（含空串）才覆盖：空串 = 不归属任何学生 → 压测老师的
+      // 无前缀表（crowd-api 走公共默认、dining-api 走固定库）。undefined 表示调用方
+      // 未指定，保持原值。旧实现 `if (studentId)` 把空串当"不设"，会残留上一次的学生 ID。
+      if (studentId !== undefined) sim.setStudentId(studentId);
       if (qps) sim.setQps(qps);
       // Kick off the worker loop in the background — runLoop resolves only when
       // sim.running flips to false, so we must NOT await it here (would hang the
@@ -41,7 +44,7 @@ export function startAdminServer(sim, port) {
 
   app.post('/config', (req, res) => {
     const { studentId, qps, concurrency } = req.body || {};
-    if (studentId) sim.setStudentId(studentId);
+    if (studentId !== undefined) sim.setStudentId(studentId);
     if (qps) sim.setQps(qps);
     if (concurrency) sim.concurrency = concurrency;
     res.json({ ok: true, status: sim.getStatus() });
