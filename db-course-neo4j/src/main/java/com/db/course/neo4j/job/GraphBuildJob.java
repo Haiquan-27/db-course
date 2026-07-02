@@ -70,16 +70,21 @@ public class GraphBuildJob {
     private final String neo4jUser;
     private final String neo4jPassword;
     private final String mysqlUrl;
+    /** Cap on the number of "active" users used to build CO_VISIT/CO_TASTE edges.
+     *  Without this, Phase 6 (self-join) and Phase 7 (O(n²) cosine) run over ALL
+     *  ~1M users and hang for hours until killed. */
+    private final int maxGraphUsers;
 
     private Driver neo4jDriver;
 
     public GraphBuildJob(String dt, String neo4jUri, String neo4jUser,
-                         String neo4jPassword, String mysqlUrl) {
+                         String neo4jPassword, String mysqlUrl, int maxGraphUsers) {
         this.dt = dt;
         this.neo4jUri = neo4jUri;
         this.neo4jUser = neo4jUser;
         this.neo4jPassword = neo4jPassword;
         this.mysqlUrl = mysqlUrl;
+        this.maxGraphUsers = maxGraphUsers > 0 ? maxGraphUsers : 3000;
     }
 
     // ========================================================================
@@ -94,11 +99,12 @@ public class GraphBuildJob {
         String neo4jUser = parseArg(args, "--neo4j-user", "neo4j");
         String neo4jPassword = parseArg(args, "--neo4j-password", "neo4j");
         String mysqlUrl = parseArg(args, "--mysql-url", "jdbc:mysql://localhost:3306/db_course?user=root&password=root");
+        int maxGraphUsers = parseIntArg(args, "--max-graph-users", 3000);
 
-        log.info("Arguments: dt={}, neo4jUri={}, neo4jUser={}, mysqlUrl={}",
-                dt, neo4jUri, neo4jUser, mysqlUrl);
+        log.info("Arguments: dt={}, neo4jUri={}, neo4jUser={}, mysqlUrl={}, maxGraphUsers={}",
+                dt, neo4jUri, neo4jUser, mysqlUrl, maxGraphUsers);
 
-        GraphBuildJob job = new GraphBuildJob(dt, neo4jUri, neo4jUser, neo4jPassword, mysqlUrl);
+        GraphBuildJob job = new GraphBuildJob(dt, neo4jUri, neo4jUser, neo4jPassword, mysqlUrl, maxGraphUsers);
 
         try {
             job.run();
@@ -117,6 +123,14 @@ public class GraphBuildJob {
             }
         }
         return defaultValue;
+    }
+
+    private static int parseIntArg(String[] args, String key, int defaultValue) {
+        try {
+            return Integer.parseInt(parseArg(args, key, String.valueOf(defaultValue)));
+        } catch (NumberFormatException e) {
+            return defaultValue;
+        }
     }
 
     // ========================================================================
@@ -514,8 +528,14 @@ public class GraphBuildJob {
         log.info("=== Phase 6: Building CO_VISIT edges ===");
         Instant phaseStart = Instant.now();
 
-        // Query MySQL: find pairs of users who ordered from the same restaurant
-        // Use a self-join on t_order to find co-visit pairs
+        // Query MySQL: find pairs of users who ordered from the same restaurant.
+        // BOUND to the top-K most active users — without this bound the self-join +
+        // GROUP BY over ~1M users' orders runs for hours. co-visit edges only need
+        // a meaningful subgraph, which the top-K active users provide.
+        String activeUsersSubquery =
+                " (SELECT user_id FROM t_order " +
+                "  WHERE status = 'completed' " +
+                "  GROUP BY user_id ORDER BY COUNT(*) DESC LIMIT " + maxGraphUsers + ") ";
         String sql = "SELECT o1.user_id AS user_id1, " +
                 "o2.user_id AS user_id2, " +
                 "o1.restaurant_id AS common_restaurant, " +
@@ -524,7 +544,10 @@ public class GraphBuildJob {
                 "JOIN t_order o2 ON o1.restaurant_id = o2.restaurant_id " +
                 "  AND o1.user_id < o2.user_id " +
                 "WHERE o1.status = 'completed' AND o2.status = 'completed' " +
-                "GROUP BY o1.user_id, o2.user_id, o1.restaurant_id";
+                "  AND o1.user_id IN " + activeUsersSubquery +
+                "  AND o2.user_id IN " + activeUsersSubquery +
+                "GROUP BY o1.user_id, o2.user_id, o1.restaurant_id " +
+                "LIMIT 500000";
 
         int total = 0;
         try (Connection mysql = DriverManager.getConnection(mysqlUrl);
@@ -603,7 +626,14 @@ public class GraphBuildJob {
 
         // Step 2: Compute pairwise cosine similarity and create edges.
         // Iterate over unique user pairs (avoid duplicate symmetric comparisons).
+        // BOUND to top-K users: O(n²) over the full user set (≈10¹¹ pairs) hangs
+        // for hours; capping keeps it ~K²/2 (e.g. 4.5M for K=3000).
         List<String> userIds = new ArrayList<>(userTasteVectors.keySet());
+        if (userIds.size() > maxGraphUsers) {
+            log.info("  Capping CO_TASTE candidates from {} to top-{} (by taste-vector order)",
+                    userIds.size(), maxGraphUsers);
+            userIds = userIds.subList(0, maxGraphUsers);
+        }
         int edgesCreated = 0;
         List<Map<String, Object>> edgeBatch = new ArrayList<>(BATCH_SIZE);
 
