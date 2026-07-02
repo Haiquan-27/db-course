@@ -84,6 +84,11 @@ spec:
                 configMapKeyRef:
                   name: db-course-config
                   key: hbase-zk-quorum
+            - name: HBASE_NAMESPACE
+              value: default
+            - name: MONGODB_URI
+              value: mongodb://admin:mongodb123@mongodb-svc:27017/db_course_crowd?authSource=admin
+
             - name: NEO4J_URI
               valueFrom:
                 configMapKeyRef:
