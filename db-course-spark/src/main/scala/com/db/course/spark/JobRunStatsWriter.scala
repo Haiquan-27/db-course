@@ -95,7 +95,7 @@ object JobRunStatsWriter {
         case s: String => "\"" + s.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
         case other => other.toString
       }
-      s"\"$k\":$valueStr"
+      "\"" + k + "\":" + valueStr
     }
     "{" + parts.mkString(",") + "}"
   }
