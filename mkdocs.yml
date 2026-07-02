@@ -94,6 +94,10 @@ markdown_extensions:
 plugins:
   - search:
       lang: zh
+      # 中文词多为 2 字（实验/人群/Flink…），mkdocs 默认 min_search_length=3 会把
+      # 这些短 query 在发往 worker 前直接丢弃（main.js 里阈值=配置值-1，默认要 >2 才搜）。
+      # 降到 1，让 2 字中文词也能搜。多字短语（人群包）的分词由 lunr.zh.js 补丁在查询侧做。
+      min_search_length: 1
 
 # 额外 JS：mermaid 图渲染（本地打包 docs/js/mermaid.min.js，离线可用）
 extra_javascript:

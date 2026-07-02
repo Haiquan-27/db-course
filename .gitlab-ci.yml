@@ -503,6 +503,9 @@ pages:
     - pip install -r requirements.txt
   script:
     - mkdocs build --strict --verbose
+    # 覆盖 mkdocs 自带的 search/lunr.zh.js（其浏览器分支不传分词器，nodejieba
+    # 为 undefined → cut 报错，站内搜索整站挂掉）。补丁用 Intl.Segmenter。
+    - cp -f scripts/mkdocs/lunr.zh.js public/search/lunr.zh.js
   artifacts:
     paths:
       - public
@@ -512,6 +515,7 @@ pages:
         - docs/**/*
         - mkdocs.yml
         - requirements.txt
+        - scripts/mkdocs/lunr.zh.js
 
 # =============================================================================
 # Stage: INTEGRATION-TEST — Testcontainers real-backend tests
