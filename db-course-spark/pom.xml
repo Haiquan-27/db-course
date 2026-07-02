@@ -99,11 +99,11 @@
             <groupId>org.scala-lang</groupId>
             <artifactId>scala-library</artifactId>
             <version>${scala.version}</version>
-            <!-- Bundle scala-library into the fat jar (not provided). On YARN the
-                 AM user-class classloader wasn't getting spark's scala jars, so the
-                 driver threw NoClassDefFoundError: scala/<:< . Bundling 2.12.18
-                 (matching the apache/spark:3.5.0 runtime) makes the driver self-
-                 sufficient and avoids the AM-classpath gap. -->
+            <!-- Explicit compile (parent dependencyManagement forces provided).
+                 Bundle scala-library into the fat jar so the driver user-class
+                 classloader finds scala.<:< even when the YARN AM parent classpath
+                 doesn't expose spark's scala. -->
+            <scope>compile</scope>
         </dependency>
 
         <!-- Jackson Scala module for Scala case class serialization -->
