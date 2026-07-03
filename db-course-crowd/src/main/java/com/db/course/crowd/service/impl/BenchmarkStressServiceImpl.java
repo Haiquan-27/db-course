@@ -71,6 +71,7 @@ public class BenchmarkStressServiceImpl implements BenchmarkStressService {
 
         List<Long> latencies = new ArrayList<>(iterations);
         int errors = 0;
+        String operation = operationForBackend(backend);
         for (int i = 0; i < iterations; i++) {
             long t0 = System.nanoTime();
             try {
@@ -78,6 +79,9 @@ public class BenchmarkStressServiceImpl implements BenchmarkStressService {
                 long latencyMs = (System.nanoTime() - t0) / 1_000_000L;
                 latencies.add(latencyMs);
                 crowdMetrics.recordStressTest(backend, latencyMs);
+                // Also record into crowd_query_duration_seconds (the Grafana-facing metric)
+                // so histogram_quantile / avg panels have data from the main traffic source.
+                crowdMetrics.recordQuery(backend, operation, latencyMs);
             } catch (Exception e) {
                 errors++;
                 log.debug("Iteration {} failed: {}", i, e.getMessage());
@@ -143,6 +147,15 @@ public class BenchmarkStressServiceImpl implements BenchmarkStressService {
             return;
         }
         throw new IllegalStateException("Unreachable: " + backend);
+    }
+
+    /** Map a backend identifier to the operation tag used in crowd_query_duration_seconds. */
+    private static String operationForBackend(String backend) {
+        if (backend.startsWith("crowd-")) return "get_crowd_by_id";
+        if (backend.startsWith("rec-"))   return "get_recommendations";
+        if (backend.startsWith("graph-")) return "expand_crowd";
+        if (backend.startsWith("ad-"))    return "get_creative";
+        return "unknown";
     }
 
     public static BenchmarkStressResult computeStats(
