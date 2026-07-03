@@ -611,13 +611,10 @@ object ALSRecJob {
       $"rank"
     ).withColumn("dt", lit(dt))
 
-    println(s"[ALSRecJob] Writing to $adsDb.ads_als_rec via INSERT OVERWRITE for dt=$dt")
-    projected.createOrReplaceTempView("ads_als_rec_temp")
-    spark.sql(s"""
-      INSERT OVERWRITE TABLE $adsDb.ads_als_rec PARTITION (dt)
-      SELECT user_id, device_id, restaurant_id, predicted_score, rank, dt
-      FROM ads_als_rec_temp
-    """)
+    println(s"[ALSRecJob] Writing to $adsDb.ads_als_rec via insertInto for dt=$dt")
+    // Use DataFrame.insertInto (positional, no temp view) — INSERT OVERWRITE ... SELECT
+    // ... FROM temp_view failed with arity mismatch in cluster mode despite the projection.
+    projected.write.mode("overwrite").insertInto(s"$adsDb.ads_als_rec")
 
     println(s"[ALSRecJob] Wrote to $adsDb.ads_als_rec for dt=$dt")
 
