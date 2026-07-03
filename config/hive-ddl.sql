@@ -3,25 +3,32 @@
 -- Data Warehouse Layered Architecture: ODS -> DWD -> DWS -> ADS
 --
 -- Usage:
---   hive -f hive-ddl.sql
+--   spark-sql --master local[4] -i hive-ddl.sql   (or hive -f hive-ddl.sql)
 --
--- Note:
---   ODS  stores raw/flattened track events (Parquet, dt+hour partitions)
---   DWD  stores cleaned/deduped event and behavior fact tables (ORC, dt)
---   DWS  stores user tag wide table  (ORC, dt)
---   ADS  stores crowd packet results  (ORC, dt)
+-- IMPORTANT (fixed 2026-07-03):
+--   * Each layer now does CREATE DATABASE IF NOT EXISTS + USE, so tables land in
+--     their proper DB (ods / dwd / dws / ads) — previously the bare CREATEs put
+--     everything in `default`, so Spark jobs reading e.g. `dwd.dwd_track_event`
+--     hit TABLE_OR_VIEW_NOT_FOUND.
+--   * Tables are created with IF NOT EXISTS and NO preceding DROP. The tables
+--     carry 'external.table.purge'='true', so a DROP would PURGE the underlying
+--     HDFS data (e.g. delete the Flink-written ODS Parquet). CREATE IF NOT EXISTS
+--     is idempotent and preserves existing data + partitions.
+--   * ODS  stores raw/flattened track events (Parquet, dt+hour partitions)
+--   * DWD  stores cleaned/deduped event and behavior fact tables (ORC, dt)
+--   * DWS  stores user tag wide table  (ORC, dt)
+--   * ADS  stores crowd packet results  (ORC, dt)
 -- =============================================================================
 
 -- =============================================================================
 -- ODS Layer — Operational Data Store (raw data)
 -- =============================================================================
-
--- Drop existing table if re-running
-DROP TABLE IF EXISTS ods_track_event;
+CREATE DATABASE IF NOT EXISTS ods;
+USE ods;
 
 -- Flink ETL writes Parquet files to HDFS; this external table maps them.
 -- Partitions: dt (yyyyMMdd) + hour (HH) — aligned with Flink DateTimeBucketAssigner
-CREATE EXTERNAL TABLE ods_track_event (
+CREATE EXTERNAL TABLE IF NOT EXISTS ods_track_event (
     event_id        STRING,
     device_id       STRING,
     user_id         STRING,
@@ -57,14 +64,14 @@ DESCRIBE ods_track_event;
 -- =============================================================================
 -- DWD Layer — Detail Warehouse Data (cleaned fact tables)
 -- =============================================================================
+CREATE DATABASE IF NOT EXISTS dwd;
+USE dwd;
 
 -- ---------------------------------------------------------------------------
 -- dwd_track_event — Cleaned track event fact table
 -- One row per validated event, duplicates removed, NULL event_type filtered
 -- ---------------------------------------------------------------------------
-DROP TABLE IF EXISTS dwd_track_event;
-
-CREATE EXTERNAL TABLE dwd_track_event (
+CREATE EXTERNAL TABLE IF NOT EXISTS dwd_track_event (
     event_id        STRING,
     device_id       STRING,
     user_id         STRING,
@@ -102,9 +109,7 @@ DESCRIBE dwd_track_event;
 -- dwd_user_behavior — Aggregated daily user behavior fact table
 -- One row per user per day, summarizing page views, clicks, searches, orders
 -- ---------------------------------------------------------------------------
-DROP TABLE IF EXISTS dwd_user_behavior;
-
-CREATE EXTERNAL TABLE dwd_user_behavior (
+CREATE EXTERNAL TABLE IF NOT EXISTS dwd_user_behavior (
     device_id           STRING,
     user_id             STRING,
     action_date         STRING,
@@ -130,15 +135,15 @@ DESCRIBE dwd_user_behavior;
 -- =============================================================================
 -- DWS Layer — Data Warehouse Service (light aggregation / user tags)
 -- =============================================================================
+CREATE DATABASE IF NOT EXISTS dws;
+USE dws;
 
 -- ---------------------------------------------------------------------------
 -- dws_user_tag — User tag wide table
 -- One row per user, combining demographic, preference, behavior, and device tags
 -- Populated by Spark TagExtractionJob
 -- ---------------------------------------------------------------------------
-DROP TABLE IF EXISTS dws_user_tag;
-
-CREATE EXTERNAL TABLE dws_user_tag (
+CREATE EXTERNAL TABLE IF NOT EXISTS dws_user_tag (
     device_id           STRING,
     user_id             STRING,
     -- 基础属性 (Basic attributes)
@@ -209,15 +214,15 @@ DESCRIBE dws_user_tag;
 -- =============================================================================
 -- ADS Layer — Application Data Store (crowd packet results)
 -- =============================================================================
+CREATE DATABASE IF NOT EXISTS ads;
+USE ads;
 
 -- ---------------------------------------------------------------------------
 -- ads_crowd_packet — Crowd packet wide table
 -- One row per user-crowd membership, with all tags that triggered inclusion
 -- Populated by Spark CrowdComputeJob
 -- ---------------------------------------------------------------------------
-DROP TABLE IF EXISTS ads_crowd_packet;
-
-CREATE EXTERNAL TABLE ads_crowd_packet (
+CREATE EXTERNAL TABLE IF NOT EXISTS ads_crowd_packet (
     crowd_id        STRING,
     user_id         STRING,
     device_id       STRING,
@@ -242,9 +247,7 @@ DESCRIBE ads_crowd_packet;
 -- One row per (user, restaurant, rank), with data provenance tracking.
 -- Populated by Spark ALSRecJob
 -- ---------------------------------------------------------------------------
-DROP TABLE IF EXISTS ads_als_rec;
-
-CREATE EXTERNAL TABLE ads_als_rec (
+CREATE EXTERNAL TABLE IF NOT EXISTS ads_als_rec (
     user_id           STRING,
     restaurant_id     STRING,
     predicted_rating  DOUBLE,
@@ -267,4 +270,7 @@ DESCRIBE ads_als_rec;
 -- =============================================================================
 -- Post-DDL verification
 -- =============================================================================
-SHOW TABLES;
+SHOW TABLES IN ods;
+SHOW TABLES IN dwd;
+SHOW TABLES IN dws;
+SHOW TABLES IN ads;
