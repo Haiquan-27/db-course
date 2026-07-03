@@ -80,7 +80,7 @@
             当前：<strong>{{ dbBackendStore.current.label }}</strong>
             <span class="footer-current-desc">({{ dbBackendStore.current.desc }})</span>
           </span>
-          <span class="footer-hint">切换写入学生 <code>X-Student-Id</code> 的默认后端</span>
+          <span class="footer-hint">填学生 ID 改该学生默认；留空改<code>公共默认</code>（老师/无前缀表）</span>
         </div>
       </div>
     </el-popover>
@@ -128,17 +128,17 @@ const DIM_MAP = { crowd: 'crowd', graph: 'graph', ad: 'ad' }
 async function selectSide(group, side) {
   const target = group[side].value
   const sid = studentIdStore.id
-  if (!sid) {
-    ElMessage.warning('请先在顶栏输入你的学生 ID')
-    return
-  }
   const dim = DIM_MAP[group.key]
+  // 留空学生 ID → request.js 不带 X-Student-Id → crowd-api 写【公共默认】后端
+  // (老师/无前缀表)。填了 ID → 写该学生的默认后端。两种都支持，与压测页
+  // (BenchmarkStress) 留空学生 ID = 压测老师公共表的语义一致。
+  const scope = sid ? `学生 ${sid}` : '公共默认（老师/无前缀表）'
   try {
     await request.post('/admin/storage-default', { [dim]: target })
     dbBackendStore.set(target)
     dbBackendStore.setActiveGroup(group.key)
     activeTab.value = group.key
-    ElMessage.success(`已把学生 ${sid} 的 ${group.label} 默认改为 ${group[side].label}`)
+    ElMessage.success(`已把${scope}的 ${group.label} 默认改为 ${group[side].label}`)
     // 路由已生效，刷新仪表盘 (失败不阻塞 UI；错误已在 request.js 响应拦截器里提示)
     try {
       await dashboardStore.fetchStats()
