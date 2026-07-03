@@ -505,7 +505,7 @@ object CrowdComputeJob {
     withPartition.createOrReplaceTempView("ads_crowd_packet_temp")
     spark.sql(s"""
       INSERT OVERWRITE TABLE ${adsDb}.ads_crowd_packet PARTITION (dt)
-      SELECT crowd_id, user_id, device_id, crowd_name, tags, add_time, dt
+      SELECT crowd_id, user_id, device_id, crowd_name, freshness_score, tags, add_time, dt
       FROM ads_crowd_packet_temp
     """)
 
