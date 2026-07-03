@@ -907,12 +907,10 @@ object TagExtractionJob {
       .withColumn("dt", lit(dt))
 
     // Write to Hive dws_user_tag using SQL INSERT OVERWRITE (column NAME matching,
-    // not positional like insertInto). The userTags DataFrame carries ~42 feature
-    // columns (RFM / lifecycle / funnel / graph enrichment), but the deployed
-    // dws_user_tag Hive table (see scripts/dolphinscheduler-orchestrate.py init DDL)
-    // only has 17 non-partition columns — positional insertInto would raise
-    // INSERT_COLUMN_ARITY_MISMATCH.TOO_MANY_DATA_COLUMNS. We explicitly project the
-    // DataFrame to the table's non-partition columns (in table order) + dt.
+    // not positional like insertInto). The SELECT must list ALL non-partition columns
+    // of dws_user_tag (in table order) + dt, else INSERT_COLUMN_ARITY_MISMATCH.
+    // (Earlier this listed only 17 cols, assuming the old simplified inline DDL; the
+    // live table has the full ~44-col schema matching config/hive-ddl.sql.)
     println(s"[TagExtractionJob] Writing to ${hiveDb}.dws_user_tag via INSERT OVERWRITE for dt=$dt")
     withPartition.createOrReplaceTempView("dws_user_tag_temp")
     spark.sql(s"""
@@ -920,7 +918,14 @@ object TagExtractionJob {
       SELECT user_id, device_id, cuisine_tags, taste_tags, active_meal, price_level,
              order_freq, meal_scene, device_type, os_type,
              total_events_30d, total_orders_30d, total_spend_30d, avg_order_value,
-             city, district, tag_gen_date, dt
+             city, district, recency_days, frequency_30d, monetary_30d,
+             r_score, f_score, m_score, rfm_segment,
+             lifecycle_stage, days_since_last_event, days_since_last_order, days_since_first_event,
+             search_count, detail_count, cart_count, order_count, pay_count,
+             search_to_detail_rate, detail_to_cart_rate, cart_to_order_rate, order_to_pay_rate,
+             overall_conversion_rate, weekend_pct, temporal_pattern,
+             device_switch_count, neighbor_count, influence_score, graph_segment,
+             tag_gen_date, dt
       FROM dws_user_tag_temp
     """)
 
