@@ -47,6 +47,18 @@ public class AdCreativeReadServiceMongoImpl implements AdCreativeReadService {
         this.adCreativeCollection = database.getCollection(collectionName);
     }
 
+    /** Read a BSON numeric field as Long, tolerating Integer/Long/Number storage. */
+    private static Long readLong(Document doc, String key) {
+        Object v = doc.get(key);
+        return v instanceof Number ? ((Number) v).longValue() : null;
+    }
+
+    /** Read a BSON numeric field as Double, tolerating Integer/Long/Double/Number storage. */
+    private static Double readDouble(Document doc, String key) {
+        Object v = doc.get(key);
+        return v instanceof Number ? ((Number) v).doubleValue() : null;
+    }
+
     @Override
     public AdCreative getCreative(String adId) {
         checkCollectionAvailable();
@@ -158,7 +170,7 @@ public class AdCreativeReadServiceMongoImpl implements AdCreativeReadService {
             targetingBuilder.cities((List<String>) targetingDoc.get("cities"));
             targetingBuilder.mealTimes((List<String>) targetingDoc.get("meal_times"));
             targetingBuilder.budgetType(targetingDoc.getString("budget_type"));
-            targetingBuilder.bidPrice(targetingDoc.getDouble("bid_price"));
+            targetingBuilder.bidPrice(readDouble(targetingDoc, "bid_price"));
             builder.targeting(targetingBuilder.build());
         }
 
@@ -166,14 +178,17 @@ public class AdCreativeReadServiceMongoImpl implements AdCreativeReadService {
         Document statsDoc = doc.get("stats", Document.class);
         if (statsDoc != null) {
             AdCreative.Stats.StatsBuilder statsBuilder = AdCreative.Stats.builder();
-            Long impressions = statsDoc.getLong("impressions");
+            // BSON numeric fields may be stored as Integer (e.g. impressions=114713) rather
+            // than Long/Double; Document.getLong()/getDouble() throw ClassCastException when the
+            // stored type doesn't exactly match. Read via Number and widen so both work.
+            Long impressions = readLong(statsDoc, "impressions");
             statsBuilder.impressions(impressions != null ? impressions : 0L);
-            Long clicks = statsDoc.getLong("clicks");
+            Long clicks = readLong(statsDoc, "clicks");
             statsBuilder.clicks(clicks != null ? clicks : 0L);
-            Long orders = statsDoc.getLong("orders");
+            Long orders = readLong(statsDoc, "orders");
             statsBuilder.orders(orders != null ? orders : 0L);
-            statsBuilder.spend(statsDoc.getDouble("spend"));
-            statsBuilder.ctr(statsDoc.getDouble("ctr"));
+            statsBuilder.spend(readDouble(statsDoc, "spend"));
+            statsBuilder.ctr(readDouble(statsDoc, "ctr"));
             builder.stats(statsBuilder.build());
         }
 

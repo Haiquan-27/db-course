@@ -115,14 +115,20 @@ public class GraphQueryServiceNeo4jImpl implements GraphQueryService {
         if (depth < 1) {
             depth = 2;
         }
+        if (depth > 5) {
+            depth = 5;
+        }
         if (limit < 1 || limit > 10000) {
             limit = 1000;
         }
 
-        // Variable-length path traversal to find similar users via co-visit or co-taste relationships
+        // Variable-length path traversal to find similar users via co-visit or co-taste relationships.
+        // Cypher forbids parameters in the relationship range quantifier — `*1..N` requires a literal
+        // int (Neo4j 5 throws "Parameter maps cannot be used in MATCH patterns"). depth is validated
+        // and bounded above, so it is safe to interpolate as a literal here.
         String cypher =
                 "MATCH (u:User {user_id: $userId}) " +
-                "MATCH (u)-[:CO_VISIT|CO_TASTE*1..$depth]-(similar:User) " +
+                "MATCH (u)-[:CO_VISIT|CO_TASTE*1.." + depth + "]-(similar:User) " +
                 "WHERE similar.user_id <> $userId " +
                 "RETURN DISTINCT similar.user_id AS user_id " +
                 "LIMIT $limit";
@@ -137,7 +143,6 @@ public class GraphQueryServiceNeo4jImpl implements GraphQueryService {
                 Result result = tx.run(cypher,
                         org.neo4j.driver.Values.parameters(
                                 "userId", userId,
-                                "depth", depth,
                                 "limit", limit));
 
                 while (result.hasNext()) {

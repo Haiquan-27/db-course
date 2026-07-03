@@ -194,6 +194,13 @@ data:
         set $crowd_api crowd-api-svc.bigdata-infra-mxk.svc.sspu.local:8081;
         resolver 10.45.0.10 valid=30s;
 
+        # 反代 realtime-generator admin API：crowd-frontend benchmark 页启停/选学生用
+        set $generator_api realtime-generator-svc.bigdata-infra-mxk.svc.sspu.local:9099;
+        location /generator/ {
+            rewrite ^/generator/(.*)$ /$1 break;
+            proxy_pass http://$generator_api;
+            proxy_set_header Host $host;
+        }
         # /api/benchmark 单独覆盖 (= 精确匹配优先级高于 /api/ 前缀，顺序无关)
         location = /api/benchmark {
             proxy_pass http://$crowd_api;
