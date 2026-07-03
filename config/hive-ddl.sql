@@ -184,11 +184,11 @@ CREATE EXTERNAL TABLE IF NOT EXISTS dws_user_tag (
     cart_count              INT,
     order_count             INT,
     pay_count               INT,
-    search_to_detail_rate   DECIMAL(5,4),
-    detail_to_cart_rate     DECIMAL(5,4),
-    cart_to_order_rate      DECIMAL(5,4),
-    order_to_pay_rate       DECIMAL(5,4),
-    overall_conversion_rate DECIMAL(5,4),
+    search_to_detail_rate   DOUBLE,
+    detail_to_cart_rate     DOUBLE,
+    cart_to_order_rate      DOUBLE,
+    order_to_pay_rate       DOUBLE,
+    overall_conversion_rate DOUBLE,
     -- Temporal patterns
     weekend_pct         DECIMAL(5,2),  -- Percentage of weekend events
     temporal_pattern    STRING,        -- weekend_oriented|weekday_oriented|balanced
