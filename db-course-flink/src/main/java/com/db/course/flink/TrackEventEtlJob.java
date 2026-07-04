@@ -1,11 +1,15 @@
 package com.db.course.flink;
 
 import com.db.course.common.entity.TrackEvent;
+import org.apache.avro.Schema;
+import org.apache.avro.generic.GenericData;
+import org.apache.avro.generic.GenericRecord;
 import org.apache.flink.api.common.eventtime.WatermarkStrategy;
-import org.apache.flink.api.common.serialization.SimpleStringEncoder;
+import org.apache.flink.api.common.functions.MapFunction;
 import org.apache.flink.api.common.serialization.SimpleStringSchema;
 import org.apache.flink.api.java.utils.ParameterTool;
 import org.apache.flink.core.fs.Path;
+import org.apache.flink.formats.parquet.avro.ParquetAvroWriters;
 import org.apache.flink.runtime.state.StateBackend;
 import org.apache.flink.runtime.state.filesystem.FsStateBackend;
 import org.apache.flink.streaming.api.CheckpointingMode;
@@ -15,6 +19,7 @@ import org.apache.flink.streaming.api.environment.StreamExecutionEnvironment;
 import org.apache.flink.streaming.api.functions.sink.filesystem.StreamingFileSink;
 import org.apache.flink.streaming.api.functions.sink.filesystem.bucketassigners.DateTimeBucketAssigner;
 import org.apache.flink.streaming.api.functions.sink.filesystem.rollingpolicies.DefaultRollingPolicy;
+import org.apache.flink.streaming.api.functions.sink.filesystem.rollingpolicies.OnCheckpointRollingPolicy;
 import org.apache.flink.streaming.api.windowing.time.Time;
 import org.apache.flink.streaming.connectors.kafka.FlinkKafkaConsumer;
 import org.apache.flink.streaming.connectors.kafka.FlinkKafkaProducer;
@@ -37,6 +42,34 @@ import java.util.concurrent.TimeUnit;
  * 5. MySQL daily stats (t_track_stats_daily)
  */
 public class TrackEventEtlJob {
+
+    /** Avro schema mirroring ods.ods_track_event (snake_case columns, event_time as string).
+     *  Written to Parquet so the Hive ODS table + Spark pipeline read it directly. */
+    private static final String ODS_AVRO_SCHEMA =
+            "{\"type\":\"record\",\"name\":\"TrackEvent\",\"namespace\":\"com.db.course\","
+          + "\"fields\":["
+          + "{\"name\":\"event_id\",\"type\":[\"null\",\"string\"],\"default\":null},"
+          + "{\"name\":\"device_id\",\"type\":[\"null\",\"string\"],\"default\":null},"
+          + "{\"name\":\"user_id\",\"type\":[\"null\",\"string\"],\"default\":null},"
+          + "{\"name\":\"session_id\",\"type\":[\"null\",\"string\"],\"default\":null},"
+          + "{\"name\":\"event_type\",\"type\":[\"null\",\"string\"],\"default\":null},"
+          + "{\"name\":\"page_url\",\"type\":[\"null\",\"string\"],\"default\":null},"
+          + "{\"name\":\"element_id\",\"type\":[\"null\",\"string\"],\"default\":null},"
+          + "{\"name\":\"restaurant_id\",\"type\":[\"null\",\"string\"],\"default\":null},"
+          + "{\"name\":\"duration_ms\",\"type\":[\"null\",\"int\"],\"default\":null},"
+          + "{\"name\":\"city\",\"type\":[\"null\",\"string\"],\"default\":null},"
+          + "{\"name\":\"district\",\"type\":[\"null\",\"string\"],\"default\":null},"
+          + "{\"name\":\"device_type\",\"type\":[\"null\",\"string\"],\"default\":null},"
+          + "{\"name\":\"os_type\",\"type\":[\"null\",\"string\"],\"default\":null},"
+          + "{\"name\":\"extra_data\",\"type\":[\"null\",\"string\"],\"default\":null},"
+          + "{\"name\":\"event_time\",\"type\":[\"null\",\"string\"],\"default\":null},"
+          + "{\"name\":\"ip\",\"type\":[\"null\",\"string\"],\"default\":null},"
+          + "{\"name\":\"user_agent\",\"type\":[\"null\",\"string\"],\"default\":null},"
+          + "{\"name\":\"referrer\",\"type\":[\"null\",\"string\"],\"default\":null},"
+          + "{\"name\":\"utm_source\",\"type\":[\"null\",\"string\"],\"default\":null},"
+          + "{\"name\":\"utm_medium\",\"type\":[\"null\",\"string\"],\"default\":null},"
+          + "{\"name\":\"utm_campaign\",\"type\":[\"null\",\"string\"],\"default\":null}"
+          + "]}";
 
     public static void main(String[] args) throws Exception {
         ParameterTool params = ParameterTool.fromArgs(args);
@@ -116,32 +149,56 @@ public class TrackEventEtlJob {
                 .name("Kafka Sink")
                 .uid("kafka-sink");
 
-        // === Sink 2: HDFS JSON (Hive external table format) ===
+        // === Sink 2: HDFS Parquet (Hive ODS external table) ===
+        // Bulk Parquet via Avro GenericRecord so columns are snake_case (match ods.ods_track_event)
+        // and Spark reads columnar, compacted data. Replaces the prior text/row sink that created
+        // ~46k tiny orphaned files. Default output uses the HA nameservice.
         String outputPath = params.get("output-path",
-                "hdfs://10.100.1.114:9000/warehouse/ods/track_event");
+                "hdfs://serverless-yarn-hdfs/warehouse/ods/track_event");
 
-        StreamingFileSink<String> hdfsSink = StreamingFileSink
-                .forRowFormat(new Path(outputPath),
-                        new SimpleStringEncoder<String>("UTF-8"))
+        final Schema odsSchema = new Schema.Parser().parse(ODS_AVRO_SCHEMA);
+        MapFunction<TrackEvent, GenericRecord> toAvro = te -> {
+            GenericRecord rec = new GenericData.Record(odsSchema);
+            rec.put("event_id", te.getEventId());
+            rec.put("device_id", te.getDeviceId());
+            rec.put("user_id", te.getUserId());
+            rec.put("session_id", te.getSessionId());
+            rec.put("event_type", te.getEventType());
+            rec.put("page_url", te.getPageUrl());
+            rec.put("element_id", te.getElementId());
+            rec.put("restaurant_id", te.getRestaurantId());
+            rec.put("duration_ms", te.getDurationMs());
+            rec.put("city", te.getCity());
+            rec.put("district", te.getDistrict());
+            rec.put("device_type", te.getDeviceType());
+            rec.put("os_type", te.getOsType());
+            rec.put("extra_data", te.getExtraData());
+            rec.put("event_time", te.getEventTime() != null ? te.getEventTime().toString() : null);
+            rec.put("ip", te.getIp());
+            rec.put("user_agent", te.getUserAgent());
+            rec.put("referrer", te.getReferrer());
+            rec.put("utm_source", te.getUtmSource());
+            rec.put("utm_medium", te.getUtmMedium());
+            rec.put("utm_campaign", te.getUtmCampaign());
+            return rec;
+        };
+
+        StreamingFileSink<GenericRecord> hdfsSink = StreamingFileSink
+                .forBulkFormat(new Path(outputPath),
+                        ParquetAvroWriters.forGenericRecord(odsSchema))
                 .withBucketAssigner(new DateTimeBucketAssigner<>("yyyyMMdd/HH"))
-                .withRollingPolicy(
-                        DefaultRollingPolicy.builder()
-                                // Roll hourly (not every 10 min) to avoid creating a flood of
-                                // tiny files per (dt/hour) bucket × parallel subtask — the prior
-                                // 10-min roll produced ~46k small files (~45MB avg) in the ODS path,
-                                // bloating the NameNode. Files still close at 128MB max part size.
-                                .withRolloverInterval(TimeUnit.MINUTES.toMillis(60))
-                                .withInactivityInterval(TimeUnit.MINUTES.toMillis(15))
-                                .withMaxPartSize(128 * 1024 * 1024) // 128MB
-                                .build())
+                // Bulk format requires a CheckpointRollingPolicy: parts roll on each
+                // checkpoint (OnCheckpointRollingPolicy). This still yields small files per
+                // (bucket × subtask × checkpoint); CompactionJob merges them periodically.
+                // (DefaultRollingPolicy — size/time based — is for row-format sinks only.)
+                .withRollingPolicy(OnCheckpointRollingPolicy.build())
                 .build();
 
-        // Convert TrackEvent to JSON string for HDFS sink
-        cleaned.map(TrackEvent::toJson)
-                .name("To JSON")
-                .uid("to-json")
+        cleaned.map(toAvro)
+                .name("To Parquet")
+                .uid("to-parquet")
                 .addSink(hdfsSink)
-                .name("HDFS Sink")
+                .name("HDFS Parquet Sink")
                 .uid("hdfs-sink");
 
         // === Sink 3: Redis counters ===

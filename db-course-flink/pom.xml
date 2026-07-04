@@ -72,6 +72,14 @@
             <version>${flink.version}</version>
         </dependency>
 
+        <!-- Flink Parquet (bulk-format sink — write ODS as Parquet so the Hive table
+             + Spark pipeline read columnar, compacted data instead of tiny text files) -->
+        <dependency>
+            <groupId>org.apache.flink</groupId>
+            <artifactId>flink-parquet_${flink.scala.version}</artifactId>
+            <version>${flink.version}</version>
+        </dependency>
+
         <!-- Kafka client 2.4.1 (NOT the parent-managed 3.6.0). Flink 1.13's connector
              calls Metric.value() which was removed in Kafka client 3.x →
              NoSuchMethodError crashes the TaskManager every Prometheus scrape. -->
