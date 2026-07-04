@@ -10,6 +10,7 @@ import org.apache.flink.api.common.functions.RichMapFunction;
 import org.apache.flink.api.common.serialization.SimpleStringSchema;
 import org.apache.flink.api.java.utils.ParameterTool;
 import org.apache.flink.core.fs.Path;
+import org.apache.flink.formats.avro.typeutils.AvroTypeInfo;
 import org.apache.flink.formats.parquet.avro.ParquetAvroWriters;
 import org.apache.flink.runtime.state.StateBackend;
 import org.apache.flink.runtime.state.filesystem.FsStateBackend;
@@ -121,9 +122,6 @@ public class TrackEventEtlJob {
 
         // === Checkpoint config (AT_LEAST_ONCE for simplicity with local state) ===
         env.enableCheckpointing(120000);
-        // Force Avro serialization so GenericRecord (which wraps a non-serializable Avro
-        // Schema) is serialized via Flink's AvroSerializer, not Kryo (which crashes on Schema).
-        env.getConfig().enableForceAvro();
         env.getCheckpointConfig().setCheckpointingMode(CheckpointingMode.EXACTLY_ONCE);
         env.getCheckpointConfig().setMinPauseBetweenCheckpoints(60000);
         env.getCheckpointConfig().setCheckpointTimeout(600000);
@@ -210,7 +208,7 @@ public class TrackEventEtlJob {
                 .withRollingPolicy(OnCheckpointRollingPolicy.build())
                 .build();
 
-        cleaned.map(new TrackEventToAvroMapper())
+        cleaned.map(new TrackEventToAvroMapper()).returns(AvroTypeInfo.of(GenericRecord.class))
                 .name("To Parquet")
                 .uid("to-parquet")
                 .addSink(hdfsSink)
