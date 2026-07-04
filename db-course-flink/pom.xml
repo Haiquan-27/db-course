@@ -79,6 +79,12 @@
             <artifactId>flink-parquet_${flink.scala.version}</artifactId>
             <version>${flink.version}</version>
         </dependency>
+        <!-- parquet-avro (AvroParquetWriter — not transitively included by flink-parquet) -->
+        <dependency>
+            <groupId>org.apache.parquet</groupId>
+            <artifactId>parquet-avro</artifactId>
+            <version>1.11.1</version>
+        </dependency>
 
         <!-- Kafka client 2.4.1 (NOT the parent-managed 3.6.0). Flink 1.13's connector
              calls Metric.value() which was removed in Kafka client 3.x →

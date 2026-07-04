@@ -121,6 +121,9 @@ public class TrackEventEtlJob {
 
         // === Checkpoint config (AT_LEAST_ONCE for simplicity with local state) ===
         env.enableCheckpointing(120000);
+        // Force Avro serialization so GenericRecord (which wraps a non-serializable Avro
+        // Schema) is serialized via Flink's AvroSerializer, not Kryo (which crashes on Schema).
+        env.getConfig().enableForceAvro();
         env.getCheckpointConfig().setCheckpointingMode(CheckpointingMode.EXACTLY_ONCE);
         env.getCheckpointConfig().setMinPauseBetweenCheckpoints(60000);
         env.getCheckpointConfig().setCheckpointTimeout(600000);
