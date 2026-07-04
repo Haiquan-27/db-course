@@ -206,12 +206,7 @@ public class TrackEventEtlJob {
         StreamingFileSink<String> hdfsSink = StreamingFileSink
                 .forRowFormat(new Path(outputPath), new SimpleStringEncoder<String>("UTF-8"))
                 .withBucketAssigner(new DateTimeBucketAssigner<>("yyyyMMdd/HH"))
-                .withRollingPolicy(
-                        DefaultRollingPolicy.builder()
-                                .withRolloverInterval(TimeUnit.MINUTES.toMillis(60))
-                                .withInactivityInterval(TimeUnit.MINUTES.toMillis(15))
-                                .withMaxPartSize(128 * 1024 * 1024)
-                                .build())
+                .withRollingPolicy(OnCheckpointRollingPolicy.build())
                 .build();
         cleaned.map(TrackEvent::toJson)
                 .name("To JSON")
