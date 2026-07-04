@@ -6,6 +6,7 @@ import org.apache.avro.generic.GenericData;
 import org.apache.avro.generic.GenericRecord;
 import org.apache.flink.api.common.eventtime.WatermarkStrategy;
 import org.apache.flink.api.common.functions.MapFunction;
+import org.apache.flink.api.common.functions.RichMapFunction;
 import org.apache.flink.api.common.serialization.SimpleStringSchema;
 import org.apache.flink.api.java.utils.ParameterTool;
 import org.apache.flink.core.fs.Path;
@@ -70,6 +71,47 @@ public class TrackEventEtlJob {
           + "{\"name\":\"utm_medium\",\"type\":[\"null\",\"string\"],\"default\":null},"
           + "{\"name\":\"utm_campaign\",\"type\":[\"null\",\"string\"],\"default\":null}"
           + "]}";
+
+    /**
+     * Maps TrackEvent → Avro GenericRecord for the Parquet bulk sink.
+     * Avro Schema is not Serializable, so it's parsed in open() (not captured
+     * in a closure) and stored as transient (re-created on each TM after failover).
+     */
+    public static class TrackEventToAvroMapper extends RichMapFunction<TrackEvent, GenericRecord> {
+        private transient Schema schema;
+
+        @Override
+        public void open(org.apache.flink.configuration.Configuration cfg) {
+            schema = new Schema.Parser().parse(ODS_AVRO_SCHEMA);
+        }
+
+        @Override
+        public GenericRecord map(TrackEvent te) throws Exception {
+            GenericRecord rec = new GenericData.Record(schema);
+            rec.put("event_id", te.getEventId());
+            rec.put("device_id", te.getDeviceId());
+            rec.put("user_id", te.getUserId());
+            rec.put("session_id", te.getSessionId());
+            rec.put("event_type", te.getEventType());
+            rec.put("page_url", te.getPageUrl());
+            rec.put("element_id", te.getElementId());
+            rec.put("restaurant_id", te.getRestaurantId());
+            rec.put("duration_ms", te.getDurationMs());
+            rec.put("city", te.getCity());
+            rec.put("district", te.getDistrict());
+            rec.put("device_type", te.getDeviceType());
+            rec.put("os_type", te.getOsType());
+            rec.put("extra_data", te.getExtraData());
+            rec.put("event_time", te.getEventTime() != null ? te.getEventTime().toString() : null);
+            rec.put("ip", te.getIp());
+            rec.put("user_agent", te.getUserAgent());
+            rec.put("referrer", te.getReferrer());
+            rec.put("utm_source", te.getUtmSource());
+            rec.put("utm_medium", te.getUtmMedium());
+            rec.put("utm_campaign", te.getUtmCampaign());
+            return rec;
+        }
+    }
 
     public static void main(String[] args) throws Exception {
         ParameterTool params = ParameterTool.fromArgs(args);
@@ -157,44 +199,15 @@ public class TrackEventEtlJob {
                 "hdfs://serverless-yarn-hdfs/warehouse/ods/track_event");
 
         final Schema odsSchema = new Schema.Parser().parse(ODS_AVRO_SCHEMA);
-        MapFunction<TrackEvent, GenericRecord> toAvro = te -> {
-            GenericRecord rec = new GenericData.Record(odsSchema);
-            rec.put("event_id", te.getEventId());
-            rec.put("device_id", te.getDeviceId());
-            rec.put("user_id", te.getUserId());
-            rec.put("session_id", te.getSessionId());
-            rec.put("event_type", te.getEventType());
-            rec.put("page_url", te.getPageUrl());
-            rec.put("element_id", te.getElementId());
-            rec.put("restaurant_id", te.getRestaurantId());
-            rec.put("duration_ms", te.getDurationMs());
-            rec.put("city", te.getCity());
-            rec.put("district", te.getDistrict());
-            rec.put("device_type", te.getDeviceType());
-            rec.put("os_type", te.getOsType());
-            rec.put("extra_data", te.getExtraData());
-            rec.put("event_time", te.getEventTime() != null ? te.getEventTime().toString() : null);
-            rec.put("ip", te.getIp());
-            rec.put("user_agent", te.getUserAgent());
-            rec.put("referrer", te.getReferrer());
-            rec.put("utm_source", te.getUtmSource());
-            rec.put("utm_medium", te.getUtmMedium());
-            rec.put("utm_campaign", te.getUtmCampaign());
-            return rec;
-        };
 
         StreamingFileSink<GenericRecord> hdfsSink = StreamingFileSink
                 .forBulkFormat(new Path(outputPath),
                         ParquetAvroWriters.forGenericRecord(odsSchema))
                 .withBucketAssigner(new DateTimeBucketAssigner<>("yyyyMMdd/HH"))
-                // Bulk format requires a CheckpointRollingPolicy: parts roll on each
-                // checkpoint (OnCheckpointRollingPolicy). This still yields small files per
-                // (bucket × subtask × checkpoint); CompactionJob merges them periodically.
-                // (DefaultRollingPolicy — size/time based — is for row-format sinks only.)
                 .withRollingPolicy(OnCheckpointRollingPolicy.build())
                 .build();
 
-        cleaned.map(toAvro)
+        cleaned.map(new TrackEventToAvroMapper())
                 .name("To Parquet")
                 .uid("to-parquet")
                 .addSink(hdfsSink)
