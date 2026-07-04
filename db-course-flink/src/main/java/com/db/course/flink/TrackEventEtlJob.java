@@ -126,8 +126,12 @@ public class TrackEventEtlJob {
                 .withBucketAssigner(new DateTimeBucketAssigner<>("yyyyMMdd/HH"))
                 .withRollingPolicy(
                         DefaultRollingPolicy.builder()
-                                .withRolloverInterval(TimeUnit.MINUTES.toMillis(10))
-                                .withInactivityInterval(TimeUnit.MINUTES.toMillis(5))
+                                // Roll hourly (not every 10 min) to avoid creating a flood of
+                                // tiny files per (dt/hour) bucket × parallel subtask — the prior
+                                // 10-min roll produced ~46k small files (~45MB avg) in the ODS path,
+                                // bloating the NameNode. Files still close at 128MB max part size.
+                                .withRolloverInterval(TimeUnit.MINUTES.toMillis(60))
+                                .withInactivityInterval(TimeUnit.MINUTES.toMillis(15))
                                 .withMaxPartSize(128 * 1024 * 1024) // 128MB
                                 .build())
                 .build();
