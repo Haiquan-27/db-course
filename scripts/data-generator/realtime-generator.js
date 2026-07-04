@@ -17,6 +17,7 @@ import mysql from 'mysql2/promise';
 import axios from 'axios';
 import { Command } from 'commander';
 import chalk from 'chalk';
+import { computeStopAt, isExpired, remainingSec } from './stress-timer.js';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Constants
@@ -778,6 +779,7 @@ class RealtimeSimulator {
     this.activeJourneys = 0;
     this.stats = { journeys: 0, errors: 0 };
     this._loopRunning = false;   // 防止 runLoop 重入
+    this.stopAt = 0;             // 0 = 不限时压测；>0 = 应停止的时刻（ms）
   }
 
   /** Load restaurants + register sessions + build engine. Idempotent-ish (re-runs loaders). */
@@ -822,9 +824,11 @@ class RealtimeSimulator {
     await this._runLoopGuarded();
   }
 
-  /** Admin /start entrypoint (already prepared). Sets running + kicks loop. */
-  async runLoop() {
+  /** Admin /start entrypoint (already prepared). Sets running + stopAt + kicks loop.
+   *  durationSec<=0 / undefined → 不限（stopAt=0），跑到 /stop。 */
+  async runLoop(durationSec) {
     this.running = true;
+    this.stopAt = computeStopAt(durationSec);
     await this._runLoopGuarded();
   }
 
@@ -840,6 +844,7 @@ class RealtimeSimulator {
       await Promise.all(workers);
     } finally {
       this._loopRunning = false;
+      if (isExpired(this.stopAt)) this.running = false;   // 时长到期：让 status 正确转非运行
     }
   }
 
@@ -862,6 +867,7 @@ class RealtimeSimulator {
       orders: eng.orders ?? 0,
       errors: eng.errors ?? this.stats.errors,
       studentId: this.studentId,
+      remainingSec: remainingSec(this.stopAt),
       minWeight: this.minWeight,
       hourWeight: Math.max(HOURLY_WEIGHTS[new Date().getHours()] ?? 0, this.minWeight),
     };
@@ -1020,7 +1026,7 @@ class RealtimeSimulator {
   }
 
   async _workerLoop(workerId) {
-    while (this.running) {
+    while (this.running && !isExpired(this.stopAt)) {
       // Check circadian target — sleep if above target
       const hour = new Date().getHours();
       const weight = Math.max(HOURLY_WEIGHTS[hour], this.minWeight);
