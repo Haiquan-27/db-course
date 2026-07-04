@@ -7,6 +7,7 @@ import org.apache.avro.generic.GenericRecord;
 import org.apache.flink.api.common.eventtime.WatermarkStrategy;
 import org.apache.flink.api.common.functions.MapFunction;
 import org.apache.flink.api.common.functions.RichMapFunction;
+import org.apache.flink.api.common.serialization.SimpleStringEncoder;
 import org.apache.flink.api.common.serialization.SimpleStringSchema;
 import org.apache.flink.api.java.utils.ParameterTool;
 import org.apache.flink.core.fs.Path;
@@ -199,20 +200,24 @@ public class TrackEventEtlJob {
         String outputPath = params.get("output-path",
                 "hdfs://serverless-yarn-hdfs/warehouse/ods/track_event");
 
-        final Schema odsSchema = new Schema.Parser().parse(ODS_AVRO_SCHEMA);
-
-        StreamingFileSink<GenericRecord> hdfsSink = StreamingFileSink
-                .forBulkFormat(new Path(outputPath),
-                        ParquetAvroWriters.forGenericRecord(odsSchema))
+        // Text sink (JSON rows) — Flink writes text; Spark CompactionJob converts
+        // text→Parquet for the ODS table. (Flink bulk-Parquet sink hit GenericRecord
+        // serialization issues with Kryo; text + Spark conversion is the reliable split.)
+        StreamingFileSink<String> hdfsSink = StreamingFileSink
+                .forRowFormat(new Path(outputPath), new SimpleStringEncoder<String>("UTF-8"))
                 .withBucketAssigner(new DateTimeBucketAssigner<>("yyyyMMdd/HH"))
-                .withRollingPolicy(OnCheckpointRollingPolicy.build())
+                .withRollingPolicy(
+                        DefaultRollingPolicy.builder()
+                                .withRolloverInterval(TimeUnit.MINUTES.toMillis(60))
+                                .withInactivityInterval(TimeUnit.MINUTES.toMillis(15))
+                                .withMaxPartSize(128 * 1024 * 1024)
+                                .build())
                 .build();
-
-        cleaned.map(new TrackEventToAvroMapper()).returns(AvroTypeInfo.of(GenericRecord.class))
-                .name("To Parquet")
-                .uid("to-parquet")
+        cleaned.map(TrackEvent::toJson)
+                .name("To JSON")
+                .uid("to-json")
                 .addSink(hdfsSink)
-                .name("HDFS Parquet Sink")
+                .name("HDFS Sink")
                 .uid("hdfs-sink");
 
         // === Sink 3: Redis counters ===
