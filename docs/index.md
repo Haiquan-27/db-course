@@ -10,8 +10,9 @@
 flowchart LR
   DG["数据生成器<br/>模拟用户行为"] --> DINING["点餐平台 dining-api<br/>MySQL · Redis"]
   DINING -. "events.log" .-> FLUME["Flume"] --> KAFKA["Kafka<br/>track-raw-⟨id⟩"]
-  KAFKA --> FLINK["Flink 实时 ETL"] --> HDFS["HDFS · Hive ODS"]
-  KAFKA --> SPARK["Spark 批处理"]
+  KAFKA ==>|正常实时路径| FLINK["Flink 实时 ETL<br/>StreamingFileSink"] --> ODS["Hive ODS<br/>track_event"]
+  KAFKA -.->|补数 backfill<br/>仅重跑/回填时| SPARK_ODS["Spark kafka-to-ods<br/>（补数用）"] --> ODS
+  ODS --> SPARK["Spark 批处理<br/>DWD → DWS → ADS"]
   SPARK --> HBASE["HBase 人群包"] & NEO["Neo4j 图"] & ADS["Hive ADS"]
   HBASE & NEO & ADS --> CROWD["crowd-api<br/>6 后端可切换"]
   CROWD --> FE["crowd-frontend<br/>对比 DB 性能"]
