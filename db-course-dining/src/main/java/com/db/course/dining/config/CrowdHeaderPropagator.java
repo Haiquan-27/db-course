@@ -21,9 +21,11 @@ public class CrowdHeaderPropagator implements ClientHttpRequestInterceptor {
         String c = StorageContext.getCrowdBackend();
         String g = StorageContext.getGraphBackend();
         String a = StorageContext.getAdBackend();
+        String sid = StorageContext.getStudentId();
         if (c != null) req.getHeaders().set("X-Crowd-Backend", c);
         if (g != null) req.getHeaders().set("X-Graph-Backend", g);
         if (a != null) req.getHeaders().set("X-Ad-Backend", a);
+        if (sid != null) req.getHeaders().set("X-Student-Id", sid);
         return exec.execute(req, body);
     }
 }
