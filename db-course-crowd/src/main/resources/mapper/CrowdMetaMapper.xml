@@ -68,6 +68,15 @@
         ORDER BY cu.user_id
     </select>
 
+    <!-- 定向投放成员判定:走 (crowd_id,user_id) 索引,EXISTS 单次点查。对标 HBase Get。 -->
+    <select id="selectMembership" resultType="int">
+        SELECT EXISTS(
+            SELECT 1 FROM t_crowd_user
+            WHERE crowd_id = #{crowdId} AND user_id = #{userId}
+            LIMIT 1
+        )
+    </select>
+
     <!-- ========== Recursive CTE Graph Traversal (mysql-graph profile) ========== -->
 
     <select id="recursiveGraphExpand" resultType="string">
@@ -197,6 +206,47 @@
         ORDER BY create_time DESC
         LIMIT #{limit} OFFSET #{offset}
     </select>
+
+    <!-- 定向投放:按城市/餐段找 active 创意。targeting 是 JSON 列,用 JSON_OVERLAPS
+         判定数组包含(对标 Mongo Filters.in)。null 维度用 <if> 跳过。 -->
+    <select id="selectActiveAdsByContext" resultMap="adCreativeResultMap">
+        SELECT <include refid="adCreativeJsonColumns" />
+        FROM t_ad_creative
+        WHERE status = 'active'
+        <if test="city != null and city != ''">
+            AND JSON_OVERLAPS(JSON_EXTRACT(targeting, '$.cities'), JSON_QUOTE(#{city}))
+        </if>
+        <if test="mealTime != null and mealTime != ''">
+            AND JSON_OVERLAPS(JSON_EXTRACT(targeting, '$.meal_times'), JSON_QUOTE(#{mealTime}))
+        </if>
+        ORDER BY target_bid_price DESC
+        LIMIT 50
+    </select>
+
+    <!-- ========== 广告计费(t_ad_stats 高频计数 + budget/balance 扣减) ========== -->
+
+    <insert id="upsertAdImpression">
+        INSERT INTO t_ad_stats(ad_id, impressions, clicks, spend)
+        VALUES(#{adId}, 1, 0, 0)
+        ON DUPLICATE KEY UPDATE impressions = impressions + 1
+    </insert>
+
+    <insert id="incrementAdClick">
+        INSERT INTO t_ad_stats(ad_id, impressions, clicks, spend)
+        VALUES(#{adId}, 0, 1, #{bidPrice})
+        ON DUPLICATE KEY UPDATE clicks = clicks + 1, spend = spend + VALUES(spend)
+    </insert>
+
+    <update id="decrementBudgetByAd">
+        UPDATE t_ad_campaign SET budget = budget - #{amount} WHERE ad_id = #{adId}
+    </update>
+
+    <update id="decrementBalanceByAd">
+        UPDATE t_advertiser a
+        JOIN t_ad_campaign c ON a.advertiser_id = c.advertiser_id
+        SET a.balance = a.balance - #{amount}
+        WHERE c.ad_id = #{adId}
+    </update>
 
     <!-- ========== Crowd List & Suggestions ========== -->
 

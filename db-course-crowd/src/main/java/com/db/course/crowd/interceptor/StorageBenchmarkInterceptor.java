@@ -52,6 +52,10 @@ public class StorageBenchmarkInterceptor implements HandlerInterceptor {
         StorageContext.setAdBackend(ad != null ? ad
                 : (hasSid ? defaults.getAd(sid) : defaults.getPublic("ad")));
 
+        // 定向投放策略:polyglot(HBase+Neo4j+Mongo) / mysql(全 MySQL)。默认 polyglot。
+        String targeting = req.getHeader("X-Targeting-Backend");
+        StorageContext.setTargetingBackend(targeting != null && !targeting.isBlank() ? targeting : "polyglot");
+
         // backend tag (for benchmark) uses crowd dimension as the representative
         StorageContext.setBackend(StorageContext.getCrowdBackend());
         StorageContext.startTimer();

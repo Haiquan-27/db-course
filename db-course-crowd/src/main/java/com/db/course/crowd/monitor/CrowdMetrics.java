@@ -263,4 +263,22 @@ public class CrowdMetrics {
             log.debug("Failed to record stress metric: {}", e.getMessage());
         }
     }
+
+    /**
+     * 记一次广告计费事件(impression / click)。tag: type(impression|click) + backend(creative stats 落哪)。
+     * 用于定向投放压测时的计费速率面板。
+     */
+    public void recordBilling(String backend, String type) {
+        try {
+            Counter.builder("ad_billing_total")
+                    .description("Ad billing events (impression / click)")
+                    .tag("component", "crowd-api")
+                    .tag("backend", backend)
+                    .tag("type", type)
+                    .register(meterRegistry)
+                    .increment();
+        } catch (Exception e) {
+            log.debug("Failed to record billing metric: {}", e.getMessage());
+        }
+    }
 }

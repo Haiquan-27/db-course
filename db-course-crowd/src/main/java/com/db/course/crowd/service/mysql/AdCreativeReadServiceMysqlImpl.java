@@ -105,4 +105,20 @@ public class AdCreativeReadServiceMysqlImpl implements AdCreativeReadService {
                     "mysql-json", "MySQL JSON query failed: " + e.getMessage(), e);
         }
     }
+
+    @Override
+    public List<AdCreative> findActiveByContext(String city, String mealTime) {
+        // MySQL JSON 对照:用 JSON_OVERLAPS 判定数组包含,对标 Mongo 的 Filters.in。
+        // 嵌套字段从 JSON 列里拆,每行都要 JSON_EXTRACT —— Mongo 的文档模型优势点。
+        try {
+            List<AdCreative> result = crowdMetaMapper.selectActiveAdsByContext(city, mealTime);
+            log.info("MySQL-JSON findActiveByContext: city={}, mealTime={}, found={}",
+                    city, mealTime, result != null ? result.size() : 0);
+            return result != null ? result : Collections.emptyList();
+        } catch (Exception e) {
+            log.error("MySQL-JSON findActiveByContext failed: {}", e.getMessage(), e);
+            throw new StorageBackendException(
+                    "mysql-json", "MySQL JSON query failed: " + e.getMessage(), e);
+        }
+    }
 }

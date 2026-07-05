@@ -52,4 +52,9 @@ public class CrowdQueryRouter extends BackendRouter<CrowdQueryService> implement
         if (r != null) crowdMetrics.setCrowdCount(r.getTotal());
         return r;
     }
+    @Override public boolean isMember(String userId, String crowdId) {
+        long t0 = System.currentTimeMillis();
+        try { return pick().isMember(userId, crowdId); }
+        finally { crowdMetrics.recordQuery(StorageContext.getCrowdBackend(), "is_member", System.currentTimeMillis() - t0); }
+    }
 }
