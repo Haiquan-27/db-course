@@ -1,22 +1,20 @@
 #!/usr/bin/env python3
 """reseed-ad-targeting.py — 把广告创意的 targeting.crowd_ids 指向**真实** crowd_id。
 
-问题:seed 广告的 targeting.crowd_ids 是占位名(crowd_breakfast_lover),但实际算出的
-人群 id 是 crowd_breakfast_lover_20260705_35bd(带日期+hash 后缀)—— 直接匹配不上,
-定向投放永远命中不了。本脚本从 t_crowd_meta 拉 N 个真实 crowd_id(user_count 高的),
-写进 ad creatives 的 targeting.crowd_ids,让定向匹配有真实命中。
+seed 广告的 targeting.crowd_ids 是占位名(crowd_breakfast_lover),但实际人群 id 带
+日期+hash 后缀(crowd_breakfast_lover_20260705_35bd),直接匹配不上。本脚本从
+t_crowd_meta 拉 N 个真实 crowd_id,写进 ad creatives 的 targeting.crowd_ids,
+让定向投放有真实命中。同时更新 MySQL(t_ad_creative)和 Mongo(ad_creatives)。
 
-同时更新 MySQL(db_course_crowd.t_ad_creative.targeting)和 Mongo
-(db_course_crowd.ad_creatives.targeting),crowd-api 两个后端读到一致的定向。
+用 argv 列表执行 kubectl exec(不走 sh -c),规避 SQL/JSON 嵌套引号的 shell 转义地狱。
 
 用法:
     python3 scripts/reseed-ad-targeting.py            # 默认 top 5 人群
-    python3 scripts/reseed-ad-targeting.py --top 8    # 取 top 8
-    python3 scripts/reseed-ad-targeting.py --ns bigdata-infra-mxk
+    python3 scripts/reseed-ad-targeting.py --top 8
 """
-import argparse, json, subprocess, shlex
+import argparse, json, subprocess
 
-NS = "bigdata-infra-mxk"
+NS_DEFAULT = "bigdata-infra-mxk"
 MYSQL_POD = "mysql-0"
 MONGO_POD = "mongodb-0"
 MYSQL_DB = "db_course_crowd"
@@ -25,62 +23,57 @@ MYSQL_PW = "dbcourse123"
 MONGO_USER, MONGO_PW = "admin", "mongodb123"
 
 
-def sh(cmd: str, timeout=60) -> str:
-    """kubectl exec ... -- sh -c '<cmd>'。"""
-    full = ["kubectl", "-n", NS, "exec", MYSQL_POD, "--", "sh", "-c", cmd]
-    r = subprocess.run(full, capture_output=True, text=True, timeout=timeout)
+def mysql(ns, sql, capture=True):
+    """kubectl exec mysql-0 -- mysql ... -e <sql>(argv,不走 shell)。"""
+    args = ["kubectl", "-n", ns, "exec", MYSQL_POD, "--",
+            "mysql", f"-uroot", f"--password={MYSQL_PW}", "-N", "-B", MYSQL_DB, "-e", sql]
+    r = subprocess.run(args, capture_output=True, text=True, timeout=60)
     if r.returncode != 0:
-        raise RuntimeError(f"cmd failed: {cmd}\n{r.stderr}")
+        raise RuntimeError(f"mysql failed: {r.stderr.strip()}")
     return r.stdout
 
 
-def mongo_sh(cmd: str, timeout=60) -> str:
-    full = ["kubectl", "-n", NS, "exec", MONGO_POD, "--", "sh", "-c", cmd]
-    r = subprocess.run(full, capture_output=True, text=True, timeout=timeout)
+def mongosh(ns, eval_js):
+    """kubectl exec mongodb-0 -- mongosh --eval <js>(argv)。"""
+    args = ["kubectl", "-n", ns, "exec", MONGO_POD, "--",
+            "mongosh", "-u", MONGO_USER, "-p", MONGO_PW,
+            "--authenticationDatabase", "admin", "--quiet", "--eval", eval_js]
+    r = subprocess.run(args, capture_output=True, text=True, timeout=60)
     if r.returncode != 0:
-        raise RuntimeError(f"mongo cmd failed: {cmd}\n{r.stderr}")
+        raise RuntimeError(f"mongosh failed: {r.stderr.strip()}")
     return r.stdout
 
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--top", type=int, default=5, help="取 user_count 最高的 N 个 crowd_id")
-    ap.add_argument("--ns", default=NS)
+    ap.add_argument("--top", type=int, default=5)
+    ap.add_argument("--ns", default=NS_DEFAULT)
     args = ap.parse_args()
-    global NS
-    NS = args.ns
 
     # 1. 拉 top crowd_ids
-    sql = (f"MYSQL_PWD='{MYSQL_PW}' mysql -uroot -N -B {MYSQL_DB} -e "
-           f"\"SELECT crowd_id FROM t_crowd_meta WHERE user_count > 100 "
-           f"ORDER BY user_count DESC LIMIT {args.top}\"")
-    out = sh(sql)
+    out = mysql(args.ns,
+                f"SELECT crowd_id FROM t_crowd_meta WHERE user_count > 100 "
+                f"ORDER BY user_count DESC LIMIT {args.top}")
     crowd_ids = [l.strip() for l in out.splitlines() if l.strip()]
     if not crowd_ids:
-        raise SystemExit("no crowd_ids found (run the pipeline first to populate t_crowd_meta)")
+        raise SystemExit("no crowd_ids found (run the pipeline first)")
     print(f"top {len(crowd_ids)} crowd_ids: {crowd_ids}")
 
-    json_arr = json.dumps(crowd_ids, ensure_ascii=False)
-    # MySQL JSON 字面量:CAST('["a","b"]' AS JSON)
-    mysql_json = json_arr.replace("'", "''")
+    # 2. 更新 MySQL:t_ad_creative.targeting.crowd_ids = JSON_ARRAY(...)
+    #    SQL 单引号是 SQL 语法,作为 mysql -e 的一个 argv 直传,不经 shell,不会冲突。
+    sql_array = "JSON_ARRAY(" + ",".join(f"'{c}'" for c in crowd_ids) + ")"
+    upd_sql = (f"UPDATE t_ad_creative SET targeting = "
+               f"JSON_SET(targeting, '$.crowd_ids', {sql_array}) WHERE status='active'")
+    mysql(args.ns, upd_sql)
+    n = mysql(args.ns, "SELECT COUNT(*) FROM t_ad_creative WHERE status='active'").strip()
+    print(f"MySQL t_ad_creative targeting.crowd_ids updated ({n} active rows)")
 
-    # 2. 更新 MySQL t_ad_creative.targeting.crowd_ids
-    upd = (f"MYSQL_PWD='{MYSQL_PW}' mysql -uroot {MYSQL_DB} -e "
-           f"\"UPDATE t_ad_creative SET targeting = JSON_SET(targeting, "
-           f"'$.crowd_ids', CAST('{mysql_json}' AS JSON)) WHERE status='active';\"")
-    n = sh(upd + " && MYSQL_PWD='" + MYSQL_PW + "' mysql -uroot -N -B " + MYSQL_DB +
-           " -e \"SELECT ROW_COUNT()\"").strip()
-    print(f"MySQL t_ad_creative targeting.crowd_ids updated (affected≈{n})")
-
-    # 3. 更新 Mongo ad_creatives.targeting.crowd_ids
-    # mongosh --eval 需要 JS 字面量;crowd_ids 转成 JS 数组
-    js_arr = "[" + ",".join(f'"{c}"' for c in crowd_ids) + "]'
-    mg = (f"mongosh -u {MONGO_USER} -p {MONGO_PW} --authenticationDatabase admin --quiet "
-          f"--eval 'db.getSiblingDB(\"{MONGO_DB}\").ad_creatives.updateMany("
-          f"{{status:\"active\"}}, {{$set:{{\"targeting.crowd_ids\": {js_arr}}}}}).matchedCount'")
-    mout = mongo_sh(mg).strip()
+    # 3. 更新 Mongo:ad_creatives.targeting.crowd_ids
+    js_array = json.dumps(crowd_ids, ensure_ascii=False)
+    eval_js = (f'db.getSiblingDB("{MONGO_DB}").ad_creatives.updateMany('
+               f'{{status:"active"}}, {{$set:{{"targeting.crowd_ids": {js_array}}}}}).matchedCount')
+    mout = mongosh(args.ns, eval_js).strip()
     print(f"Mongo {MONGO_DB}.ad_creatives targeting.crowd_ids updated (matched={mout})")
-
     print("\nDONE. 广告现在定向到真实人群,定向投放 serve 会命中。")
 
 
