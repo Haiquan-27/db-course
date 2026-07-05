@@ -21,7 +21,7 @@ import org.springframework.web.servlet.HandlerInterceptor;
  *   <li>public default</li>
  *   <li>built-in fallback (crowd=hbase, graph=neo4j, ad=mongo)</li>
  * </ol>
- * In {@code afterCompletion} logs {@code [BENCHMARK] backend={} op={} latency_ms={}}
+ * In {@code afterCompletion} logs {@code [BENCHMARK] backend={} op={} latency_ms={} student={}}
  * and writes {@code X-Backend} / {@code X-Latency-Ms} response headers.
  * <p>
  * Registered in {@link com.db.course.crowd.config.WebMvcConfig}.
@@ -65,10 +65,12 @@ public class StorageBenchmarkInterceptor implements HandlerInterceptor {
                                 Exception ex) {
         long elapsed = StorageContext.stopTimer();
         String backend = StorageContext.getBackend();
+        String sid = StorageContext.getStudentId();
         if (elapsed >= 0) {
             LoggerFactory.getLogger(getClass())
-                    .info("[BENCHMARK] backend={} op={} latency_ms={}",
-                            backend, req.getMethod() + " " + req.getRequestURI(), elapsed);
+                    .info("[BENCHMARK] backend={} op={} latency_ms={} student={}",
+                            backend, req.getMethod() + " " + req.getRequestURI(), elapsed,
+                            sid != null ? sid : "-");
         }
         if (backend != null) {
             resp.setHeader("X-Backend", backend);
