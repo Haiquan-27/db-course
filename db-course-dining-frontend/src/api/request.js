@@ -1,6 +1,7 @@
 import axios from 'axios'
 import { ElMessage } from 'element-plus'
 import { useStorageConfigStore } from '@/stores/storageConfig'
+import { useStudentIdStore } from '@/stores/studentId'
 
 const request = axios.create({
   baseURL: '/api/v1',
@@ -26,6 +27,10 @@ request.interceptors.request.use(
         config.headers['X-Ad-Backend']    = s.ad
       }
     } catch (e) { /* store 未初始化：不注入，后端走公共默认 */ }
+    try {
+      const sid = useStudentIdStore().id
+      if (sid) config.headers['X-Student-Id'] = sid
+    } catch (e) { /* store 未初始化：不注入 X-Student-Id */ }
     return config
   },
   error => Promise.reject(error)

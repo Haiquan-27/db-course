@@ -33,6 +33,7 @@ public class StorageContextInterceptor implements HandlerInterceptor {
         StorageContext.setCrowdBackend(request.getHeader("X-Crowd-Backend"));
         StorageContext.setGraphBackend(request.getHeader("X-Graph-Backend"));
         StorageContext.setAdBackend(request.getHeader("X-Ad-Backend"));
+        StorageContext.setStudentId(request.getHeader("X-Student-Id"));
         StorageContext.startTimer();
         return true;
     }
