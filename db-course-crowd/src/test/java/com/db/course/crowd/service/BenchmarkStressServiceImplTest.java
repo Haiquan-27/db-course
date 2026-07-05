@@ -38,9 +38,10 @@ class BenchmarkStressServiceImplTest {
         Map<String, RecQueryService> recMap = Map.of("rec-mysql", recMysql);
         Map<String, GraphQueryService> graphMap = Map.of();
         Map<String, AdCreativeReadService> adMap = Map.of();
+        Map<String, TargetedAdService> targetedAdMap = Map.of();
 
         service = new BenchmarkStressServiceImpl(
-                crowdMap, recMap, graphMap, adMap, crowdMetrics, historyService);
+                crowdMap, recMap, graphMap, adMap, targetedAdMap, crowdMetrics, historyService);
     }
 
     @Test
