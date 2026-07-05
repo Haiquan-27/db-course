@@ -52,4 +52,18 @@ public interface CrowdQueryService {
      * @return paginated list of crowd metadata
      */
     PageResult<CrowdMeta> listCrowds(int page, int size);
+
+    /**
+     * 判断某用户是否是某人群包的成员(定向投放的核心查询)。
+     * <p>
+     * HBase impl:行键点查 {@code Get(reverse(crowdId)+" "+userId)} —— 正向点查,
+     * 不需要反向表,微秒级。MySQL impl:走 {@code (crowd_id,user_id)} 索引。
+     * 这是定向广告投放"用户→是否命中广告定向人群"判定的原子操作,刻意用正向点查
+     * 避开"用户→人群"反向查(HBase 反向查要全表扫)。
+     *
+     * @param userId  用户 id
+     * @param crowdId 人群包 id
+     * @return true 表示该用户在该人群包中
+     */
+    boolean isMember(String userId, String crowdId);
 }

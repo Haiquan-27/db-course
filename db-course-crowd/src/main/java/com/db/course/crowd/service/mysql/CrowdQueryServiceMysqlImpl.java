@@ -107,4 +107,14 @@ public class CrowdQueryServiceMysqlImpl implements CrowdQueryService {
         long total = crowdMetaMapper.countAllCrowdMeta();
         return PageResult.of(total, list);
     }
+
+    @Override
+    public boolean isMember(String userId, String crowdId) {
+        if (userId == null || crowdId == null) {
+            return false;
+        }
+        // 走 t_crowd_user 的 (crowd_id, user_id) 索引(onboard 已建 idx_crowd_user)。
+        // LIMIT 1 + 索引命中 = 单次点查,跟 HBase 的 Get 对标。
+        return crowdMetaMapper.selectMembership(userId, crowdId) > 0;
+    }
 }

@@ -12,6 +12,7 @@ import com.db.course.crowd.service.BenchmarkStressService;
 import com.db.course.crowd.service.CrowdQueryService;
 import com.db.course.crowd.service.GraphQueryService;
 import com.db.course.crowd.service.RecQueryService;
+import com.db.course.crowd.service.TargetedAdService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -41,7 +42,8 @@ public class BenchmarkStressServiceImpl implements BenchmarkStressService {
             "crowd-hbase", "crowd-mysql",
             "rec-hbase", "rec-mysql",
             "graph-neo4j", "graph-mysql",
-            "ad-mongo", "ad-mysql-json");
+            "ad-mongo", "ad-mysql-json",
+            "targeted-ad-polyglot", "targeted-ad-mysql");
 
     private static final int ITERATIONS_MIN = 1;
     private static final int ITERATIONS_MAX = 1000;
@@ -50,6 +52,7 @@ public class BenchmarkStressServiceImpl implements BenchmarkStressService {
     private final Map<String, RecQueryService> recQueryServices;
     private final Map<String, GraphQueryService> graphQueryServices;
     private final Map<String, AdCreativeReadService> adReadServices;
+    private final Map<String, TargetedAdService> targetedAdServices;
     private final CrowdMetrics crowdMetrics;
     private final BenchmarkHistoryService benchmarkHistoryService;
 
@@ -72,6 +75,10 @@ public class BenchmarkStressServiceImpl implements BenchmarkStressService {
         List<Long> latencies = new ArrayList<>(iterations);
         int errors = 0;
         String operation = operationForBackend(backend);
+        // targeted-ad-* 的 metric backend tag 用策略名(polyglot/mysql),与 impl 内部分阶段
+        // 埋点的 backend 一致,Grafana 才能直接对比两套全链路。
+        String metricBackend = backend.startsWith("targeted-ad-")
+                ? backend.substring("targeted-ad-".length()) : backend;
         for (int i = 0; i < iterations; i++) {
             long t0 = System.nanoTime();
             try {
@@ -81,7 +88,7 @@ public class BenchmarkStressServiceImpl implements BenchmarkStressService {
                 crowdMetrics.recordStressTest(backend, latencyMs);
                 // Also record into crowd_query_duration_seconds (the Grafana-facing metric)
                 // so histogram_quantile / avg panels have data from the main traffic source.
-                crowdMetrics.recordQuery(backend, operation, latencyMs);
+                crowdMetrics.recordQuery(metricBackend, operation, latencyMs);
             } catch (Exception e) {
                 errors++;
                 log.debug("Iteration {} failed: {}", i, e.getMessage());
@@ -109,11 +116,15 @@ public class BenchmarkStressServiceImpl implements BenchmarkStressService {
                             + "], got " + req.getIterations());
         }
         boolean isRec = req.getBackend().startsWith("rec-");
+        boolean isTargetedAd = req.getBackend().startsWith("targeted-ad-");
         if (isRec && (req.getUserId() == null || req.getUserId().isEmpty())) {
             throw new IllegalArgumentException("user_id required for rec-* backends");
         }
-        if (!isRec && (req.getCrowdId() == null || req.getCrowdId().isEmpty())) {
-            throw new IllegalArgumentException("crowd_id required for non-rec backends");
+        if (isTargetedAd && (req.getUserId() == null || req.getUserId().isEmpty())) {
+            throw new IllegalArgumentException("user_id required for targeted-ad-* backends");
+        }
+        if (!isRec && !isTargetedAd && (req.getCrowdId() == null || req.getCrowdId().isEmpty())) {
+            throw new IllegalArgumentException("crowd_id required for non-rec / non-targeted-ad backends");
         }
     }
 
@@ -146,6 +157,13 @@ public class BenchmarkStressServiceImpl implements BenchmarkStressService {
             svc.getCreative(req.getCrowdId());
             return;
         }
+        if (backend.startsWith("targeted-ad-")) {
+            // 端到端定向投放:查候选广告→成员判定→图扩展→计费,跑完整链路。
+            TargetedAdService svc = targetedAdServices.get(backend);
+            if (svc == null) throw new IllegalStateException("Backend not active: " + backend);
+            svc.serveAd(req.getUserId(), req.getCity(), req.getMealTime());
+            return;
+        }
         throw new IllegalStateException("Unreachable: " + backend);
     }
 
@@ -155,6 +173,7 @@ public class BenchmarkStressServiceImpl implements BenchmarkStressService {
         if (backend.startsWith("rec-"))   return "get_recommendations";
         if (backend.startsWith("graph-")) return "expand_crowd";
         if (backend.startsWith("ad-"))    return "get_creative";
+        if (backend.startsWith("targeted-ad-")) return "serve_targeted_ad";
         return "unknown";
     }
 

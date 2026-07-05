@@ -4,12 +4,15 @@ import com.db.course.common.dto.ApiResponse;
 import com.db.course.common.dto.CampaignDTO;
 import com.db.course.common.dto.CampaignReportVO;
 import com.db.course.common.dto.PageResult;
+import com.db.course.common.dto.ServedAdVO;
 import com.db.course.common.entity.AdCampaign;
 import com.db.course.common.entity.Advertiser;
 import com.db.course.crowd.model.AdCreative;
+import com.db.course.crowd.service.AdBillingService;
 import com.db.course.crowd.service.AdCreativeReadService;
 import com.db.course.crowd.service.AdvertiserService;
 import com.db.course.crowd.service.CampaignService;
+import com.db.course.crowd.service.TargetedAdService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.web.bind.annotation.*;
@@ -35,6 +38,8 @@ public class AdController {
     private final AdCreativeReadService adCreativeReadService;
     private final AdvertiserService advertiserService;
     private final CampaignService campaignService;
+    private final TargetedAdService targetedAdService;   // @Primary → TargetedAdRouter
+    private final AdBillingService adBillingService;      // @Primary → AdBillingRouter
 
     /**
      * Get a single ad creative by its ad ID.
@@ -132,5 +137,41 @@ public class AdController {
             return ApiResponse.fail("Campaign not found: " + campaignId);
         }
         return ApiResponse.ok(report);
+    }
+
+    // ==================== 定向投放 + 计费 ====================
+
+    /**
+     * 给指定用户挑一条定向广告(人群命中 + 图扩展 lookalike + 计费)。
+     * 通过 X-Targeting-Backend 头选策略:polyglot(HBase+Neo4j+Mongo)/ mysql(全 MySQL)。
+     * 这是 dining-api /homepage/ads?userId=X 真闭环调的端点,也是压测的核心负载。
+     */
+    @GetMapping("/serve/{userId}")
+    public ApiResponse<ServedAdVO> serveTargetedAd(
+            @PathVariable String userId,
+            @RequestParam(required = false) String city,
+            @RequestParam(required = false) String mealTime) {
+        ServedAdVO served = targetedAdService.serveAd(userId, city, mealTime);
+        return ApiResponse.ok(served);
+    }
+
+    /**
+     * 记一次广告点击(计费:clicks +1、spend += bid_price、budget/balance 扣减)。
+     * bid_price 从创意 targeting 读;计费后端随 X-Targeting-Backend 走。
+     */
+    @PostMapping("/click")
+    public ApiResponse<Map<String, Object>> recordClick(@RequestBody Map<String, String> body) {
+        String adId = body.get("ad_id");
+        if (adId == null || adId.isBlank()) {
+            return ApiResponse.fail("ad_id required");
+        }
+        // 取出价
+        double bid = 0.0;
+        AdCreative creative = adCreativeReadService.getCreative(adId);
+        if (creative != null && creative.getTargeting() != null && creative.getTargeting().getBidPrice() != null) {
+            bid = creative.getTargeting().getBidPrice();
+        }
+        adBillingService.recordClick(adId, bid);
+        return ApiResponse.ok(Map.of("ad_id", adId, "billed_clicks", 1, "bid_price", bid));
     }
 }

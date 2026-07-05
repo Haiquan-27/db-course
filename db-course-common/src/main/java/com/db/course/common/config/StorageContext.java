@@ -16,6 +16,7 @@ public final class StorageContext {
     private static final ThreadLocal<String> CROWD_BACKEND_HOLDER = new ThreadLocal<>();
     private static final ThreadLocal<String> GRAPH_BACKEND_HOLDER = new ThreadLocal<>();
     private static final ThreadLocal<String> AD_BACKEND_HOLDER = new ThreadLocal<>();
+    private static final ThreadLocal<String> TARGETING_BACKEND_HOLDER = new ThreadLocal<>();
     private static final ThreadLocal<String> STUDENT_ID_HOLDER = new ThreadLocal<>();
 
     private StorageContext() {
@@ -92,6 +93,10 @@ public final class StorageContext {
     public static void setAdBackend(String v) { AD_BACKEND_HOLDER.set(v); }
     public static String getAdBackend() { return AD_BACKEND_HOLDER.get(); }
 
+    /** 定向投放策略:polyglot(HBase+Neo4j+Mongo) 或 mysql(全 MySQL)。 */
+    public static void setTargetingBackend(String v) { TARGETING_BACKEND_HOLDER.set(v); }
+    public static String getTargetingBackend() { return TARGETING_BACKEND_HOLDER.get(); }
+
     public static void setStudentId(String v) { STUDENT_ID_HOLDER.set(v); }
     public static String getStudentId() { return STUDENT_ID_HOLDER.get(); }
 
@@ -106,6 +111,7 @@ public final class StorageContext {
         CROWD_BACKEND_HOLDER.remove();
         GRAPH_BACKEND_HOLDER.remove();
         AD_BACKEND_HOLDER.remove();
+        TARGETING_BACKEND_HOLDER.remove();
         STUDENT_ID_HOLDER.remove();
     }
 }

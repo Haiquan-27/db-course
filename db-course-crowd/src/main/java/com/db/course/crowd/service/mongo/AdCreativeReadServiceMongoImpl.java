@@ -111,6 +111,33 @@ public class AdCreativeReadServiceMongoImpl implements AdCreativeReadService {
         }
     }
 
+    @Override
+    public List<AdCreative> findActiveByContext(String city, String mealTime) {
+        checkCollectionAvailable();
+        // 嵌套字段查询:targeting.cities / targeting.meal_times。Mongo 的文档模型优势所在 ——
+        // 一次 find 直接查嵌套数组,无需 JSON_EXTRACT。null 维度不过滤。
+        List<org.bson.conversions.Bson> conds = new ArrayList<>();
+        conds.add(Filters.eq("status", "active"));
+        if (city != null && !city.isEmpty()) {
+            conds.add(Filters.in("targeting.cities", city));
+        }
+        if (mealTime != null && !mealTime.isEmpty()) {
+            conds.add(Filters.in("targeting.meal_times", mealTime));
+        }
+        try {
+            List<Document> docs = adCreativeCollection
+                    .find(Filters.and(conds.toArray(new org.bson.conversions.Bson[0])))
+                    .sort(Sorts.descending("targeting.bid_price"))
+                    .limit(50)
+                    .into(new ArrayList<>());
+            log.info("MongoDB findActiveByContext: city={}, mealTime={}, found={}", city, mealTime, docs.size());
+            return docs.stream().map(this::documentToAdCreative).collect(Collectors.toList());
+        } catch (Exception e) {
+            log.error("MongoDB findActiveByContext failed: {}", e.getMessage(), e);
+            throw new StorageBackendException("mongo", "MongoDB query failed: " + e.getMessage(), e);
+        }
+    }
+
     private void checkCollectionAvailable() {
         if (adCreativeCollection == null) {
             throw new StorageBackendException(

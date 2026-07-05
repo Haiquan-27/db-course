@@ -21,4 +21,7 @@ public class AdCreativeReadRouter extends BackendRouter<AdCreativeReadService> i
     @Override public List<AdCreative> listByAdvertiser(String advertiserId, int page, int size) {
         return pick().listByAdvertiser(advertiserId, page, size);
     }
+    @Override public List<AdCreative> findActiveByContext(String city, String mealTime) {
+        return pick().findActiveByContext(city, mealTime);
+    }
 }

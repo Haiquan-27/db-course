@@ -27,4 +27,12 @@ public class BenchmarkStressRequest {
     @Builder.Default
     @JsonProperty("iterations")
     private int iterations = 10;
+
+    /** 定向投放压测用:城市(targeting.cities 过滤),可空。 */
+    @JsonProperty("city")
+    private String city;
+
+    /** 定向投放压测用:餐段(targeting.meal_times 过滤),可空。 */
+    @JsonProperty("meal_time")
+    private String mealTime;
 }

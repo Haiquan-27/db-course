@@ -69,6 +69,12 @@ public interface CrowdMetaMapper {
      */
     List<String> selectAllCrowdUserIds(@Param("crowdId") String crowdId);
 
+    /**
+     * 判定某 user 是否在某 crowd 中(定向投放成员判定)。走 (crowd_id,user_id) 索引。
+     * 返回命中行数(>0 即成员)。
+     */
+    int selectMembership(@Param("userId") String userId, @Param("crowdId") String crowdId);
+
     // ========== Recursive CTE Graph Traversal (mysql-graph profile) ==========
 
     /**
@@ -100,6 +106,27 @@ public interface CrowdMetaMapper {
     List<AdCreative> selectAdCreativesByAdvertiser(@Param("advertiserId") String advertiserId,
                                                    @Param("offset") int offset,
                                                    @Param("limit") int limit);
+
+    /**
+     * 定向投放:按城市/餐段找 active 广告创意。targeting 是 JSON 列,用 JSON_OVERLAPS
+     * 判定数组包含(city/mealTime 为 null 时该维度不过滤)。按 bid_price 降序,limit 50。
+     */
+    List<AdCreative> selectActiveAdsByContext(@Param("city") String city,
+                                              @Param("mealTime") String mealTime);
+
+    // ========== 广告计费(t_ad_stats 高频计数 + budget/balance 扣减) ==========
+
+    /** t_ad_stats 的 impression 计数 +1(INSERT ON DUPLICATE KEY UPDATE 自增)。 */
+    int upsertAdImpression(@Param("adId") String adId);
+
+    /** t_ad_stats 的 click +1、spend += bidPrice。 */
+    int incrementAdClick(@Param("adId") String adId, @Param("bidPrice") double bidPrice);
+
+    /** 按 ad_id 扣减 campaign.budget(amount)。 */
+    int decrementBudgetByAd(@Param("adId") String adId, @Param("amount") double amount);
+
+    /** 按 ad_id(join campaign 拿 advertiser)扣减 advertiser.balance(amount)。 */
+    int decrementBalanceByAd(@Param("adId") String adId, @Param("amount") double amount);
 
     // ========== Crowd List & Suggestions ==========
 

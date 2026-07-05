@@ -30,6 +30,16 @@
 -- re-running the seed is safe and refreshes content/targeting/stats in place.
 -- =============================================================================
 
+-- 定向投放计费用的高频计数表(MySQL 计费 impl 写这里,避免每 impression 一次 JSON_SET)。
+-- Mongo 计费 impl 不用此表(stats 在 BSON 文档里 $inc);此表仅 MySQL 策略 + 报表对账用。
+CREATE TABLE IF NOT EXISTS t_ad_stats (
+    ad_id        VARCHAR(64) NOT NULL PRIMARY KEY,
+    impressions  BIGINT NOT NULL DEFAULT 0,
+    clicks       BIGINT NOT NULL DEFAULT 0,
+    spend        DECIMAL(14,2) NOT NULL DEFAULT 0.00,
+    update_time  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
 INSERT INTO t_ad_creative
     (ad_id, advertiser_id, campaign_id, title, content, targeting, stats, status, create_time, update_time)
 VALUES
