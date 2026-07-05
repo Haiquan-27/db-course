@@ -1347,8 +1347,8 @@ SUBMIT_RESP=$(curl -sf -X POST "$FLINK_JM/jars/$JAR_ID/run" \
   -H "Content-Type: application/json" \
   -d '{{
     "entryClass": "com.db.course.flink.TrackEventEtlJob",
-    "programArgs": "--bootstrap-servers {KAFKA_BROKERS} --topic {get_kafka_raw_topic()} --sink-topic {get_kafka_clean_topic()} --output-path {get_hdfs_track_event_path()} --start-position latest --group-id {get_flink_group_id()} --student-id {SID} --mysql-url {get_mysql_url_dining()} --mysql-user {MYSQL_USER} --mysql-password {MYSQL_PASS}",
-    "parallelism": 4,
+    "programArgs": "--bootstrap-servers {KAFKA_BROKERS} --topic {get_kafka_raw_topic()} --sink-topic {get_kafka_clean_topic()} --output-path {get_hdfs_track_event_path()} --start-position group-offsets --group-id {get_flink_group_id()} --student-id {SID} --mysql-url {get_mysql_url_dining()} --mysql-user {MYSQL_USER} --mysql-password {MYSQL_PASS}",
+    "parallelism": 16,
     "allowNonRestoredState": true
   }}' 2>/dev/null)
 echo "Submit response: $SUBMIT_RESP"

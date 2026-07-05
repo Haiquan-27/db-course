@@ -60,7 +60,20 @@ public class MysqlStatsSink extends RichSinkFunction<StatsWindowResult> {
     public void invoke(StatsWindowResult result, Context context) throws Exception {
         batch.add(result);
         if (batch.size() >= BATCH_SIZE) {
-            flushWithRetry();
+            try {
+                flushWithRetry();
+            } catch (Exception e) {
+                // Best-effort sink: a MySQL failure (deadlock under high parallelism, connection drop)
+                // must NOT fail the whole ETL job. Drop this batch, try to reconnect, keep streaming.
+                // A sink exception otherwise triggers a full-pipeline failover restart — see tutorial 03.
+                LOG.error("MySQL stats sink flush failed after retries; dropping batch of {} rows to avoid job failover: {}",
+                        batch.size(), e.toString());
+                try { connection.rollback(); } catch (SQLException ignored) {}
+                batch.clear();
+                try { reconnect(); } catch (Exception rc) {
+                    LOG.warn("stats sink reconnect after failure also failed", rc);
+                }
+            }
         }
     }
 

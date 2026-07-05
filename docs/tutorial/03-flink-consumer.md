@@ -150,6 +150,59 @@ env.getCheckpointConfig().enableExternalizedCheckpoints(
 
 ---
 
+## 排障实录：MySQL sink 死锁会让整条管道重启
+
+把 parallelism 从 4 提到 16 想加速消化 Kafka 积压，结果 Flink WebUI 里 job 开始反复 `RESTARTING`，JM 日志刷屏 `Deadlock found when trying to get lock`，HDFS 下全是 `.part-*.inprogress` 没有一个正式 `part-` 文件，MySQL 热力图 / 统计表也长时间没新数据。这是一个 **sink 算子的异常把整条管道拖垮**的典型案例，值得单独看。
+
+### 现象（对得上号的几条）
+
+- Flink WebUI：job 状态在 `RUNNING → RESTARTING → RUNNING` 之间抖，`numRestarts` 持续涨。
+- JM 日志：`java.sql.BatchUpdateException: Deadlock found when trying to get lock; try restarting transaction`，紧接着 `RestartPipelinedRegionFailoverStrategy: 48 tasks should be restarted`。
+- HDFS：`/warehouse/ods/track_event/<yyyymmdd>/<HH>/` 下几百上千个 `.part-{subtask}-{attempt}.inprogress.*` 隐藏文件，**0 个正式 `part-` 文件**（下游 Hive/Spark 读不到）。
+- MySQL：`t_heatmap_grid` / `t_track_stats_daily` 不增长；Flink 两个 window 算子持续 `write=0`。
+
+### 根因：一个 sink 抛异常 = 整图重启
+
+MySQL 两路 sink（heatmap / stats）用 `INSERT ... ON DUPLICATE KEY UPDATE` 累加计数。parallelism=16 时，16 个 sink subtask 并发对同一批行加行锁，锁申请顺序不一致就触发 InnoDB 死锁。死锁本身是 transient（重试通常能成），但 sink 的 `flushWithRetry` 重试 3 次仍死锁后**把异常往上抛**：
+
+- sink 算子抛异常 → Flink `RestartPipelinedRegionFailoverStrategy` 判定要恢复 → **把整条管道 48 个 task 全部 cancel 重启**（不是只重启那一个 sink）。
+- 每次重启清空 event-time window 的累积 state → window 永远凑不够 5 分钟触发 → `write=0`、MySQL 表无数据。**window 不触发的真因是反复重启清状态，不是 watermark 时区问题**——这里走过弯路：一度以为是容器 UTC 时区导致 watermark 滞后，把 `ZoneId.systemDefault()` 改成 `Asia/Shanghai`，反而引入 8h 偏移；后来确认 `event_time = LocalDateTime.now()` 在 UTC 容器里本就是 UTC 值，原来的 `atZone(UTC)` 是对的，于是改回显式 `ZoneId.of("UTC")`。
+- 每次 restart 把 `StreamingFileSink` 的 in-progress 文件丢成孤儿（`OnCheckpointRollingPolicy` 还没来得及在 checkpoint 时 commit，job 就被重启了）→ HDFS 堆满隐藏半成品。
+- 并发越高死锁越频繁（parallelism=4 时几乎不死锁、272 次 checkpoint 全成功；parallelism=16 时每 10–30 秒一次死锁），所以"提并行度加速消费"反而让管道崩了。
+
+### 修复：把 sink 改成 best-effort
+
+`MysqlHeatmapSink` / `MysqlStatsSink` 的 `invoke` 改成：`flushWithRetry` 用尽重试后**不再抛异常**，只记一条 error 日志、丢弃当前 batch、尝试重连，然后继续处理下一条。下游 OLTP 写失败被**隔离在 sink 内部**，不冒泡成 job failover：
+
+```java
+if (batch.size() >= BATCH_SIZE) {
+    try {
+        flushWithRetry();
+    } catch (Exception e) {
+        // Best-effort：MySQL 失败（死锁/断连）不能拖垮整条 ETL。丢这批、重连、继续。
+        LOG.error("MySQL sink flush failed after retries; dropping batch of {} to avoid job failover: {}",
+                batch.size(), e.toString());
+        try { connection.rollback(); } catch (SQLException ignored) {}
+        batch.clear();
+        try { reconnect(); } catch (Exception rc) { LOG.warn("reconnect also failed", rc); }
+    }
+}
+```
+
+取舍是明摆着的：热力图 / 日统计这种**聚合表丢几批窗口结果可以接受**（下一个 5 分钟窗口会补上），但 HDFS ODS 落盘 + Kafka `track-clean` + Redis 计数这几条主链路一分钟都不能断。流式 ETL 里把"必须成功的 sink"（HDFS/Kafka）和"best-effort 的 sink"（OLTP 聚合表）分开对待，是常见的容错边界。
+
+### 治本（best-effort 只是兜底）
+
+死锁是并发症状，根因是高并发 UPSERT 行锁冲突。要彻底预防：
+
+- **降低 sink 并行度**：在 MySQL sink 上 `.setParallelism(2)` 让写近串行化，行锁不再交叉。
+- **按 key 有序写**：batch 内按主键排序后再 `addBatch`，锁申请顺序一致就不会死锁。
+- **MySQL 端**：保持事务尽量短，必要时调 `innodb_deadlock_detect`。
+
+生产里通常两层都做：best-effort 兜底保证管道不崩，降并发 / 有序写从源头减少死锁。
+
+---
+
 ## 运行与验证
 
 ### 在 DolphinScheduler 运行

@@ -85,7 +85,22 @@ public class MysqlHeatmapSink extends RichSinkFunction<HeatmapGridPoint> {
 
         int totalSize = gridBatch.size() + elementBatch.size();
         if (totalSize >= BATCH_SIZE) {
-            flushWithRetry();
+            try {
+                flushWithRetry();
+            } catch (Exception e) {
+                // Best-effort sink: a MySQL failure (deadlock under high parallelism, connection drop)
+                // must NOT fail the whole ETL job. Drop this batch, try to reconnect, keep streaming.
+                // A sink exception otherwise triggers a full-pipeline failover restart — which clears
+                // event-time window state (windows never fire) and strands HDFS in-progress files.
+                LOG.error("MySQL heatmap sink flush failed after retries; dropping batch of {} rows to avoid job failover: {}",
+                        totalSize, e.toString());
+                try { connection.rollback(); } catch (SQLException ignored) {}
+                gridBatch.clear();
+                elementBatch.clear();
+                try { reconnect(); } catch (Exception rc) {
+                    LOG.warn("heatmap sink reconnect after failure also failed", rc);
+                }
+            }
         }
     }
 

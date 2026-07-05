@@ -46,6 +46,11 @@ import java.util.concurrent.TimeUnit;
  */
 public class TrackEventEtlJob {
 
+    /** Timezone used to interpret event_time. dining-api sets event_time = LocalDateTime.now(),
+     *  and the dining-api container runs in UTC, so event_time is already a UTC wall-clock value.
+     *  Interpret it as UTC — NOT the business zone (Asia/Shanghai) — or watermarks drift 8h. */
+    private static final ZoneId EVENT_TIME_ZONE = ZoneId.of("UTC");
+
     /** Avro schema mirroring ods.ods_track_event (snake_case columns, event_time as string).
      *  Written to Parquet so the Hive ODS table + Spark pipeline read it directly. */
     private static final String ODS_AVRO_SCHEMA =
@@ -177,7 +182,7 @@ public class TrackEventEtlJob {
                         WatermarkStrategy.<TrackEvent>forBoundedOutOfOrderness(Duration.ofSeconds(5))
                                 .withTimestampAssigner((event, ts) ->
                                         event.getEventTime() != null
-                                                ? event.getEventTime().atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+                                                ? event.getEventTime().atZone(EVENT_TIME_ZONE).toInstant().toEpochMilli()
                                                 : ts)
                 )
                 .map(new EnrichmentFunction())
