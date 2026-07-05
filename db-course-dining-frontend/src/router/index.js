@@ -27,6 +27,12 @@ const routes = [
     meta: { title: '餐厅详情' }
   },
   {
+    path: '/dish/:id',
+    name: 'DishDetail',
+    component: () => import('@/views/DishDetail.vue'),
+    meta: { title: '菜品详情' }
+  },
+  {
     path: '/order/confirm',
     name: 'OrderConfirm',
     component: () => import('@/views/OrderConfirm.vue'),
