@@ -43,6 +43,7 @@ public class HomePageController {
             @RequestParam(required = false) String city,
             @RequestParam(required = false) String mealTime) {
         if (userId != null && !userId.isBlank()) {
+            log.info("getAds targeted: userId={}, crowdApiBaseUrl={}", userId, crowdApiBaseUrl);
             try {
                 StringBuilder url = new StringBuilder(crowdApiBaseUrl)
                         .append("/api/ad/serve/{userId}");
@@ -60,6 +61,8 @@ public class HomePageController {
                     @SuppressWarnings("unchecked")
                     java.util.Map<String, Object> data = (java.util.Map<String, Object>) resp.getData();
                     String adId = (String) data.get("ad_id");
+                    log.info("getAds serve response: code={}, adId={}, dataClass={}, keys={}",
+                             resp.getCode(), adId, resp.getData().getClass().getSimpleName(), data.keySet());
                     if (adId != null) {
                         ServedAdVO served = ServedAdVO.builder()
                                 .adId(adId)
