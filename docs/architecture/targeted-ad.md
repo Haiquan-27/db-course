@@ -91,12 +91,12 @@ python3 scripts/reseed-ad-targeting.py --top 5
 # polyglot 全链路
 curl -X POST -H "X-Storage-Backend: targeted-ad-polyglot" -H "X-Student-Id: sim01" \
   -d '{"user_id":"u_xxx","city":"上海","meal_time":"dinner","iterations":200}' \
-  http://ad.cdp.bbt.sspu.edu.cn/api/benchmark/stress
+  http://test3.bbt.sspu.edu.cn/api/benchmark/stress
 
 # mysql-only 全链路
 curl -X POST -H "X-Storage-Backend: targeted-ad-mysql" -H "X-Student-Id: sim01" \
   -d '{"user_id":"u_xxx","city":"上海","meal_time":"dinner","iterations":200}' \
-  http://ad.cdp.bbt.sspu.edu.cn/api/benchmark/stress
+  http://test3.bbt.sspu.edu.cn/api/benchmark/stress
 ```
 
 ### Grafana（cdp-storage-benchmark dashboard）
@@ -112,10 +112,10 @@ curl -X POST -H "X-Storage-Backend: targeted-ad-mysql" -H "X-Student-Id: sim01" 
 
 ```bash
 # 不同用户看到不同广告（按各自人群定向）
-curl "http://ad.cdp.bbt.sspu.edu.cn/api/v1/homepage/ads?userId=A&city=上海&mealTime=dinner"
-curl "http://ad.cdp.bbt.sspu.edu.cn/api/v1/homepage/ads?userId=B&city=上海&mealTime=dinner"
+curl "http://test3.bbt.sspu.edu.cn/api/v1/homepage/ads?userId=A&city=上海&mealTime=dinner"
+curl "http://test3.bbt.sspu.edu.cn/api/v1/homepage/ads?userId=B&city=上海&mealTime=dinner"
 # 不带 userId → 通用 Top-N fallback
-curl "http://ad.cdp.bbt.sspu.edu.cn/api/v1/homepage/ads?limit=5"
+curl "http://test3.bbt.sspu.edu.cn/api/v1/homepage/ads?limit=5"
 ```
 
 ---

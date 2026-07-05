@@ -287,7 +287,7 @@ kubectl -n bigdata-infra-mxk rollout status deployment/dining-frontend --timeout
 
 - [ ] **Step 3: 浏览器验证（playwright http）**
 
-打开 `http://dine.cdp.bbt.sspu.edu.cn/`，过守卫进主页：
+打开 `http://test2.bbt.sspu.edu.cn/`，过守卫进主页：
 - 热门菜品点击 → URL 变 `/dish/:id` → 显示详情（图/名/价/描述/标签/销量）
 - 详情页「加入购物车」→ 购物车 +1
 - 详情页「查看所属餐厅」→ `/restaurant/:id`

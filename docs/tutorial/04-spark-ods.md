@@ -187,7 +187,7 @@ LOCATION 'hdfs:///warehouse/ods/track_event';
 | `kafka-to-ods` | 02:00（每日） | `KafkaToOdsJob` | Kafka → Hive `<id>_ods.ods_track_event` |
 | `mysql-to-ods-dim` | 02:10（每日） | `MySQLToOdsJob` | MySQL 维表 → Hive `<id>_ods.t_*` |
 
-DS 入口：`http://dolphinscheduler.bbt.sspu.edu.cn/dolphinscheduler`，项目 `db-course-<id>`。Workflow 的 spark-submit 参数（`--dt`、`--hive-db`、`--mysql-url` 等）已预置好。
+DS 入口：`http://test1.bbt.sspu.edu.cn`，项目 `db-course-<id>`。Workflow 的 spark-submit 参数（`--dt`、`--hive-db`、`--mysql-url` 等）已预置好。
 
 运行后用 spark-sql / beeline 查表验证：
 

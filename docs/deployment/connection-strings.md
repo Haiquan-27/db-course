@@ -6,24 +6,24 @@
 
 ## 1. 每个学生的资源清单（核心 — 全公用 + `<id>` 隔离）
 
-所有中间件只部署一套（公用层 `bigdata-infra-mxk`），没有学生 namespace。学生身份 = 前端输入的 `<id>`（如 `t01`），所有数据靠命名规则隔离：
+所有中间件只部署一套（公用层 `bigdata-infra-mxk`），没有学生 namespace。学生身份 = 前端输入的 `<id>`（如 `student01`），所有数据靠命名规则隔离：
 
-| 组件 | 实例 | 按 `<id>` 隔离方式 | 例（id=`t01`） |
+| 组件 | 实例 | 按 `<id>` 隔离方式 | 例（id=`student01`） |
 |------|------|-------------------|---------------|
-| HDFS | 公用集群 | 目录前缀 | `/db-course/t01/` |
+| HDFS | 公用集群 | 目录前缀 | `/db-course/student01/` |
 | YARN | 公用集群 | —（提交作业带 `--student-id`） | — |
-| Kafka | 公用集群 | topic | `track-raw-t01` / `track-clean-t01` |
+| Kafka | 公用集群 | topic | `track-raw` / `track-clean` |
 | HBase | 公用集群 | 表前缀 | `crowd:t01_tag` / `crowd:t01_packet` |
-| MySQL | 公用实例 | 库名 | `db_course_dining_t01` / `db_course_crowd_t01` |
+| MySQL | 公用实例 | 库名 | `db_course_dining_student01` / `db_course_crowd_student01` |
 | Redis | 公用实例 | key 前缀 | `track:counter:total:t01:20260626` |
-| MongoDB | 公用实例 | 独立 db | `db_t01`（广告创意集合） |
-| Neo4j | 公用实例（Community 单 db） | 节点 label / `student_id` 属性 | `:User_t01` 或 `WHERE n.student_id='t01'` |
-| Hive | 公用实例 | 库名 + HDFS 目录 | `t01_ods` / `t01_dws` / `t01_ads` 或 `/db-course/t01/warehouse` |
-| Hive metastore | 公用实例 | 库名 | `hive_metastore_t01` |
+| MongoDB | 公用实例 | 独立 db | `db_student01`（广告创意集合） |
+| Neo4j | 公用实例（Community 单 db） | 节点 label / `student_id` 属性 | `:User_student01` 或 `WHERE n.student_id='t01'` |
+| Hive | 公用实例 | 库名 + HDFS 目录 | `studenstudent01_ods` / `studenstudent01_dws` / `studenstudent01_ads` 或 `/db-course/student01/warehouse` |
+| Hive metastore | 公用实例 | 库名 | `hive_metastore_student01` |
 | crowd-api（单一实例，应用层选后端） | 公用 | — | `crowd-api-svc:8081`（三维 × 后端标识见 §3） |
 | dining-api / 前端 | 公用 | — | — |
-| DolphinScheduler | 公用 | project 名 | `db-course-t01` |
-| Flink 作业 | 提交公用 YARN | consumer group | `flink-track-etl-t01` |
+| DolphinScheduler | 公用 | project 名 | `db-course-student01` |
+| Flink 作业 | 提交公用 YARN | consumer group | `flink-track-etl-student01` |
 | Spark 作业 | 提交公用 YARN | —（作业内按 `<id>` 读写上述资源） | — |
 
 **关键含义**：**没有学生 ns**。Onboarding 不再部署中间件，只创建"逻辑命名资源"（MySQL 库、HBase 表、Kafka topic、HDFS 目录、Hive 库、DS project）。
@@ -41,7 +41,7 @@
 | Kafka bootstrap | `kafka-svc.bigdata-infra-mxk.svc.sspu.local:9092` | `--bootstrap-servers kafka-svc.bigdata-infra-mxk.svc.sspu.local:9092` |
 | HBase ZooKeeper quorum | `zookeeper-svc.bigdata-infra-mxk.svc.sspu.local:2181` | `--conf spark.hadoop.hbase.zookeeper.quorum=zookeeper-svc.bigdata-infra-mxk.svc.sspu.local` |
 | HBase znode parent | `/hbase` | `--conf spark.hadoop.zookeeper.znode.parent=/hbase` |
-| DolphinScheduler API | `http://dolphinscheduler.bbt.sspu.edu.cn/dolphinscheduler` | `DS_URL` 环境变量；UI 浏览器访问同地址 |
+| DolphinScheduler API | `http://test1.bbt.sspu.edu.cn` | `DS_URL` 环境变量；UI 浏览器访问同地址 |
 | 公用 MySQL | `mysql-svc.bigdata-infra-mxk.svc.sspu.local:3306` | `jdbc:mysql://mysql-svc.bigdata-infra-mxk.svc.sspu.local:3306/db_course_dining_<id>?useSSL=false&serverTimezone=Asia/Shanghai` |
 | 公用 Redis | `redis-svc.bigdata-infra-mxk.svc.sspu.local:6379` | `redis://redis-svc.bigdata-infra-mxk.svc.sspu.local:6379` |
 | 公用 MongoDB | `mongodb-svc.bigdata-infra-mxk.svc.sspu.local:27017` | `mongodb://mongodb-svc.bigdata-infra-mxk.svc.sspu.local:27017/db_<id>` |
@@ -98,25 +98,25 @@ crowd-frontend 顶部选择器调 `POST /admin/storage-default` 修改**学生�
 ```bash
 # 通过 nginx 网关访问，用显式 header 切换三个维度
 curl -H "X-Student-Id: t01" -H "X-Crowd-Backend: hbase" \
-  "https://crowd.cdp.bbt.sspu.edu.cn/api/crowd/list"
+  "http://test3.bbt.sspu.edu.cn/api/crowd/list"
 curl -H "X-Student-Id: t01" -H "X-Crowd-Backend: mysql" \
-  "https://crowd.cdp.bbt.sspu.edu.cn/api/crowd/list"
+  "http://test3.bbt.sspu.edu.cn/api/crowd/list"
 curl -H "X-Student-Id: t01" -H "X-Graph-Backend: neo4j" \
-  "https://crowd.cdp.bbt.sspu.edu.cn/api/graph/expand?userId=u1001&depth=2"
+  "http://test3.bbt.sspu.edu.cn/api/graph/expand?userId=u1001&depth=2"
 curl -H "X-Student-Id: t01" -H "X-Graph-Backend: mysql-graph" \
-  "https://crowd.cdp.bbt.sspu.edu.cn/api/graph/expand?userId=u1001&depth=2"
+  "http://test3.bbt.sspu.edu.cn/api/graph/expand?userId=u1001&depth=2"
 curl -H "X-Student-Id: t01" -H "X-Ad-Backend: mongo" \
-  "https://crowd.cdp.bbt.sspu.edu.cn/api/ad/creative?creativeId=c01"
+  "http://test3.bbt.sspu.edu.cn/api/ad/creative?creativeId=c01"
 curl -H "X-Student-Id: t01" -H "X-Ad-Backend: mysql-json" \
-  "https://crowd.cdp.bbt.sspu.edu.cn/api/ad/creative?creativeId=c01"
+  "http://test3.bbt.sspu.edu.cn/api/ad/creative?creativeId=c01"
 
 # 看响应头里的实际后端 + 延迟
 curl -s -D - -o /dev/null -H "X-Student-Id: t01" -H "X-Crowd-Backend: mysql" \
-  "https://crowd.cdp.bbt.sspu.edu.cn/api/crowd/list" | grep -iE "x-backend|x-latency-ms"
+  "http://test3.bbt.sspu.edu.cn/api/crowd/list" | grep -iE "x-backend|x-latency-ms"
 
 # 改该学生的默认后端（前端选择器内部就是打这个接口）
 curl -X POST -H "Content-Type: application/json" -H "X-Student-Id: t01" \
-  "https://crowd.cdp.bbt.sspu.edu.cn/admin/storage-default" \
+  "http://test3.bbt.sspu.edu.cn/admin/storage-default" \
   -d '{"crowd":"mysql","graph":"mysql-graph","ad":"mysql-json"}'
 ```
 
@@ -138,30 +138,30 @@ curl -X POST -H "Content-Type: application/json" -H "X-Student-Id: t01" \
 
 ## 5. 我的连接串速查
 
-填入你的 `<id>`（如 `t01`），即可得到所有组件的连接串：
+填入你的 `<id>`（如 `student01`），即可得到所有组件的连接串：
 
-| 组件 | 连接串模板 | 例（id=`t01`） |
+| 组件 | 连接串模板 | 例（id=`student01`） |
 |------|-----------|---------------|
-| HDFS 根目录 | `hdfs://hdfs-namenode-svc.bigdata-infra-mxk.svc.sspu.local:9000/db-course/<id>/` | `hdfs://.../db-course/t01/` |
-| Hive 库 | `<id>_ods` / `<id>_dws` / `<id>_ads` | `t01_ods` / `t01_dws` / `t01_ads` |
-| MySQL dining | `jdbc:mysql://mysql-svc.bigdata-infra-mxk.svc.sspu.local:3306/db_course_dining_<id>` | `jdbc:mysql://.../db_course_dining_t01` |
-| MySQL crowd | `jdbc:mysql://mysql-svc.bigdata-infra-mxk.svc.sspu.local:3306/db_course_crowd_<id>` | `jdbc:mysql://.../db_course_crowd_t01` |
-| Kafka topic（raw） | `track-raw-<id>` | `track-raw-t01` |
-| Kafka topic（clean） | `track-clean-<id>` | `track-clean-t01` |
+| HDFS 根目录 | `hdfs://hdfs-namenode-svc.bigdata-infra-mxk.svc.sspu.local:9000/db-course/<id>/` | `hdfs://.../db-course/student01/` |
+| Hive 库 | `<id>_ods` / `<id>_dws` / `<id>_ads` | `studenstudent01_ods` / `studenstudent01_dws` / `studenstudent01_ads` |
+| MySQL dining | `jdbc:mysql://mysql-svc.bigdata-infra-mxk.svc.sspu.local:3306/db_course_dining_<id>` | `jdbc:mysql://.../db_course_dining_student01` |
+| MySQL crowd | `jdbc:mysql://mysql-svc.bigdata-infra-mxk.svc.sspu.local:3306/db_course_crowd_<id>` | `jdbc:mysql://.../db_course_crowd_student01` |
+| Kafka topic（raw） | `track-raw-<id>` | `track-raw` |
+| Kafka topic（clean） | `track-clean-<id>` | `track-clean` |
 | HBase tag 表 | `crowd:<id>_tag` | `crowd:t01_tag` |
 | HBase packet 表 | `crowd:<id>_packet` | `crowd:t01_packet` |
 | Redis key 前缀 | `track:counter:total:<id>:<dt>` | `track:counter:total:t01:20260626` |
-| MongoDB db | `db_<id>` | `db_t01` |
-| Neo4j label | `:User_<id>` 或 `WHERE n.student_id='<id>'` | `:User_t01` |
-| DolphinScheduler project | `db-course-<id>` | `db-course-t01` |
-| Flink consumer group | `flink-track-etl-<id>` | `flink-track-etl-t01` |
+| MongoDB db | `db_<id>` | `db_student01` |
+| Neo4j label | `:User_<id>` 或 `WHERE n.student_id='<id>'` | `:User_student01` |
+| DolphinScheduler project | `db-course-<id>` | `db-course-student01` |
+| Flink consumer group | `flink-track-etl-<id>` | `flink-track-etl-student01` |
 | Spark `--student-id` | `--student-id <id>` | `--student-id t01` |
 
 ---
 
 ## 6. spark-submit 完整模板 {#6-spark-submit}
 
-提交到公用 YARN，连接公用 hdfs/hbase/kafka/mysql（按 `<id>` 隔离库名/目录）。把 `<id>` 替换为你的学生 ID（如 `t01`），`<yourpkg>`/`<YourJob>`/`<your>-spark.jar` 替换为实际值：
+提交到公用 YARN，连接公用 hdfs/hbase/kafka/mysql（按 `<id>` 隔离库名/目录）。把 `<id>` 替换为你的学生 ID（如 `student01`），`<yourpkg>`/`<YourJob>`/`<your>-spark.jar` 替换为实际值：
 
 ```bash
 spark-submit --master yarn --deploy-mode cluster \
@@ -234,13 +234,13 @@ Onboarding 由两条脚本协作完成（`bash deploy/helm/onboard-student.sh <i
 
 workflow 内参数化替换对照：
 
-| 参数 | 模板值 | 例（id=`t01`） |
+| 参数 | 模板值 | 例（id=`student01`） |
 |------|--------|---------------|
-| Kafka topic | `track-raw-<id>` | `track-raw-t01` |
-| MySQL dining | `db_course_dining_<id>` | `db_course_dining_t01` |
-| MySQL crowd | `db_course_crowd_<id>` | `db_course_crowd_t01` |
+| Kafka topic | `track-raw-<id>` | `track-raw` |
+| MySQL dining | `db_course_dining_<id>` | `db_course_dining_student01` |
+| MySQL crowd | `db_course_crowd_<id>` | `db_course_crowd_student01` |
 | HBase table | `crowd:<id>_packet` / `crowd:<id>_tag` | `crowd:t01_packet` / `crowd:t01_tag` |
-| Flink group | `flink-track-etl-<id>` | `flink-track-etl-t01` |
-| Hive 库 | `<id>_ods` / `<id>_dws` / `<id>_ads` | `t01_ods` / `t01_dws` / `t01_ads` |
+| Flink group | `flink-track-etl-<id>` | `flink-track-etl-student01` |
+| Hive 库 | `<id>_ods` / `<id>_dws` / `<id>_ads` | `studenstudent01_ods` / `studenstudent01_dws` / `studenstudent01_ads` |
 | Spark `--student-id` | `<id>` | `t01` |
-| HDFS jar 路径 | `/db-course/<id>/jars/` | `/db-course/t01/jars/` |
+| HDFS jar 路径 | `/db-course/<id>/jars/` | `/db-course/student01/jars/` |

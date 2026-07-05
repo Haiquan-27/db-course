@@ -170,7 +170,7 @@ flowchart LR
 
 ### 在 DolphinScheduler 运行 workflow
 
-1. 打开 DolphinScheduler：`http://dolphinscheduler.bbt.sspu.edu.cn/dolphinscheduler`，登录学生账号，进入项目 `db-course-<你的学号>`。
+1. 打开 DolphinScheduler：`http://test1.bbt.sspu.edu.cn`，登录学生账号，进入项目 `db-course-<你的学号>`。
 2. 找到 `data-generator` workflow（CI 已注册）。它通常包含两类任务节点：
    - `seed-inject`：调用 `inject-data.js`，把种子数据 + 批量用户/订单灌进 MySQL。
    - `generate-events`：调用 `master-coordinator.js --profile <选定 profile>`，向 dining-api 回放行为事件。

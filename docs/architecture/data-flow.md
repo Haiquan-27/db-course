@@ -596,13 +596,13 @@ crowd-api **只部署一个实例**（helm prod，全后端 bean 同时加载）
 
 ## 数据隔离 (全公用 + `<id>` 命名)
 
-| 存储 | 隔离方式 | 示例 (id=t01) |
+| 存储 | 隔离方式 | 示例 (id=student01) |
 |------|---------|--------------|
-| HDFS | 目录前缀 | `/db-course/t01/` |
+| HDFS | 目录前缀 | `/db-course/student01/` |
 | Kafka | 共享 topic | `track-raw` |
 | HBase | 表前缀 | `crowd:t01_tag` / `crowd:t01_packet` |
-| MySQL | 库名 | `db_course_crowd_t01` |
-| Hive | 库名 | `t01_ods` / `t01_dws` / `t01_ads` |
+| MySQL | 库名 | `db_course_crowd_student01` |
+| Hive | 库名 | `studenstudent01_ods` / `studenstudent01_dws` / `studenstudent01_ads` |
 | Redis | key 前缀 | `track:counter:total:t01:<dt>` |
 | Neo4j | 节点属性 | `n.student_id = 't01'` |
-| DolphinScheduler | project 名 | `db-course-t01` |
+| DolphinScheduler | project 名 | `db-course-student01` |

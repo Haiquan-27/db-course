@@ -134,7 +134,7 @@ DWD 与 ODS 的三处关键差异：
 |-------------|----------|-----------|------|
 | `dwd-build` | 02:20（每日，新增） | `DwdJob` | `<id>_ods.ods_track_event` → `<id>_dwd.dwd_track_event` |
 
-DS 入口：`http://dolphinscheduler.bbt.sspu.edu.cn/dolphinscheduler`，项目 `db-course-<id>`。Workflow 的 spark-submit 参数（`--dt`、`--ods-db`、`--dwd-db`）已预置好。
+DS 入口：`http://test1.bbt.sspu.edu.cn`，项目 `db-course-<id>`。Workflow 的 spark-submit 参数（`--dt`、`--ods-db`、`--dwd-db`）已预置好。
 
 时序：`kafka-to-ods`(02:00) → `mysql-to-ods-dim`(02:10) → `dwd-build`(02:20) → `tag-extraction`(更后)。DWD 严格在 ODS 之后跑。
 

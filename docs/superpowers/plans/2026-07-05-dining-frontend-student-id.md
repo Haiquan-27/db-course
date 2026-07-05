@@ -405,11 +405,11 @@ kubectl -n bigdata-infra-mxk rollout status deployment/dining-frontend --timeout
 
 - [ ] **Step 3: 浏览器验证（playwright http 或人工）**
 
-打开 `http://dine.cdp.bbt.sspu.edu.cn/`（或对应 dining-frontend ingress）：
+打开 `http://test2.bbt.sspu.edu.cn/`（或对应 dining-frontend ingress）：
 - 顶栏出现「我的ID」输入（DiningBackendSwitcher 旁）
 - 填 `t01` → 提示「已设为学生 t01（锁定 60s）」→ input disabled + 显示 `🔒 60s` 倒计时
 - 刷新页面 → 继续锁剩余时间（如 `🔒 48s`）
-- 锁定期间推荐/广告读 `db_course_crowd_t01`（crowd-api 日志或返回数据确认）
+- 锁定期间推荐/广告读 `db_course_crowd_student01`（crowd-api 日志或返回数据确认）
 - 60s 后 input 自动 enable，可改/清空
 - 清空 → 推荐回老师表 `db_course_crowd`
 - 填 `T01!`（大写+符号）→ 拒绝并提示
@@ -418,9 +418,9 @@ kubectl -n bigdata-infra-mxk rollout status deployment/dining-frontend --timeout
 
 ```bash
 # 带 X-Student-Id 打 dining-api 推荐 → crowd-api 应收到 X-Student-Id: t01
-curl -s "http://dine.cdp.bbt.sspu.edu.cn/api/v1/restaurants/recommendations?city=&limit=3" \
+curl -s "http://test2.bbt.sspu.edu.cn/api/v1/restaurants/recommendations?city=&limit=3" \
   -H "X-Student-Id: t01" | python3 -m json.tool | head
-# （crowd-api 日志确认查询 db_course_crowd_t01）
+# （crowd-api 日志确认查询 db_course_crowd_student01）
 ```
 
 - [ ] **Step 5: 全部通过后合并/收尾**

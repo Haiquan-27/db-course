@@ -49,7 +49,7 @@
 
 ## 动手：跑一个 workflow
 
-1. 打开 DolphinScheduler：`http://dolphinscheduler.bbt.sspu.edu.cn`，用学生账号 `student-<id>` 登录。
+1. 打开 DolphinScheduler：`http://test1.bbt.sspu.edu.cn`，用学生账号 `student-<id>` 登录。
 2. 左上角切到项目 `db-course-<id>`。
 3. 工作流定义页找到 `crowd-compute`，点运行。
 4. 等 2~5 分钟，状态变成功。
@@ -59,7 +59,7 @@
 
 ## 动手：看数据、切后端
 
-1. 打开广告后台：`http://ad.cdp.bbt.sspu.edu.cn`
+1. 打开广告后台：`http://test3.bbt.sspu.edu.cn`
 2. 顶栏「我的ID」填你的学号，回车。
 3. 进「广告管理」或「数据看板」，看到的人群包就是你的数据。
 4. 顶栏右上角有个后端切换器（默认显示 `HBase ⚡`），点一下，换成 `MySQL`，刷新页面。

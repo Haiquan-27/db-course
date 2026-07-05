@@ -134,7 +134,7 @@ KV 随机读型存储——适合"给我某个 crowd_id 的下 N 个 user_id"这
 
 ### 在 DS 运行
 
-1. 登录 DolphinScheduler：`http://dolphinscheduler.bbt.sspu.edu.cn/dolphinscheduler`，进入你的 project `db-course-<id>`。
+1. 登录 DolphinScheduler：`http://test1.bbt.sspu.edu.cn`，进入你的 project `db-course-<id>`。
 2. 必须先跑完 `tag-extraction`（实验 6）——`CrowdComputeJob` 从 `dws.dws_user_tag` 读，没有 DWS 数据会直接 abort。
 3. 找到 `crowd-compute` workflow（cron 每日 `03:00`），点运行；补历史日期在参数里改 `dt`。
 4. 在"任务实例"页看日志，应能看到 `[CrowdComputeJob] Defined 38 crowd types` 和每个 crowd 的人数行：`[CrowdComputeJob] crowd_<category>_<dt>_<hex>: N users (...)`。

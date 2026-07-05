@@ -28,7 +28,7 @@
 
 ## 输入 spec
 
-Kafka topic `track-raw-<id>`（`<id>` 是你的学生命名空间，如 `t01`），16 分区。消息由 System A 的点餐前端经 Logback 日志 → Flume 推入。每条消息是一行 JSON 文本。
+Kafka topic `track-raw-<id>`（`<id>` 是你的学生命名空间，如 `student01`），16 分区。消息由 System A 的点餐前端经 Logback 日志 → Flume 推入。每条消息是一行 JSON 文本。
 
 TrackEvent 字段（21 个）：
 
@@ -154,7 +154,7 @@ env.getCheckpointConfig().enableExternalizedCheckpoints(
 
 ### 在 DolphinScheduler 运行
 
-1. 打开 DS：`http://dolphinscheduler.bbt.sspu.edu.cn/dolphinscheduler`
+1. 打开 DS：`http://test1.bbt.sspu.edu.cn`
 2. 进入你的项目 `db-course-<id>`，找 workflow `flink-streaming-etl`。
 3. 点运行。DS 通过公用 YARN 提交作业，`topic` / `sink-topic` / `output-path` / `student-id` 参数已自动配好。
 

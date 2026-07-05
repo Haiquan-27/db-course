@@ -101,12 +101,12 @@ DineTracker（track）→ 不注 X-Student-Id → dining-api track 写公共 eve
 ## 5. 验证
 
 - **前端手动**：
-  - 填 `t01` → 推荐/广告读 `db_course_crowd_t01`（crowd-api 日志或返回数据确认）
+  - 填 `t01` → 推荐/广告读 `db_course_crowd_student01`（crowd-api 日志或返回数据确认）
   - 锁定 60s 期间 input disabled，倒计时递减；刷新页面继续锁剩余时间
   - 解锁后清空 → 推荐回老师表 `db_course_crowd`
   - 填非法（`T01!` 大写+符号）→ 拒绝（校验 `^[a-z0-9_-]+$`）
 - **后端 JUnit**：`CrowdHeaderPropagatorTest` 验证出站请求带 `X-Student-Id`（StorageContext 设 studentId → 透传；null → 不 set）。dining-api 已有 JUnit + Mockito 基建（Plan 1 ledger）。
-- **端到端**：填 `t01` → crowd-api 日志确认查询 `db_course_crowd_t01` 的表。
+- **端到端**：填 `t01` → crowd-api 日志确认查询 `db_course_crowd_student01` 的表。
 
 ---
 

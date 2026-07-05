@@ -87,7 +87,7 @@ Each has a corresponding `application-{profile}.yml`. Switching profiles swaps t
 - Serving: Spring Boot API reads from HBase/Neo4j/MongoDB
 
 **All big data jobs are scheduled via DolphinScheduler:**
-- URL: `http://dolphinscheduler.bbt.sspu.edu.cn/dolphinscheduler`
+- URL: `http://test1.bbt.sspu.edu.cn`
 - API Token: `7688403157ba1d4f13048d00f7c332c6`
 - Project: `bigdata-mxk` (ID: `176241325779040`)
 - Batch layer jobs (Spark crowd compute, tag extraction, HBase BulkLoad, Neo4j graph build) and Flink streaming jobs are all managed through DolphinScheduler DAGs.
@@ -129,7 +129,7 @@ Each has a corresponding `application-{profile}.yml`. Switching profiles swaps t
 
 ### Shared Infrastructure (Namespace `bigdata-infra-mxk`)
 - ResourceQuota: CPU request 64/limit 128, Memory request 256Gi/limit 512Gi, up to 60 pods, 25 PVCs, 2600Gi NFS + 500Gi JuiceFS storage.
-- Shared services (FQDN): HDFS `hdfs-namenode-svc.bigdata-infra-mxk.svc.sspu.local:9000`, YARN RM `10.100.1.114:8032`, Kafka `kafka-svc.bigdata-infra-mxk.svc.sspu.local:9092`, HBase ZK `zookeeper-svc.bigdata-infra-mxk.svc.sspu.local:2181`, DolphinScheduler API `http://dolphinscheduler.bbt.sspu.edu.cn/dolphinscheduler`.
+- Shared services (FQDN): HDFS `hdfs-namenode-svc.bigdata-infra-mxk.svc.sspu.local:9000`, YARN RM `10.100.1.114:8032`, Kafka `kafka-svc.bigdata-infra-mxk.svc.sspu.local:9092`, HBase ZK `zookeeper-svc.bigdata-infra-mxk.svc.sspu.local:2181`, DolphinScheduler API `http://test1.bbt.sspu.edu.cn`.
 - Container registry: `harbor.bbt.sspu.edu.cn/sspu/` (images like `dining-api:1.0.0`, `crowd-api:1.0.0`, etc.). spark/flink runtime images: `apache/spark:3.5.0`, `harbor.bbt.sspu.edu.cn/sspu/flink-hadoop:1.12.7` (full-reference runtime images from different registries).
 
 > Legacy raw YAML under `deploy/k8s/` (the old `instructor-deploy.sh`/`student-deploy.sh` with `NS=cdp-course`) has been removed — replaced by the Helm chart. `deploy/k8s/monitoring/`, build artifacts (`infra/Dockerfile.flink-hadoop`, `flink-entrypoint.sh`, `yarn-nm-dns-sync.sh`), `hive-schema-init.yaml`, `nginx-strategy/`, and `student/student-rbac.yaml` are retained (not covered by the chart).

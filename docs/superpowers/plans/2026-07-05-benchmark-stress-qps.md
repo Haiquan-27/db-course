@@ -416,7 +416,7 @@ kubectl -n bigdata-infra-mxk rollout status deployment/crowd-frontend
 
 ```bash
 # 经 crowd-frontend 的 nginx 反代打 admin（学生 ID 留空 = 压老师表）
-curl -s -X POST http://ad.cdp.bbt.sspu.edu.cn/generator/start \
+curl -s -X POST http://test3.bbt.sspu.edu.cn/generator/start \
   -H 'Content-Type: application/json' \
   -d '{"studentId":"", "qps":50, "concurrency":5, "durationSec":2}' | python3 -m json.tool
 ```
@@ -424,23 +424,23 @@ Expected: `{ok:true, status:{running:true, qps:50, concurrency:5, remainingSec:2
 
 等 ~3 秒后查状态：
 ```bash
-curl -s http://ad.cdp.bbt.sspu.edu.cn/generator/status | python3 -m json.tool
+curl -s http://test3.bbt.sspu.edu.cn/generator/status | python3 -m json.tool
 ```
 Expected: `running:false, remainingSec:0`（时长到期自动停）✓
 
 - [ ] **Step 3: 「不限」语义验证**
 
 ```bash
-curl -s -X POST http://ad.cdp.bbt.sspu.edu.cn/generator/start \
+curl -s -X POST http://test3.bbt.sspu.edu.cn/generator/start \
   -H 'Content-Type: application/json' \
   -d '{"studentId":"", "durationSec":0}' | python3 -m json.tool
 ```
 Expected: `status.remainingSec: null`（不限）+ `running:true`，需手动 `/stop` 才停。
-清理：`curl -s -X POST http://ad.cdp.bbt.sspu.edu.cn/generator/stop`
+清理：`curl -s -X POST http://test3.bbt.sspu.edu.cn/generator/stop`
 
 - [ ] **Step 4: 前端 UI 手动验证**
 
-打开 `https://ad.cdp.bbt.sspu.edu.cn/admin/benchmark/stress`（或 `/benchmark/stress`）：
+打开 `http://test3.bbt.sspu.edu.cn/admin/benchmark/stress`（或 `/benchmark/stress`）：
 - 配置区出现「目标 QPS / 并发旅程 / 时长(秒)」三个输入框，默认 20/10/60 ✓
 - 填学生 ID `t01` + 时长 `10` → 启动 → 状态区显示「剩余时间：10 s」并逐秒递减 ✓
 - ~10 秒后自动停，启动按钮恢复可点 ✓

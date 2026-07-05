@@ -434,7 +434,7 @@ template 在 `.search-area`（L24）与 `.nav-area`（L25）之间插入：
 
 - [ ] **Step 4: 确认 crowd-api 经同域可达**
 
-`storageConfig.setDefault` 用了 `baseURL: '/crowd-api'`。确认 vite dev proxy（`vite.config.js`）与生产 nginx（`strategy-nginx-deploy.yaml` 的 `dine.cdp.bbt.sspu.edu.cn` server）都把 `/crowd-api/` 反代到 `crowd-api-svc:8081`。若路径不同，调整 `setDefault`/`loadDefaults` 里的 baseURL。vite dev 加：
+`storageConfig.setDefault` 用了 `baseURL: '/crowd-api'`。确认 vite dev proxy（`vite.config.js`）与生产 nginx（`strategy-nginx-deploy.yaml` 的 `test2.bbt.sspu.edu.cn` server）都把 `/crowd-api/` 反代到 `crowd-api-svc:8081`。若路径不同，调整 `setDefault`/`loadDefaults` 里的 baseURL。vite dev 加：
 ```js
 // vite.config.js server.proxy
 '/crowd-api': { target: 'http://localhost:8081', changeOrigin: true, rewrite: p => p.replace(/^\/crowd-api/, '') }

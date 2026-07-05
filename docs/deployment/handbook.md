@@ -19,19 +19,19 @@
 
 ### 1.1 每个 `<id>` 的资源清单（全公用 + 命名隔离）
 
-| 组件 | 实例 | 按 `<id>` 隔离方式 | 例（id=`t01`） |
+| 组件 | 实例 | 按 `<id>` 隔离方式 | 例（id=`student01`） |
 |------|------|-------------------|---------------|
-| HDFS | 公用集群 | 目录前缀 | `/db-course/t01/` |
-| Kafka | 公用集群 | topic | `track-raw-t01` / `track-clean-t01` |
+| HDFS | 公用集群 | 目录前缀 | `/db-course/student01/` |
+| Kafka | 公用集群 | topic | `track-raw` / `track-clean` |
 | HBase | 公用集群 | 表前缀 | `crowd:t01_tag` / `crowd:t01_packet` |
-| MySQL | 公用实例 | 库名 | `db_course_dining_t01` / `db_course_crowd_t01` |
+| MySQL | 公用实例 | 库名 | `db_course_dining_student01` / `db_course_crowd_student01` |
 | Redis | 公用实例 | key 前缀 | `track:counter:total:t01:20260626` |
-| MongoDB | 公用实例 | 独立 db | `db_t01` |
-| Neo4j | 公用实例（Community 单 db） | 节点 label / `student_id` 属性 | `:User_t01` 或 `WHERE n.student_id='t01'` |
-| Hive | 公用实例 | 库名 | `t01_ods` / `t01_dws` / `t01_ads` |
-| Hive metastore | 公用实例 | 库名 | `hive_metastore_t01` |
-| DolphinScheduler | 公用 | project 名 | `db-course-t01` |
-| Flink 作业 | 公用 YARN | consumer group | `flink-track-etl-t01` |
+| MongoDB | 公用实例 | 独立 db | `db_student01` |
+| Neo4j | 公用实例（Community 单 db） | 节点 label / `student_id` 属性 | `:User_student01` 或 `WHERE n.student_id='t01'` |
+| Hive | 公用实例 | 库名 | `studenstudent01_ods` / `studenstudent01_dws` / `studenstudent01_ads` |
+| Hive metastore | 公用实例 | 库名 | `hive_metastore_student01` |
+| DolphinScheduler | 公用 | project 名 | `db-course-student01` |
+| Flink 作业 | 公用 YARN | consumer group | `flink-track-etl-student01` |
 | Spark 作业 | 公用 YARN | —（作业内按 `<id>` 读写上述资源） | — |
 
 **关键含义**：Onboarding 不部署任何中间件，只在公用实例里创建上述"逻辑命名资源"。
@@ -123,38 +123,38 @@ kubectl -n bigdata-infra-mxk get svc  | grep -E "crowd-api-svc|neo4j-svc|mongodb
 ### 4.1 执行 onboarding
 
 ```bash
-# 以 id=t01 为例
+# 以 id=student01 为例
 bash deploy/helm/onboard-student.sh t01
 ```
 
 该脚本依次完成（全部针对公用 ns `bigdata-infra-mxk` 的中间件 Pod）：
 
-1. **MySQL**：建库 `db_course_dining_t01` / `db_course_crowd_t01`（`CREATE DATABASE IF NOT EXISTS`，幂等）。
+1. **MySQL**：建库 `db_course_dining_student01` / `db_course_crowd_student01`（`CREATE DATABASE IF NOT EXISTS`，幂等）。
 2. **HBase**：建表 `crowd:t01_tag` / `crowd:t01_packet`（已存在则忽略）。
-3. **Kafka**：建 topic `track-raw-t01` / `track-clean-t01`（`--create --if-not-exists`）。
-4. **HDFS**：建目录 `/db-course/t01/{warehouse,hive-warehouse,jars}`。
-5. **Hive**：跳过——`t01_ods` / `t01_dws` / `t01_ads` 由 Spark 作业首次运行时自动创建。
-6. **MongoDB**：建 db `db_t01`（含 `ad_creatives` 集合）。
+3. **Kafka**：建 topic `track-raw` / `track-clean`（`--create --if-not-exists`）。
+4. **HDFS**：建目录 `/db-course/student01/{warehouse,hive-warehouse,jars}`。
+5. **Hive**：跳过——`studenstudent01_ods` / `studenstudent01_dws` / `studenstudent01_ads` 由 Spark 作业首次运行时自动创建。
+6. **MongoDB**：建 db `db_student01`（含 `ad_creatives` 集合）。
 7. **Neo4j**：Community 单 db，靠节点 `student_id` 属性 / `:User_<id>` label 隔离（无需建库）。
-8. **DolphinScheduler**：调 `scripts/ds-onboard-student.py t01` 建 DS 用户 `student-t01` + project `db-course-t01` + 参数化 workflow。
+8. **DolphinScheduler**：调 `scripts/ds-onboard-student.py t01` 建 DS 用户 `student-t01` + project `db-course-student01` + 参数化 workflow。
 
 ### 4.2 查看分配资源
 
 onboarding 成功后控制台会打印类似信息：
 
-| 资源 | 值（id=`t01`） |
+| 资源 | 值（id=`student01`） |
 |------|-------------|
 | Namespace | `bigdata-infra-mxk`（**公用，不创建学生 ns**） |
-| MySQL 库 | `db_course_dining_t01` / `db_course_crowd_t01` |
+| MySQL 库 | `db_course_dining_student01` / `db_course_crowd_student01` |
 | HBase 表 | `crowd:t01_tag` / `crowd:t01_packet` |
-| Kafka topic | `track-raw-t01` / `track-clean-t01` |
-| HDFS 根 | `/db-course/t01/` |
-| Hive 库 | `t01_ods` / `t01_dws` / `t01_ads`（Spark 首次运行时自动建） |
-| Mongo db | `db_t01` |
-| Neo4j | label `:User_t01` / 属性 `student_id='t01'`（Community 单 db） |
+| Kafka topic | `track-raw` / `track-clean` |
+| HDFS 根 | `/db-course/student01/` |
+| Hive 库 | `studenstudent01_ods` / `studenstudent01_dws` / `studenstudent01_ads`（Spark 首次运行时自动建） |
+| Mongo db | `db_student01` |
+| Neo4j | label `:User_student01` / 属性 `student_id='t01'`（Community 单 db） |
 | Redis key | `track:counter:total:t01:<dt>` |
-| Flink group | `flink-track-etl-t01` |
-| DS project | `db-course-t01` |
+| Flink group | `flink-track-etl-student01` |
+| DS project | `db-course-student01` |
 
 ```bash
 # 查询该 id 的命名资源是否就绪
@@ -162,11 +162,11 @@ bash deploy/helm/onboard-student.sh t01 --status
 ```
 
 !!! note "不会有学生 namespace"
-    `kubectl get ns` **不应**出现 `db-course-t01`。所有命名资源都在公用 ns 的中间件 Pod 内创建。如出现学生 ns，说明是旧版脚本残留，请用 `--uninstall` 清理（见 §7）。
+    `kubectl get ns` **不应**出现 `db-course-student01`。所有命名资源都在公用 ns 的中间件 Pod 内创建。如出现学生 ns，说明是旧版脚本残留，请用 `--uninstall` 清理（见 §7）。
 
 ### 4.3 登录 DolphinScheduler
 
-浏览器打开 `http://dolphinscheduler.bbt.sspu.edu.cn/dolphinscheduler`，使用 onboarding 分配的 `student-t01` 账号登录，进入 project `db-course-t01`。
+浏览器打开 `http://test1.bbt.sspu.edu.cn`，使用 onboarding 分配的 `student-t01` 账号登录，进入 project `db-course-student01`。
 
 ---
 
@@ -198,7 +198,7 @@ crowd-api-svc (公用 ns, 单实例, prod profile)
 
 ### 5.2 使用步骤
 
-1. 打开 crowd-frontend（广告后台/看板），在顶部输入"我的ID"（如 `t01`）。
+1. 打开 crowd-frontend（广告后台/看板），在顶部输入"我的ID"（如 `student01`）。
 2. 用**三维后端选择器**选 crowd / graph / ad 各自的后端（或保持默认走学生默认配置）。
 3. 操作人群包查询/导出/图表，观察响应头 `X-Backend` 与 `X-Latency-Ms`。
 4. 切换到另一组后端，重复操作，对比**延迟、结果表达力、适用场景**。
@@ -229,19 +229,19 @@ crowd-api 把存储拆成三个**独立维度**，每个请求三维各自解析
 # 通过 nginx 网关访问，带 X-Student-Id + 三维 header 切换后端（替换为实际域名）
 # 临时覆盖某维度（最高优先级），用 -sD - 打印响应头看 X-Backend / X-Latency-Ms
 curl -sD - -H "X-Student-Id: t01" -H "X-Crowd-Backend: mysql" \
-  https://crowd.cdp.bbt.sspu.edu.cn/api/crowd/list
+  http://test3.bbt.sspu.edu.cn/api/crowd/list
 
 curl -sD - -H "X-Student-Id: t01" -H "X-Graph-Backend: mysql-graph" \
-  https://crowd.cdp.bbt.sspu.edu.cn/api/graph/expand
+  http://test3.bbt.sspu.edu.cn/api/graph/expand
 
 curl -sD - -H "X-Student-Id: t01" -H "X-Ad-Backend: mysql-json" \
-  https://crowd.cdp.bbt.sspu.edu.cn/api/ad/creative/list
+  http://test3.bbt.sspu.edu.cn/api/ad/creative/list
 # 响应头示例:
 #   X-Backend: mysql
 #   X-Latency-Ms: 37
 
 # 给学生 t01 设置默认后端（前端选择器内部即调此接口）
-curl -X POST https://crowd.cdp.bbt.sspu.edu.cn/admin/storage-default \
+curl -X POST http://test3.bbt.sspu.edu.cn/admin/storage-default \
   -H "Content-Type: application/json" \
   -H "X-Student-Id: t01" \
   -d '{"crowd":"mysql","graph":"neo4j","ad":"mongo"}'
@@ -288,33 +288,33 @@ kubectl cp db-course-spark-1.0.0.jar \
 
 # 2) 在 namenode 内 put 到学生 HDFS 目录
 kubectl exec hdfs-namenode-0 -n bigdata-infra-mxk -- \
-  hdfs dfs -put -f /tmp/db-course-spark.jar /db-course/t01/jars/
+  hdfs dfs -put -f /tmp/db-course-spark.jar /db-course/student01/jars/
 
 # 3) 验证
 kubectl exec hdfs-namenode-0 -n bigdata-infra-mxk -- \
-  hdfs dfs -ls /db-course/t01/jars/
+  hdfs dfs -ls /db-course/student01/jars/
 ```
 
 > 注：namenode Pod 名以实际为准（`kubectl -n bigdata-infra-mxk get pod -l app.kubernetes.io/name=hdfs`）。
 
 ### 6.4 在 DolphinScheduler 编排 workflow
 
-在 project `db-course-t01` 里查看 onboarding 预生成的 workflow；如需自定义，新建 workflow 添加 **SHELL 任务**，任务脚本里写 `spark-submit` 或 `flink run` 命令。完整命令模板见 [`connection-strings.md`](./connection-strings.md#6-spark-submit)。
+在 project `db-course-student01` 里查看 onboarding 预生成的 workflow；如需自定义，新建 workflow 添加 **SHELL 任务**，任务脚本里写 `spark-submit` 或 `flink run` 命令。完整命令模板见 [`connection-strings.md`](./connection-strings.md#6-spark-submit)。
 
 关键提示：
 
 - **Spark/Flink driver 运行在公用 YARN（10.100.1.114）**，连接所有服务（HDFS/HBase/Kafka/MySQL/Mongo/Neo4j）**必须用 FQDN**（`*.bigdata-infra-mxk.svc.sspu.local`），不能用短名。
 - 集群 DNS 后缀是 `ssp.local`（`svc.sspu.local`），不是默认的 `cluster.local`。
-- 所有作业带 `--student-id t01`，作业内拼 HBase 表名（`crowd:t01_packet`）、MySQL 库名（`db_course_crowd_t01`）、Kafka topic（`track-raw-t01`）、Redis key 前缀（`track:counter:total:t01:<dt>`）等。DS workflow 自动参数化，无需手写。
+- 所有作业带 `--student-id t01`，作业内拼 HBase 表名（`crowd:t01_packet`）、MySQL 库名（`db_course_crowd_student01`）、Kafka topic（`track-raw`）、Redis key 前缀（`track:counter:total:t01:<dt>`）等。DS workflow 自动参数化，无需手写。
 
 ### 6.5 提交并查看结果
 
 - 提交 workflow → 作业在公用 YARN 运行。
 - 结果落点：
   - **HBase**：`crowd:t01_tag`、`crowd:t01_packet`（人群标签/人群包宽表）
-  - **公用 MySQL**：`db_course_crowd_t01`（按 `<id>` 隔离的库）
-  - **HDFS**：`/db-course/t01/warehouse/`（Hive ODS/DWS/ADS 外部表数据）
-  - **MongoDB**：`db_t01`（广告创意）
+  - **公用 MySQL**：`db_course_crowd_student01`（按 `<id>` 隔离的库）
+  - **HDFS**：`/db-course/student01/warehouse/`（Hive ODS/DWS/ADS 外部表数据）
+  - **MongoDB**：`db_student01`（广告创意）
   - **Neo4j**：`student_id='t01'` 的节点
   - **Grafana**：`https://grafana.cdp.bbt.sspu.edu.cn`（看延迟/吞吐指标）
 - **查看自己的数据量**：命令行 `./scripts/student-data-volume.sh t01` 一键聚合，或前端 `/dashboard/my-data` 看板。
@@ -330,11 +330,11 @@ bash deploy/helm/onboard-student.sh t01 --uninstall
 
 该脚本删除该 `<id>` 在公用中间件里的**命名资源**（中间件本身保留）：
 
-- **MySQL**：`DROP DATABASE IF EXISTS db_course_dining_t01` / `db_course_crowd_t01`。
+- **MySQL**：`DROP DATABASE IF EXISTS db_course_dining_student01` / `db_course_crowd_student01`。
 - **HBase**：`disable 'crowd:t01_tag'; drop 'crowd:t01_tag'`（packet 同理）。
-- **Kafka**：`kafka-topics --delete --topic track-raw-t01` / `track-clean-t01`。
+- **Kafka**：`kafka-topics --delete --topic track-raw` / `track-clean`。
 - **HDFS**：`hdfs dfs -rm -r -f /db-course/t01`。
-- **MongoDB**：`db.getMongo().getDB('db_t01').dropDatabase()`。
+- **MongoDB**：`db.getMongo().getDB('db_student01').dropDatabase()`。
 
 需**手动清理**的项（脚本会提示）：
 
@@ -346,7 +346,7 @@ kubectl -n bigdata-infra-mxk exec <neo4j-pod> -- cypher-shell \
   "MATCH (n) WHERE n.student_id='t01' DETACH DELETE n"
 
 # DolphinScheduler project（DS API 或 Web UI 手动删）
-# 在 DS Web UI 删除 project db-course-t01
+# 在 DS Web UI 删除 project db-course-student01
 ```
 
 !!! note "不删除 namespace"
@@ -367,7 +367,7 @@ kubectl -n bigdata-infra-mxk exec <neo4j-pod> -- cypher-shell \
 
 - DS API Token 通过环境变量 `DS_TOKEN` 注入。`onboard-student.sh` 内部调用 `scripts/ds-onboard-student.py`，该脚本读取 `DS_URL` / `DS_TOKEN`。
 - 若报 `token invalid`：在 DS UI 重新生成 token，再 `export DS_TOKEN=<new-token>` 后重跑。
-- 默认 `DS_URL=http://dolphinscheduler.bbt.sspu.edu.cn/dolphinscheduler`。
+- 默认 `DS_URL=http://test1.bbt.sspu.edu.cn`。
 
 ### 8.3 前端切后端无响应 / 404
 
@@ -382,7 +382,7 @@ crowd-api 已改为**单实例 + 应用层拦截器**模型（见 §5），不�
 - **拦截器是否读到三维 header**：请求必须带 `X-Student-Id`（否则走公共默认/兜底），可选带 `X-Crowd-Backend` / `X-Graph-Backend` / `X-Ad-Backend` 临时覆盖。手动验证并查看响应头：
   ```bash
   curl -sD - -H "X-Student-Id: t01" -H "X-Crowd-Backend: mysql" \
-    https://crowd.cdp.bbt.sspu.edu.cn/api/crowd/list
+    http://test3.bbt.sspu.edu.cn/api/crowd/list
   # 应出现响应头 X-Backend: mysql 与 X-Latency-Ms: <n>
   ```
 - **学生默认后端是否生效**：若前端不带显式 header 但切换无变化，检查 Redis 里学生默认键：

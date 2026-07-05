@@ -305,7 +305,7 @@ set $crowd_api crowd-api-svc.bigdata-infra-mxk.svc.sspu.local:8081;   # helm 单
 
 - [ ] **Step 4: 加 /crowd-api/ 与 /generator/ 反代（供 Plan 2 前端用）**
 
-在 `dine.cdp.bbt.sspu.edu.cn` server 块（L176-196）加：
+在 `test2.bbt.sspu.edu.cn` server 块（L176-196）加：
 ```nginx
 location /crowd-api/ {
     proxy_pass http://crowd-api-svc.bigdata-infra-mxk.svc.sspu.local:8081/;
@@ -325,7 +325,7 @@ Run:
 ```bash
 kubectl -n bigdata-infra-mxk rollout restart deployment/nginx-strategy  # 按实际 deploy 名
 # 验证 crowd 走单实例
-curl -s -H "X-Student-Id: t01" http://api.ad.cdp.bbt.sspu.edu.cn/api/crowd/<id> -i | grep -i x-backend
+curl -s -H "X-Student-Id: t01" http://api.test3.bbt.sspu.edu.cn/api/crowd/<id> -i | grep -i x-backend
 ```
 Expected: 响应仍正常（crowd-api 单实例服务），X-Backend 头来自 crowd-api 应用层（hbase/mysql 等）。无 502（多实例 svc 已撤）。
 
