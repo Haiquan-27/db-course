@@ -1,12 +1,15 @@
-# 实验 8：图扩展与推荐（进阶）⭐
+# 实验 8 · 图扩展与推荐（进阶）
 
-> 难度：进阶。前置：[实验 6 · DWS 标签层](06-spark-dws.md)、[实验 7 · ADS 人群包](07-spark-ads.md)。
->
-> 这是把前面 DWS/ADS 串起来的进阶实验。你将**亲手构建**两个阶段的 job：
-> - **任务一（图）**：`GraphBuildJob`（从 MySQL 维表 + DWS 标签建 Neo4j 图）+ `CrowdExpandProcedure`（N 度扩展）。
-> - **任务二（推荐）**：`ALSRecJob`（行为伪评分 → ALS → 推荐落库）。
->
-> 全程**不部署、不打包**：jar 由 CI 自动构建并上传 DolphinScheduler，你只需在 fork 里按 I/O spec 写代码，仓库里的真实 job 是参考答案。完整数据流见 [`architecture/data-flow.md`](../architecture/data-flow.md)。
+这是把前面 DWS/ADS 串起来的进阶实验。前置：[实验 6 · DWS 标签层](06-spark-dws.md)、[实验 7 · ADS 人群包](07-spark-ads.md)。
+
+构建两个阶段的 job：
+
+- 任务一（图）：`GraphBuildJob`（从 MySQL 维表 + DWS 标签建 Neo4j 图）+ `CrowdExpandProcedure`（N 度扩展）。
+- 任务二（推荐）：`ALSRecJob`（行为伪评分 → ALS → 推荐落库）。
+
+全程不部署、不打包：jar 由 CI 自动构建并上传 DolphinScheduler。在 fork 里按 I/O spec 写代码，仓库里的真实 job 是参考答案。完整数据流见 [`architecture/data-flow.md`](../architecture/data-flow.md)。
+
+---
 
 ## 层职责
 
@@ -42,16 +45,16 @@ graph LR
 | 任务 | 作业 | 语言/运行方式 | DS workflow | 调度 |
 |------|------|--------------|------------|------|
 | 图构建 | `GraphBuildJob`（9 阶段） | Java，本地 `java -jar`（不经 YARN） | `neo4j-graph-build` | 每日 03:00 |
-| 图扩展 | `CrowdExpandProcedure`（独立 main，**非** `@Procedure` 插件） | Java | `crowd-expand` | 每日 04:00 |
+| 图扩展 | `CrowdExpandProcedure`（独立 main，非 `@Procedure` 插件） | Java | `crowd-expand` | 每日 04:00 |
 | 推荐 | `ALSRecJob` | Scala，提交到 YARN（`10.100.1.114:8032`） | `als-rec` | 每日 04:00 |
 
 ---
 
-## 2. 输入 spec
+## 输入 Spec
 
-### 2.1 任务一（图）输入
+### 任务一（图）输入
 
-**MySQL 维表**（`GraphBuildJob` 的图源；**不**用 `LOAD CSV`）：
+**MySQL 维表**（`GraphBuildJob` 的图源，不用 `LOAD CSV`）：
 
 | 表 | 关键列 | 用途 |
 |----|--------|------|
@@ -72,7 +75,7 @@ restaurant_id=r_001  cuisine_type=火锅  price_level=3  city=上海  tags=famil
 - RowKey 格式：`reverse(crowd_id) + ' ' + user_id`（前缀扫描时反转 `crowd_id` 做范围）。
 - `CrowdExpandProcedure` 按 `reverseCrowdId(crowdId)` 算前缀，开 `Scan` 读出种子 `user_id` 列表。
 
-### 2.2 任务二（推荐）输入
+### 任务二（推荐）输入
 
 **Hive ODS 行为事件**（`ALSRecJob.readBehaviorRatings`，回看窗口 `--rec-window`，默认 30 天）：
 
@@ -96,14 +99,14 @@ WHERE restaurant_id IS NOT NULL AND dt BETWEEN startDt AND dt
 
 ---
 
-## 3. 输出 spec
+## 输出 Spec
 
-### 3.1 任务一输出：Neo4j 图 + HBase 扩展人群
+### 任务一输出：Neo4j 图 + HBase 扩展人群
 
 **Neo4j 图**（`GraphBuildJob` 产出，全部指向默认 `neo4j` 库）：
 
-- **节点（5 种）**：`User`、`Restaurant`、`Cuisine`、`Taste`、`Scene`。
-- **关系（只有 6 种，代码里无 `PREFERS`/`LIKES`）**：`BELONGS_TO`、`HAS_TASTE`、`CO_VISIT`、`CO_TASTE`、`VIEWED`、`ORDERED`。
+- 节点（5 种）：`User`、`Restaurant`、`Cuisine`、`Taste`、`Scene`。
+- 关系（只有 6 种，代码里无 `PREFERS`/`LIKES`）：`BELONGS_TO`、`HAS_TASTE`、`CO_VISIT`、`CO_TASTE`、`VIEWED`、`ORDERED`。
 - 唯一约束：`User.user_id`、`Restaurant.restaurant_id`、`Cuisine.name`、`Taste.name`、`Scene.name`。
 - 索引：`User.city`、`Restaurant.cuisine_type`、`Restaurant.city`。
 
@@ -124,7 +127,7 @@ CREATE TABLE t_user_graph_edge (
 
 **HBase 扩展后人群**（`CrowdExpandProcedure` 写回 `crowd:crowd_packet`，CF=`cf`）：新 `crowd_id`（如 `crowd_expand_co_visit_20260605_b7e1`），RowKey = `reverse(outputCrowdId) + ' ' + userId`，列 `tags=["graph_expanded"]`、`add_time=<now>`。
 
-### 3.2 任务二输出：三处落库
+### 任务二输出：三处落库
 
 | 目标 | 表/CF | 写入方式 |
 |------|-------|---------|
@@ -134,20 +137,20 @@ CREATE TABLE t_user_graph_edge (
 
 ---
 
-## 4. 构建要点
+## 构建要点
 
-> 思路：仓库里 `GraphBuildJob.java` / `CrowdExpandProcedure.java` / `ALSRecJob.scala` 是**参考答案**。在你的 fork 里按下面的 I/O spec **从零写**，提交后 CI 会重新打 jar 上传 DS。
+仓库里 `GraphBuildJob.java` / `CrowdExpandProcedure.java` / `ALSRecJob.scala` 是参考答案。在你的 fork 里按下面的 I/O spec 从零写，提交后 CI 会重新打 jar 上传 DS。
 
 ### 任务一：图构建 + 扩展
 
-#### 4.1 `GraphBuildJob` 9 阶段（建图）
+#### `GraphBuildJob` 9 阶段（建图）
 
-核心约束（**全部源码核对过**）：
+核心约束（全部源码核对过）：
 
-1. **不**用 `LOAD CSV`、**不**用 `MATCH (n) DETACH DELETE n`、**不**用 `IN TRANSACTIONS`。9 个阶段全部从 MySQL 读数 → `UNWIND $rows` → `MERGE` 批量写（`BATCH_SIZE=1000`）。
-2. **关系只有 6 种**（无 `PREFERS`/`LIKES`）。口味画像不是直接挂边，而是 `(User)-[:ORDERED]->(Restaurant)-[:HAS_TASTE]->(Taste)` 这条三元路径聚合出来的。
-3. **CO_VISIT / CO_TASTE 在 Neo4j 是有向单边**：阶段 6/7 只 `MERGE (u1)-[:CO_VISIT]->(u2)`，存一个方向。遍历时靠 Cypher 的**无向模式** `-[]-` 等价双向（`MATCH (u:User)-[:CO_VISIT*1..N]-(similar:User)`，去掉箭头）。
-4. **阶段 9 只对 MySQL `t_user_graph_edge` 对称双写**（`u1→u2` 和 `u2→u1` 各一行）——这是 MySQL 递归 CTE 能遍历的前提（递归 CTE 不会自动反向找，必须事先把反向边插进去）。
+1. 不用 `LOAD CSV`、不用 `MATCH (n) DETACH DELETE n`、不用 `IN TRANSACTIONS`。9 个阶段全部从 MySQL 读数 → `UNWIND $rows` → `MERGE` 批量写（`BATCH_SIZE=1000`）。
+2. 关系只有 6 种（无 `PREFERS`/`LIKES`）。口味画像不是直接挂边，而是 `(User)-[:ORDERED]->(Restaurant)-[:HAS_TASTE]->(Taste)` 这条三元路径聚合出来的。
+3. CO_VISIT / CO_TASTE 在 Neo4j 是有向单边：阶段 6/7 只 `MERGE (u1)-[:CO_VISIT]->(u2)`，存一个方向。遍历时靠 Cypher 的无向模式 `-[]-` 等价双向（`MATCH (u:User)-[:CO_VISIT*1..N]-(similar:User)`，去掉箭头）。
+4. 阶段 9 只对 MySQL `t_user_graph_edge` 对称双写（`u1→u2` 和 `u2→u1` 各一行）——这是 MySQL 递归 CTE 能遍历的前提（递归 CTE 不会自动反向找，必须事先把反向边插进去）。
 
 | 阶段 | 来源 | 产出 |
 |------|------|------|
@@ -161,17 +164,17 @@ CREATE TABLE t_user_graph_edge (
 | 8 | `t_track_event` / `t_order` | `VIEWED`（page_view）/ `ORDERED`（completed） |
 | 9 | 镜像所有边到 `t_user_graph_edge`（CO_VISIT/CO_TASTE 对称双写） | 供 MySQL 递归 CTE 后端 |
 
-**思考题**：阶段 9 为什么对 `t_user_graph_edge` 对称双写？只写单向会让递归 CTE 出什么问题？
+思考：阶段 9 为什么对 `t_user_graph_edge` 对称双写？只写单向会让递归 CTE 出什么问题？
 
-#### 4.2 `CrowdExpandProcedure`（N 度扩展）
+#### `CrowdExpandProcedure`（N 度扩展）
 
-**关键点**：它是**独立 Java main**（命令行参数 + HBase + driver），**不是** Neo4j `@Procedure` 插件。流程：
+关键点：它是独立 Java main（命令行参数 + HBase + driver），不是 Neo4j `@Procedure` 插件。流程：
 
-1. **读种子**：HBase 按 `reverse(crowd_id)` 前缀扫描 → 种子 `user_id` 列表。
-2. **逐种子 Cypher**：`driver.readTransaction`，按 `expand_type` 拼关系模式（详见下表）。
-3. **去重 + limit 截断** → 写回 HBase 新 `crowd_id`，`tags=["graph_expanded"]`。
+1. 读种子：HBase 按 `reverse(crowd_id)` 前缀扫描 → 种子 `user_id` 列表。
+2. 逐种子 Cypher：`driver.readTransaction`，按 `expand_type` 拼关系模式（详见下表）。
+3. 去重 + limit 截断 → 写回 HBase 新 `crowd_id`，`tags=["graph_expanded"]`。
 
-**关系模式（你要写的核心逻辑）**：
+关系模式（核心逻辑）：
 
 | `expand_type` | 关系模式（depth=N） | 语义 |
 |---------------|--------------------|------|
@@ -179,18 +182,19 @@ CREATE TABLE t_user_graph_edge (
 | `co_taste` | `[:CO_TASTE*1..N]` | 沿 CO_TASTE 走 1..N 跳 |
 | `both` | `[:CO_VISIT\|CO_TASTE*1..N]` | 同时允许两种关系（`\|` 分隔，`*1..N` 放最后） |
 
-> Cypher 模板（注意 `-[]-` 无向，把单边存的关系变成双向遍历）：
-> ```
-> MATCH (u:User {user_id: $seedId})-<关系模式>-(similar:User)
-> WHERE NOT similar.user_id IN $seedSet
-> RETURN DISTINCT similar.user_id AS userId LIMIT $limit
-> ```
+Cypher 模板（注意 `-[]-` 无向，把单边存的关系变成双向遍历）：
 
-#### 【C2 已知限制】HTTP `POST /api/crowd/graph/expand` 返回空
+```
+MATCH (u:User {user_id: $seedId})-<关系模式>-(similar:User)
+WHERE NOT similar.user_id IN $seedSet
+RETURN DISTINCT similar.user_id AS userId LIMIT $limit
+```
 
-crowd-api 的 `GraphQueryServiceNeo4jImpl` 用 `(:User)-[:IN_CROWD]->(:Crowd)` 定位种子，但 `GraphBuildJob` **没建** `:IN_CROWD` / `:Crowd` 这两类节点/关系 → 该端点必然返回空集。**图扩展计时请用 DS 的 `crowd-expand` workflow**（跑的就是上面这个 `CrowdExpandProcedure`）。所有层都用默认 `neo4j` 库。
+#### 已知限制：HTTP `POST /api/crowd/graph/expand` 返回空
 
-**参考实现路径**：`db-course-neo4j/src/main/java/com/db/course/neo4j/job/GraphBuildJob.java`、`CrowdExpandProcedure.java`。
+crowd-api 的 `GraphQueryServiceNeo4jImpl` 用 `(:User)-[:IN_CROWD]->(:Crowd)` 定位种子，但 `GraphBuildJob` 没建 `:IN_CROWD` / `:Crowd` 这两类节点/关系 → 该端点必然返回空集。图扩展计时请用 DS 的 `crowd-expand` workflow（跑的就是上面这个 `CrowdExpandProcedure`）。所有层都用默认 `neo4j` 库。
+
+参考实现路径：`db-course-neo4j/src/main/java/com/db/course/neo4j/job/GraphBuildJob.java`、`CrowdExpandProcedure.java`。
 
 ### 任务二：ALS 推荐（`ALSRecJob`）
 
@@ -202,13 +206,11 @@ crowd-api 的 `GraphQueryServiceNeo4jImpl` 用 `(:User)-[:IN_CROWD]->(:Crowd)` �
 4. **写 `als_rec`**：HBase CF=`rec`，列 `restaurant_ids`/`scores`/`data_sources`/`gen_date`/`model_version`/`num_recs`（`to_json(collect_list(...))` 预计算），`foreachPartition` 批量 Put，RowKey = `0x02 + reverse(userId)`。
 5. **MySQL 回填**：`backfillAlsRecToMysql` 是 best-effort（失败不致命），目的是让 `@Profile("mysql")` 的 `RecQueryServiceMysqlImpl` 有数据可查——否则 HBase-vs-MySQL 对比没意义。
 
-**思考题**：ALS 为什么用 `implicitPrefs=true` 而不是显式 1–5 星？人群增强伪评分（`source='crowd_aug'`，rating=2.0）和真实行为伪评分在矩阵分解时权重是否相同？
-
-**参考实现路径**：`db-course-spark/src/main/scala/com/db/course/spark/ALSRecJob.scala`。
+参考实现路径：`db-course-spark/src/main/scala/com/db/course/spark/ALSRecJob.scala`。
 
 ---
 
-## 5. 运行验证
+## 运行验证
 
 全部在 DolphinScheduler 上跑（项目 `db-course-<id>`，jar 已由 CI 打包上传）。`neo4j-graph-build` 每天 03:00、`als-rec` / `crowd-expand` 每天 04:00；实验里手动触发即可。
 
@@ -218,37 +220,26 @@ crowd-api 的 `GraphQueryServiceNeo4jImpl` 用 `(:User)-[:IN_CROWD]->(:Crowd)` �
 | `crowd-expand` | `<crowdId> <depth> <expandType> <limit> <outputCrowdId>` |
 | `als-rec` | `--dt 20260605 --als-rank 10 --top-n 50 --max-pseudo-per-user 200` |
 
-验证（DS 任务日志 + REST API 复核）：
+DS 任务日志的关注点：
 
-```bash
-# 1) neo4j-graph-build 末尾应出现阶段 9 对称双写统计
-#    "Phase 9 completed: CO_VISIT=N, CO_TASTE=M, VIEWED=.., ORDERED=.. edges written"
+1. neo4j-graph-build 末尾应出现阶段 9 对称双写统计：`Phase 9 completed: CO_VISIT=N, CO_TASTE=M, VIEWED=.., ORDERED=.. edges written`
+2. Neo4j 节点/关系统计应非 0，在 DS 的 Neo4j 任务或 neo4j 容器里执行 `MATCH (n) RETURN count(n);` 和 `MATCH ()-[r]->() RETURN type(r), count(r);`
+3. crowd-expand 日志末尾应给扩展比 + 输出 crowd_id：`Expansion ratio: 1.89`、`Output crowd ID: crowd_expand_co_visit_...`
+4. als-rec 完成后，浏览器打开 crowd-api 的推荐端点验证（hbase / mysql 两后端，靠 Spring profile 切）：`GET /api/rec/{userId}?limit=10`
 
-# 2) Neo4j 节点/关系统计（应非 0）
-#    在 DS 的 Neo4j 任务或 neo4j 容器里执行：
-#    MATCH (n) RETURN count(n);
-#    MATCH ()-[r]->() RETURN type(r), count(r);
+端点 `GET /api/rec/{userId}?limit=` 由 crowd-api 暴露，`RecQueryServiceHBaseImpl`（`@Profile("hbase")`，单 RowKey 点查 JSON 数组）与 `RecQueryServiceMysqlImpl`（`@Profile("mysql")`，`WHERE user_id=? AND dt=? ORDER BY rank LIMIT ?` 走索引）两后端返回同一份 Top-N。
 
-# 3) crowd-expand 日志末尾应给扩展比 + 输出 crowd_id
-#    "Expansion ratio: 1.89", "Output crowd ID: crowd_expand_co_visit_..."
+图扩展的 `POST /api/crowd/graph/expand` 因上面那个已知限制返回空，N 度扩展计时请用 DS `crowd-expand` workflow，看它日志里的耗时和 `Expansion ratio`。
 
-# 4) als-rec 完成后，REST 验证推荐（hbase / mysql 两后端，靠 Spring profile 切）
-curl "http://<crowd-api>/api/rec/u_B4E3A1D02C05?limit=10"
-```
+验证通过的标志：
 
-> 端点 `GET /api/rec/{userId}?limit=` 由 crowd-api 暴露，`RecQueryServiceHBaseImpl`（`@Profile("hbase")`，单 RowKey 点查 JSON 数组）与 `RecQueryServiceMysqlImpl`（`@Profile("mysql")`，`WHERE user_id=? AND dt=? ORDER BY rank LIMIT ?` 走索引）两后端返回同一份 Top-N。
->
-> 图扩展的 `POST /api/crowd/graph/expand` 因【C2】返回空，**N 度扩展计时请用 DS `crowd-expand` workflow**，看它日志里的耗时和 `Expansion ratio`。
-
-**验证通过的标志**：
-
-- `MATCH (n) RETURN count(n)` 返回非 0；`MATCH ()-[r:CO_VISIT]->() RETURN count(r)` > 0。
+- `MATCH (n) RETURN count(n)` 返回非 0；`MATCH ()-[r:CO_VISIT]->() RETURN count(r)` 大于 0。
 - `crowd-expand` 日志 `Expansion ratio` 在 `limit` 截断前为 1.5–3 倍（depth=2，受 `limit` 上限影响）。
 - `GET /api/rec/{userId}` 两后端返回相同 Top-N（同一份 `recsDF` 落两端）。
 
 ---
 
-## 6. 观察思考
+## 几个观察点
 
 ### 对比一：Neo4j N 度扩展 vs MySQL 递归 CTE
 
@@ -261,7 +252,7 @@ MySQL 后端 `GraphQueryServiceMysqlImpl`（`@Profile("mysql-graph")`）用 `WIT
 | 3 | 百毫秒级 | 秒级 | MySQL 指数增长 |
 | 4 | 仍可控 | 接近/触发 `MAX_DEPTH` 上限 | MySQL 实测不建议 |
 
-> 上表为量级参考，真实延迟以你实测为准。Neo4j 的优势在**索引邻接**（每个节点直接挂邻居指针，遍历 O(1)）；MySQL 递归 CTE 每一跳都要 JOIN 一次邻接表，深度越大中间结果集指数膨胀。
+上表为量级参考，真实延迟以实测为准。Neo4j 的优势在索引邻接（每个节点直接挂邻居指针，遍历 O(1)）；MySQL 递归 CTE 每一跳都要 JOIN 一次邻接表，深度越大中间结果集指数膨胀。
 
 ### 对比二：ALS 推荐 HBase vs MySQL
 
@@ -272,15 +263,13 @@ MySQL 后端 `GraphQueryServiceMysqlImpl`（`@Profile("mysql-graph")`）用 `WIT
 | 写入路径 | `ALSRecJob` `foreachPartition` 批量 Put | JDBC 批量 INSERT（best-effort） |
 | 一致性 | 同一份 `recsDF` 落两端 | 同上 |
 
-### 思考题
+思考题：
 
-1. **为什么 MySQL 递归 CTE 深跳时劣于 Neo4j？** 从邻接存储 vs 关系表 JOIN、索引结构、中间结果集规模三个角度分析。这条结论如何呼应 [实验 7](07-spark-ads.md) 的"不同 workload 选不同存储"主线？
+1. 为什么 MySQL 递归 CTE 深跳时劣于 Neo4j？从邻接存储 vs 关系表 JOIN、索引结构、中间结果集规模三个角度分析。这条结论如何呼应 [实验 7](07-spark-ads.md) 的"不同 workload 选不同存储"主线？
 2. `CrowdExpandProcedure` 为什么是独立 Java main 而不是 Neo4j `@Procedure` 插件？两种方案在部署、事务边界、与 HBase 交互上各有什么取舍？
 3. ALS 用隐式反馈（`implicitPrefs=true`）而不是显式 1–5 星评分。本项目里"伪评分"为什么不能直接当显式评分用？
-4. 串联前面实验：`GraphBuildJob` 的图源是 MySQL 维表（[实验 1](01-overview.md) 的领域模型），`ALSRecJob` 的行为来源是 ODS track + `t_order`（[实验 2](02-data-source.md) 的埋点）+ DWS/ADS 标签（[实验 7 · ADS](07-spark-ads.md)）。两个进阶 job 分别站在哪一层之上？
+4. 串联前面实验：`GraphBuildJob` 的图源是 MySQL 维表（[实验 1](01-overview.md) 的领域模型），`ALSRecJob` 的行为来源是 ODS track + `t_order`（[实验 2](02-data-source.md) 的埋点）+ DWS/ADS 标签（[实验 7](07-spark-ads.md)）。两个进阶 job 分别站在哪一层之上？
 
 ---
 
-## 下一步
-
-图与推荐都跑通后，回顾整条流水线：[实验 2 · 数据生成与埋点采集](02-data-source.md)（数据源头）、[架构 · 数据流全景](../architecture/data-flow.md)（端到端串联）。
+下一步：图与推荐都跑通后，回顾整条流水线：[实验 2 · 数据生成与埋点采集](02-data-source.md)（数据源头）、[架构 · 数据流全景](../architecture/data-flow.md)（端到端串联）。
