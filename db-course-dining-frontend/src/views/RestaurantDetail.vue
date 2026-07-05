@@ -70,6 +70,7 @@
                   :sm="12"
                   :md="8"
                   style="margin-bottom: 12px"
+                  @click="goToDish(dish)"
                 >
                   <MenuItemCard
                     :item="dish"
@@ -255,6 +256,11 @@ function goToCheckout() {
     path: '/order/confirm',
     query: { restaurant_id: route.params.id }
   })
+}
+
+function goToDish(dish) {
+  const id = dish.dish_id || dish.id
+  if (id) router.push(`/dish/${id}`)
 }
 </script>
 

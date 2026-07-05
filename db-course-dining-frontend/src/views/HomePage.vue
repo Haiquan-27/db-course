@@ -241,11 +241,11 @@ function handleHotDishClick(dish) {
     element_id: 'hot_dish',
     extra_data: { name: dish.name, dish_id: dish.dish_id || dish.id }
   })
-  const restaurantId = dish.restaurant_id || dish.restaurantId
-  if (restaurantId) {
-    router.push(`/restaurant/${restaurantId}`)
+  const dishId = dish.dish_id || dish.id
+  if (dishId) {
+    router.push(`/dish/${dishId}`)
   } else {
-    ElMessage.info('暂无餐厅详情')
+    ElMessage.info('暂无菜品详情')
   }
 }
 </script>
