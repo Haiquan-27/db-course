@@ -41,6 +41,7 @@ flowchart LR
 ## 参考
 
 - [数据流全景（架构）](architecture/data-flow.md) —— 技术栈 / 部署拓扑 / 后端切换（@StorageBackend） / 多后端延迟对比
+- [定向广告投放与存储策略对比](architecture/targeted-ad.md) —— polyglot(HBase+Neo4j+Mongo) vs mysql-only 全链路投放 + 计费 + 压测对比
 - [中间件连接串](deployment/connection-strings.md) —— 公用 FQDN / 单实例 crowd-api / 三维后端选择（X-Crowd-Backend 等）
 - [自行部署与打包（进阶 · 可选）](deployment/handbook.md) —— 有余力的同学自己玩
 

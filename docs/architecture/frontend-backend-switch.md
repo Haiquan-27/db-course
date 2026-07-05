@@ -95,11 +95,16 @@
 crowd-api 的 `StorageBenchmarkInterceptor` 对每个维度按下面顺序取值：
 
 ```
-1. 显式 header（X-Crowd-Backend / X-Graph-Backend / X-Ad-Backend）  ← §1 点餐前端注入的"具体值"
+1. 显式 header（X-Crowd-Backend / X-Graph-Backend / X-Ad-Backend / X-Targeting-Backend）  ← §1 点餐前端注入的"具体值"
 2. 按学生默认（带 X-Student-Id 时：storage:default:{sid}:{dim}）     ← §3 广告平台顶栏设的
 3. 公共默认（storage:default:{dim}）                                 ← §2 点餐前端顶栏设的
-4. 内置兜底（crowd=hbase, graph=neo4j, ad=mongo, dining=cached）
+4. 内置兜底（crowd=hbase, graph=neo4j, ad=mongo, dining=cached, targeting=polyglot）
 ```
+
+> **`X-Targeting-Backend`**(定向投放策略):取 `polyglot`(HBase+Neo4j+Mongo) 或 `mysql`(全 MySQL),
+> 决定 `TargetedAdService` 走哪套存储组合跑"查候选→成员判定→图扩展→计费"全链路。
+> 详见 [定向广告投放与存储策略对比](targeted-ad.md)。这是把三个 NoSQL 库串成真实投放、
+> 做存储策略对比的核心维度。
 
 - **点餐前端的请求**：带具体值 header（第 1 级），直接按值走，不看默认。
 - **压测请求（带学生 ID）**：无具体值 header + 有 `X-Student-Id` → 走第 2 级（按学生默认）。

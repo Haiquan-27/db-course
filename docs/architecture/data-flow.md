@@ -359,6 +359,39 @@ dining-frontend AdBanner 组件
       → 返回广告创意 (title, content, targeting, stats)
 ```
 
+### 定向广告投放 API (用户侧闭环 + 计费)
+
+> 详见 [定向广告投放与存储策略对比](targeted-ad.md)。这是把"人群/图/广告创意"三个库
+> 串成真实投放链路、并用 polyglot vs mysql 两种存储策略对比的核心特性。
+
+```
+食客带 userId 打开首页
+  └── GET /api/v1/homepage/ads?userId=X&city=上海&mealTime=dinner
+      → dining-api HomePageController
+          ├── userId 非空 → RestTemplate → crowd-api GET /api/ad/serve/{userId}
+          └── userId 空   → fallback 通用 Top-N (按 budget 排序)
+
+crowd-api GET /api/ad/serve/{userId}  ← X-Targeting-Backend 头选策略
+  → TargetingAdRouter → TargetedAdService (两套实现跑同一逻辑)
+      ① findActiveByContext(city, mealTime)   找候选广告(创意库)
+      ② isMember(userId, crowdId)             成员判定(人群库,正向点查)
+      ③ similarUsers(userId, depth=2)         不命中→图扩展找相似(图库)
+      ④ 取 bid_price 最高的命中广告
+      ⑤ recordImpression(adId)                计费(展示数 +1)
+  → 返回 ServedAdVO (ad_id, matched_crowd_id, lookalike, backend)
+
+点击:POST /api/ad/click {ad_id} → recordClick (clicks+1, spend+=bid_price,
+    campaign.budget -= bid_price, advertiser.balance -= bid_price)
+```
+
+两种存储策略(压测对比的核心):
+- **polyglot**(`X-Targeting-Backend: polyglot`):HBase 成员判定 + Neo4j 图扩展 + Mongo 创意+计费
+- **mysql**(`X-Targeting-Backend: mysql`):MySQL 成员判定(索引) + MySQL 递归 CTE + MySQL JSON 创意 + MySQL 计费
+
+压测:`POST /api/benchmark/stress` 带 `X-Storage-Backend: targeted-ad-polyglot` /
+`targeted-ad-mysql`,各跑 N 次全链路,Grafana `cdp-storage-benchmark` dashboard 的
+"定向投放 p95: polyglot vs mysql" 面板直观对比(图扩展段 Neo4j ~1ms vs MySQL CTE ~26ms)。
+
 **广告创意 Schema** (MongoDB 文档 / MySQL JSON 列):
 
 | 字段 | 类型 | 说明 |
