@@ -31,8 +31,8 @@ if [ ! -f "$HOME/.m2/settings.xml" ]; then
 SETTINGS
 fi
 
-log "Maven package (skip tests)"
-mvn -q -DskipTests package
+log "Maven clean package (skip tests)"
+mvn -q -DskipTests clean package
 
 log "collecting jars"
 cp -f db-course-crowd/target/db-course-crowd-1.0.0.jar /opt/db-course/jars/
