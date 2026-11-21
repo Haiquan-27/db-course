@@ -21,10 +21,8 @@ NEO4J_JAR=/tmp/db-course-neo4j.jar
 ci_pull "db-course-neo4j/target/db-course-neo4j-1.0.0.jar" "backend-build" "$NEO4J_JAR"
 
 echo "=== Running GraphBuildJob for dt=$DT ==="
-# NOTE: GraphBuildJob reads dining tables from the student's MySQL db.
-# Neo4j node-level student isolation (label/property) is handled inside the
-# Neo4j jobs themselves — out of scope here; we only point GraphBuildJob at
-# the right MySQL database name.
+# GraphBuildJob reads dining tables from the shared MySQL database and writes
+# the user/graph nodes into Neo4j.
 $JAVA_HOME/bin/java -jar $NEO4J_JAR \
   --dt $DT \
   --neo4j-uri bolt://n3:7687 \
