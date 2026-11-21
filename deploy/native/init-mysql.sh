@@ -35,6 +35,6 @@ remote n1 'echo admin | sudo -S -p "" bash -c "sed -i \"s/^bind-address.*/bind-a
 log "loading MySQL table schemas"
 put "$HERE/schema/dining.sql" n1 /tmp/db-course-dining-schema.sql
 put "$HERE/schema/crowd.sql" n1 /tmp/db-course-crowd-schema.sql
-remote n1 'mysql -uroot -proot db_course_dining < /tmp/db-course-dining-schema.sql && mysql -uroot -proot db_course_crowd < /tmp/db-course-crowd-schema.sql'
+remote n1 'echo admin | sudo -S -p "" bash -c "mysql db_course_dining < /tmp/db-course-dining-schema.sql && mysql db_course_crowd < /tmp/db-course-crowd-schema.sql"'
 
 log "MySQL ready on N1 (schemas: db_course_dining, db_course_crowd, hive_metastore)"
