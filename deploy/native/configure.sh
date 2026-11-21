@@ -15,6 +15,7 @@ initLimit=10
 syncLimit=5
 dataDir=/home/admin1/zk-data
 clientPort=2181
+admin.enableServer=false
 maxClientCnxns=120
 autopurge.snapRetainCount=3
 autopurge.purgeInterval=24
