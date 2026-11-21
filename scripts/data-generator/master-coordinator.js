@@ -660,7 +660,11 @@ class MasterCoordinator {
 
     // 2. Load seed data
     console.log(chalk.gray('  Loading seed data...'));
-    this.seedData = await loadSeedData(this.mode === 'http' ? this.apiBase : null);
+    // Pull real restaurants from dining-api in every mode (including kafka/direct)
+    // so generated events carry restaurant_ids matching the ods.t_restaurant
+    // dimension table. Without this, seed fallback invents ids like r_139300 that
+    // never join to the dimension table, leaving dws_user_tag empty downstream.
+    this.seedData = await loadSeedData(this.apiBase);
     console.log(chalk.gray(`    Restaurants: ${this.seedData.restaurants.length}`));
     console.log(chalk.gray(`    Cities:      ${this.seedData.cities.length}`));
 
