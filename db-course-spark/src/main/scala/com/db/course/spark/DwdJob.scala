@@ -35,8 +35,8 @@ object DwdJob {
     val dwdTable = parsedArgs.getOrElse("--dwd-table", "dwd_track_event")
     // 可选：t_job_run_stats 写入目标（db_course_crowd_<id>）。缺省则跳过统计写入。
     val mysqlUrl = parsedArgs.getOrElse("--mysql-url", "")
-    val mysqlUser = parsedArgs.getOrElse("--mysql-user", "root")
-    val mysqlPass = parsedArgs.getOrElse("--mysql-password", "root")
+    val mysqlUser = parsedArgs.getOrElse("--mysql-user", sys.env.getOrElse("MYSQL_USER", "dbcourse"))
+    val mysqlPass = parsedArgs.getOrElse("--mysql-password", sys.env.getOrElse("MYSQL_PASSWORD", ""))
     val jobStartMs = System.currentTimeMillis()
 
     val spark = SparkSession.builder()

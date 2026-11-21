@@ -1,4 +1,6 @@
 #!/bin/bash
+# shellcheck disable=SC1091
+source ./.env
 set -e
 export JAVA_HOME=/usr/lib/jvm/java-8-openjdk-amd64
 
@@ -34,14 +36,11 @@ fi
 echo "JAR uploaded: $JAR_ID"
 
 echo "=== Submitting Flink TrackEventEtlJob ==="
+PROGRAM_ARGS="--bootstrap-servers n2:9092 --topic track-raw --sink-topic track-clean --output-path hdfs://n1:9000/warehouse/ods/track_event --start-position group-offsets --group-id flink-track-etl --mysql-url jdbc:mysql://n1:3306/db_course_dining?useSSL=false\&allowPublicKeyRetrieval=true\&serverTimezone=Asia/Shanghai --mysql-user $MYSQL_USER --mysql-password $MYSQL_PASSWORD"
+PAYLOAD=$(PROGRAM_ARGS="$PROGRAM_ARGS" python3 -c 'import json,os; print(json.dumps({"entryClass":"com.db.course.flink.TrackEventEtlJob","programArgs":os.environ["PROGRAM_ARGS"],"parallelism":2,"allowNonRestoredState":True}))')
 SUBMIT_RESP=$(curl -sf -X POST "$FLINK_JM/jars/$JAR_ID/run" \
   -H "Content-Type: application/json" \
-  -d '{
-    "entryClass": "com.db.course.flink.TrackEventEtlJob",
-    "programArgs": "--bootstrap-servers n2:9092 --topic track-raw --sink-topic track-clean --output-path hdfs://n1:9000/warehouse/ods/track_event --start-position group-offsets --group-id flink-track-etl --mysql-url jdbc:mysql://n1:3306/db_course_dining?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Shanghai --mysql-user dbcourse --mysql-password dbcourse123",
-    "parallelism": 2,
-    "allowNonRestoredState": true
-  }' 2>/dev/null)
+  -d "$PAYLOAD" 2>/dev/null)
 echo "Submit response: $SUBMIT_RESP"
 
 JOB_ID=$(echo "$SUBMIT_RESP" | python3 -c "import sys,json; print(json.load(sys.stdin).get('jobid',''))" 2>/dev/null)

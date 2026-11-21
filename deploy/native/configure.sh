@@ -102,7 +102,7 @@ EOF
 put "$TMP/flink-conf.yaml" n2 '~/flink/conf/flink-conf.yaml'
 
 # ------------------------- Redis (N2) -------------------------
-remote n2 'echo admin | sudo -S -p "" bash -c "sed -i \"s/^bind .*/bind 0.0.0.0/; s/^protected-mode .*/protected-mode no/\" /etc/redis/redis.conf; grep -q \"^maxmemory 96mb\" /etc/redis/redis.conf || echo \"maxmemory 96mb\" >> /etc/redis/redis.conf"'
+remote n2 'echo __SUDO_PW__ | sudo -S -p "" bash -c "sed -i \"s/^bind .*/bind 0.0.0.0/; s/^protected-mode .*/protected-mode no/\" /etc/redis/redis.conf; grep -q \"^maxmemory 96mb\" /etc/redis/redis.conf || echo \"maxmemory 96mb\" >> /etc/redis/redis.conf"'
 
 # ------------------------- Neo4j (N3) -------------------------
 cat > "$TMP/neo4j.conf" <<'EOF'
@@ -139,14 +139,14 @@ put "$TMP/mongod.conf" n3 '~/mongodb/mongod.conf'
 remote n3 'mkdir -p ~/mongo-data'
 
 # ------------------------- Hive Metastore (N1) -------------------------
-cat > "$TMP/hive-site.xml" <<'EOF'
+cat > "$TMP/hive-site.xml" <<EOF
 <?xml version="1.0"?>
 <?xml-stylesheet type="text/xsl" href="configuration.xsl"?>
 <configuration>
   <property><name>javax.jdo.option.ConnectionURL</name><value>jdbc:mysql://n1:3306/hive_metastore?createDatabaseIfNotExist=true&amp;useSSL=false&amp;allowPublicKeyRetrieval=true&amp;serverTimezone=UTC</value></property>
   <property><name>javax.jdo.option.ConnectionDriverName</name><value>com.mysql.cj.jdbc.Driver</value></property>
-  <property><name>javax.jdo.option.ConnectionUserName</name><value>hive</value></property>
-  <property><name>javax.jdo.option.ConnectionPassword</name><value>hive123</value></property>
+  <property><name>javax.jdo.option.ConnectionUserName</name><value>${HIVE_METASTORE_USER}</value></property>
+  <property><name>javax.jdo.option.ConnectionPassword</name><value>${HIVE_METASTORE_PASSWORD}</value></property>
   <property><name>hive.metastore.uris</name><value>thrift://n1:9083</value></property>
   <property><name>hive.metastore.warehouse.dir</name><value>/user/hive/warehouse</value></property>
 </configuration>

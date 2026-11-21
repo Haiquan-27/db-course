@@ -1,4 +1,6 @@
 #!/bin/bash
+# shellcheck disable=SC1091
+source ./.env
 set -e
 export JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64
 DT=$(date +%Y%m%d)
@@ -21,7 +23,7 @@ NEO4J_JAR=/tmp/db-course-neo4j.jar
 ci_pull "db-course-neo4j/target/db-course-neo4j-1.0.0.jar" "backend-build" "$NEO4J_JAR"
 
 # t_crowd_meta lives in the crowd db (CrowdComputeJob writes it there).
-CROWD_ID=$(mysql -h n1 -u dbcourse -pdbcourse123 db_course_crowd -N -e \
+CROWD_ID=$(mysql -h n1 -u "$MYSQL_USER" -p"$MYSQL_PASSWORD" db_course_crowd -N -e \
   "SELECT crowd_id FROM t_crowd_meta WHERE storage_type='hbase' ORDER BY gen_time DESC LIMIT 1" 2>/dev/null)
 
 if [ -z "$CROWD_ID" ]; then
@@ -42,6 +44,6 @@ $JAVA_HOME/bin/java -cp $NEO4J_JAR \
   --hbase-zk-quorum n1:2181 \
   --neo4j-uri bolt://n3:7687 \
   --neo4j-user neo4j \
-  --neo4j-password password
+  --neo4j-password "$NEO4J_PASSWORD"
 
 echo "CrowdExpandProcedure completed (exit=$?)"

@@ -552,10 +552,10 @@ function main() {
   console.log(`  ${'═'.repeat(50)}`);
 
   console.log(`\n  To load into MySQL:`);
-  console.log(`    mysql -h n1 -u dbcourse -pdbcourse123 db_course_dining < ${outputDir}/t_user.sql`);
-  console.log(`    mysql -h n1 -u dbcourse -pdbcourse123 db_course_dining < ${outputDir}/t_id_mapping.sql`);
-  console.log(`    mysql -h n1 -u dbcourse -pdbcourse123 db_course_dining < ${outputDir}/t_order.sql`);
-  console.log(`    mysql -h n1 -u dbcourse -pdbcourse123 db_course_dining < ${outputDir}/t_order_item.sql`);
+  console.log(`    mysql -h n1 -u "$MYSQL_USER" -p"$MYSQL_PASSWORD" db_course_dining < ${outputDir}/t_user.sql`);
+  console.log(`    mysql -h n1 -u "$MYSQL_USER" -p"$MYSQL_PASSWORD" db_course_dining < ${outputDir}/t_id_mapping.sql`);
+  console.log(`    mysql -h n1 -u "$MYSQL_USER" -p"$MYSQL_PASSWORD" db_course_dining < ${outputDir}/t_order.sql`);
+  console.log(`    mysql -h n1 -u "$MYSQL_USER" -p"$MYSQL_PASSWORD" db_course_dining < ${outputDir}/t_order_item.sql`);
 }
 
 main();

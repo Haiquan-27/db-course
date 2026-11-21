@@ -55,7 +55,7 @@ import java.util.stream.Collectors;
  *   --dt 20260605 \
  *   --neo4j-uri bolt://localhost:7687 \
  *   --neo4j-user neo4j \
- *   --neo4j-password password \
+ *   --neo4j-password <neo4j-password> \
  *   --mysql-url jdbc:mysql://localhost:3306/db_course?user=root&amp;password=root
  * </pre>
  */
@@ -97,7 +97,8 @@ public class GraphBuildJob {
         String dt = parseArg(args, "--dt", "");
         String neo4jUri = parseArg(args, "--neo4j-uri", "bolt://localhost:7687");
         String neo4jUser = parseArg(args, "--neo4j-user", "neo4j");
-        String neo4jPassword = parseArg(args, "--neo4j-password", "neo4j");
+        String neo4jPassword = parseArg(args, "--neo4j-password",
+                System.getenv().getOrDefault("NEO4J_PASSWORD", ""));
         String mysqlUrl = parseArg(args, "--mysql-url", "jdbc:mysql://localhost:3306/db_course?user=root&password=root");
         int maxGraphUsers = parseIntArg(args, "--max-graph-users", 3000);
 

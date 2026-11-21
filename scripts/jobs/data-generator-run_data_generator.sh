@@ -1,4 +1,6 @@
 #!/bin/bash
+# shellcheck disable=SC1091
+source ./.env
 set -e
 export PATH=/home/admin1/node-v20/bin:$PATH
 
@@ -11,5 +13,5 @@ echo "=== Generating track events -> Kafka track-raw ==="
 node master-coordinator.js \
   --profile demo --start-date "$DT" \
   --mode kafka --kafka-brokers n2:9092 --kafka-topic track-raw \
-  --qps 500 --mysql-host n1 --mysql-user dbcourse --mysql-password dbcourse123 --no-mysql
+  --qps 500 --mysql-host n1 --mysql-user "$MYSQL_USER" --mysql-password "$MYSQL_PASSWORD" --no-mysql
 echo "Data generator completed (exit=$?)"

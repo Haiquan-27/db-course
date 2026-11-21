@@ -20,7 +20,7 @@ log "starting Kafka on N2"
 remote n2 'export JAVA_HOME=/usr/lib/jvm/java-8-openjdk-amd64; export KAFKA_HEAP_OPTS="-Xmx384m -Xms384m"; ~/kafka/bin/kafka-server-start.sh -daemon ~/kafka/config/server.properties'
 
 log "starting Redis on N2"
-remote n2 'echo admin | sudo -S -p "" systemctl enable --now redis-server'
+remote n2 'echo __SUDO_PW__ | sudo -S -p "" systemctl enable --now redis-server'
 
 log "starting HBase (master N2, regionservers N2/N3)"
 remote n2 'export JAVA_HOME=/usr/lib/jvm/java-8-openjdk-amd64; ~/hbase/bin/hbase-daemon.sh start master'
@@ -36,6 +36,6 @@ remote n3 'export JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64; ~/neo4j/bin/neo4
 remote n3 '~/mongodb/bin/mongod --config ~/mongodb/mongod.conf'
 
 log "starting application services on N1"
-remote n1 'echo admin | sudo -S -p "" bash -c "systemctl daemon-reload; systemctl enable --now dining-api crowd-api nginx; systemctl restart nginx"'
+remote n1 'echo __SUDO_PW__ | sudo -S -p "" bash -c "systemctl daemon-reload; systemctl enable --now dining-api crowd-api nginx; systemctl restart nginx"'
 
 log "all services started"

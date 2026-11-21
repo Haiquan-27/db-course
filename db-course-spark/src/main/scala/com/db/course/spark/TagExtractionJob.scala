@@ -29,8 +29,8 @@ object TagExtractionJob {
     val dwdDb = parsedArgs.getOrElse("--dwd-db", "dwd")
     // Target MySQL for t_job_run_stats write. Optional.
     val mysqlUrl = parsedArgs.getOrElse("--mysql-url", "")
-    val mysqlUser = parsedArgs.getOrElse("--mysql-user", "root")
-    val mysqlPass = parsedArgs.getOrElse("--mysql-password", "root")
+    val mysqlUser = parsedArgs.getOrElse("--mysql-user", sys.env.getOrElse("MYSQL_USER", "dbcourse"))
+    val mysqlPass = parsedArgs.getOrElse("--mysql-password", sys.env.getOrElse("MYSQL_PASSWORD", ""))
     val jobStartMs = System.currentTimeMillis()
 
     // --- Build SparkSession ---

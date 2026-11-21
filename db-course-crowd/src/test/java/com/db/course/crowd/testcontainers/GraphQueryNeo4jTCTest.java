@@ -35,17 +35,21 @@ import static org.assertj.core.api.Assertions.assertThatCode;
 @ActiveProfiles({"neo4j", "test"})
 class GraphQueryNeo4jTCTest {
 
+    // Throwaway credentials for the disposable Testcontainer; auth is disabled anyway.
+    private static final String TEST_NEO4J_USER = "neo4j";
+    private static final String TEST_NEO4J_PASSWORD = "test-only";
+
     @Container
     static Neo4jContainer<?> neo4j = new Neo4jContainer<>(DockerImageName.parse("neo4j:5"))
             .withoutAuthentication()
-            .withEnv("NEO4J_AUTH", "neo4j/password");
+            .withEnv("NEO4J_AUTH", TEST_NEO4J_USER + "/" + TEST_NEO4J_PASSWORD);
 
     @DynamicPropertySource
     static void props(DynamicPropertyRegistry r) {
         // Spring Neo6j client uses bolt:// URI
         r.add("spring.neo4j.uri", () -> "bolt://" + neo4j.getHost() + ":" + neo4j.getMappedPort(7687));
-        r.add("spring.neo4j.authentication.username", () -> "neo4j");
-        r.add("spring.neo4j.authentication.password", () -> "password");
+        r.add("spring.neo4j.authentication.username", () -> TEST_NEO4J_USER);
+        r.add("spring.neo4j.authentication.password", () -> TEST_NEO4J_PASSWORD);
         // Impl uses database name from neo4j.database; default DB is 'neo4j' in community edition
         r.add("neo4j.database", () -> "neo4j");
     }
@@ -56,7 +60,7 @@ class GraphQueryNeo4jTCTest {
         String boltUri = "bolt://" + neo4j.getHost() + ":" + neo4j.getMappedPort(7687);
 
         try (org.neo4j.driver.Driver driver = org.neo4j.driver.GraphDatabase.driver(
-                boltUri, org.neo4j.driver.AuthTokens.basic("neo4j", "password"))) {
+                boltUri, org.neo4j.driver.AuthTokens.basic(TEST_NEO4J_USER, TEST_NEO4J_PASSWORD))) {
             try (org.neo4j.driver.Session session = driver.session()) {
                 // Constraints (idempotent)
                 session.run("CREATE CONSTRAINT user_unique IF NOT EXISTS FOR (u:User) REQUIRE u.user_id IS UNIQUE");

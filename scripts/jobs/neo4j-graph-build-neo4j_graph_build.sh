@@ -1,4 +1,6 @@
 #!/bin/bash
+# shellcheck disable=SC1091
+source ./.env
 set -e
 export JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64
 DT=$(date +%Y%m%d)
@@ -27,6 +29,6 @@ $JAVA_HOME/bin/java -jar $NEO4J_JAR \
   --dt $DT \
   --neo4j-uri bolt://n3:7687 \
   --neo4j-user neo4j \
-  --neo4j-password password \
-  --mysql-url "jdbc:mysql://n1:3306/db_course_dining?user=dbcourse&password=dbcourse123&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Shanghai"
+  --neo4j-password "$NEO4J_PASSWORD" \
+  --mysql-url "jdbc:mysql://n1:3306/db_course_dining?user=${MYSQL_USER}&password=${MYSQL_PASSWORD}&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Shanghai"
 echo "GraphBuildJob completed (exit=$?)"

@@ -609,7 +609,7 @@ class MasterCoordinator {
    * @param {boolean} [options.writeMysql=true] - Also write events to MySQL t_track_event (kafka mode).
    * @param {string} [options.mysqlHost='n1'] - MySQL host for event insertion.
    * @param {string} [options.mysqlUser='root'] - MySQL user.
-   * @param {string} [options.mysqlPassword='dbcourse123'] - MySQL password.
+   * @param {string} [options.mysqlPassword] - MySQL password.
    * @param {boolean} [options.dryRun=false] - If true, only compute stats, don't send.
    */
   constructor(options) {
@@ -623,7 +623,7 @@ class MasterCoordinator {
     this.writeMysql = options.writeMysql !== false;
     this.mysqlHost = options.mysqlHost || 'n1';
     this.mysqlUser = options.mysqlUser || 'root';
-    this.mysqlPassword = options.mysqlPassword || 'dbcourse123';
+    this.mysqlPassword = options.mysqlPassword || process.env.MYSQL_PASSWORD || '';
     // Optional QPS override (native deployment uses a high value so the demo
     // profile completes in minutes instead of ~96 minutes at max_qps=5).
     this.qpsOverride = options.qps ? parseInt(options.qps, 10) : null;
@@ -909,7 +909,7 @@ function main() {
     .option('--no-mysql', 'Skip MySQL event insertion (kafka mode)', false)
     .option('--mysql-host <host>', 'MySQL host', 'n1')
     .option('--mysql-user <user>', 'MySQL user', 'root')
-    .option('--mysql-password <pass>', 'MySQL password', 'dbcourse123')
+    .option('--mysql-password <pass>', 'MySQL password', process.env.MYSQL_PASSWORD || '')
     .option('--qps <n>', 'Override profile max_qps (0/unset = use profile)', '')
     .option('--dry-run', 'Compute stats without sending events', false)
     .parse(process.argv);

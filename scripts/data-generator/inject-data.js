@@ -13,7 +13,7 @@
  *   MYSQL_HOST     default n1
  *   MYSQL_PORT     default 3306
  *   MYSQL_USER     default root
- *   MYSQL_PASSWORD default dbcourse123
+ *   MYSQL_PASSWORD from the environment or --mysql-password
  */
 
 import fs from 'node:fs';
@@ -887,7 +887,7 @@ async function main() {
     .option('--mysql-host <host>', 'MySQL host', process.env.MYSQL_HOST || 'n1')
     .option('--mysql-port <port>', 'MySQL port', process.env.MYSQL_PORT || '3306')
     .option('--mysql-user <user>', 'MySQL user', process.env.MYSQL_USER || 'root')
-    .option('--mysql-password <pwd>', 'MySQL password', process.env.MYSQL_PASSWORD || 'dbcourse123')
+    .option('--mysql-password <pwd>', 'MySQL password', process.env.MYSQL_PASSWORD || '')
     .option('--skip-seed', 'Skip seed data (restaurants, menus, etc.)')
     .option('--skip-users', 'Skip user/id_mapping generation')
     .option('--skip-orders', 'Skip order/order_item generation')

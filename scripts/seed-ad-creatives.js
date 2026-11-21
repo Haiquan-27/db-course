@@ -17,7 +17,7 @@
  *
  *   # In-cluster (BBT), via the mongo pod in bigdata-infra-mxk:
  *   kubectl exec -i -n bigdata-infra-mxk mongodb-0 -- \
- *       mongosh "mongodb://admin:mongodb123@localhost:27017/db_course_crowd?authSource=admin" \
+ *       mongosh "mongodb://${MONGO_USER}:${MONGO_PASSWORD}@localhost:27017/db_course_crowd?authSource=admin" \
  *       < scripts/seed-ad-creatives.js
  *
  * Idempotent: upserts by ad_id (createOrReplace on the unique ad_id field), so

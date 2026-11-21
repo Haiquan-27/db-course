@@ -10,5 +10,5 @@ for unit in "$HERE"/systemd/*.service; do
 done
 put "$HERE/nginx.conf" n1 /tmp/db-course-nginx.conf
 
-remote n1 'echo admin | sudo -S -p "" bash -c "mkdir -p /var/log/db-course/track; chown -R admin1:admin1 /var/log/db-course; cp /tmp/*.service /etc/systemd/system/; cp /tmp/db-course-nginx.conf /etc/nginx/sites-available/db-course; rm -f /etc/nginx/sites-enabled/default; ln -sf /etc/nginx/sites-available/db-course /etc/nginx/sites-enabled/db-course; systemctl daemon-reload"'
+remote n1 'echo __SUDO_PW__ | sudo -S -p "" bash -c "mkdir -p /var/log/db-course/track; chown -R admin1:admin1 /var/log/db-course; cp /tmp/*.service /etc/systemd/system/; cp /tmp/db-course-nginx.conf /etc/nginx/sites-available/db-course; rm -f /etc/nginx/sites-enabled/default; ln -sf /etc/nginx/sites-available/db-course /etc/nginx/sites-enabled/db-course; systemctl daemon-reload"'
 log "systemd units and nginx config installed on N1"

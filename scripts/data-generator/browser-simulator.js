@@ -520,7 +520,7 @@ class BrowserSimulator {
     this.mysqlHost = opts.mysqlHost || 'n1';
     this.mysqlPort = opts.mysqlPort || 3306;
     this.mysqlUser = opts.mysqlUser || 'root';
-    this.mysqlPassword = opts.mysqlPassword || 'dbcourse123';
+    this.mysqlPassword = opts.mysqlPassword || process.env.MYSQL_PASSWORD || '';
 
     this.pool = null;
     this.sessions = null;
@@ -682,7 +682,7 @@ function main() {
     .option('--mysql-host <host>', 'MySQL host', 'n1')
     .option('--mysql-port <port>', 'MySQL port', '3306')
     .option('--mysql-user <user>', 'MySQL user', 'root')
-    .option('--mysql-password <pwd>', 'MySQL password', 'dbcourse123')
+    .option('--mysql-password <pwd>', 'MySQL password', process.env.MYSQL_PASSWORD || '')
     .parse(process.argv);
 
   const opts = program.opts();

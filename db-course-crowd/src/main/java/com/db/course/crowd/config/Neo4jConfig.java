@@ -26,7 +26,7 @@ public class Neo4jConfig {
     @Value("${neo4j.username:neo4j}")
     private String username;
 
-    @Value("${neo4j.password:neo4j}")
+    @Value("${neo4j.password:}")
     private String password;
 
     private Driver neo4jDriver;

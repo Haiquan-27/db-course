@@ -16,7 +16,7 @@ import org.apache.spark.sql.types._
  * <pre>
  * spark-submit --class com.db.course.spark.MySQLToOdsJob db-course-spark.jar \
  *   --dt 20260618 \
- *   --mysql-url "jdbc:mysql://n1:3306/db_course_dining?user=dbcourse&password=dbcourse123" \
+ *   --mysql-url "jdbc:mysql://n1:3306/db_course_dining?user=dbcourse&password=${MYSQL_PASSWORD}" \
  *   --hive-db ods
  * </pre>
  */
@@ -29,8 +29,8 @@ object MySQLToOdsJob {
       "--mysql-url",
       "jdbc:mysql://n1:3306/db_course_dining"
     )
-    val mysqlUser = parsedArgs.getOrElse("--mysql-user", "dbcourse")
-    val mysqlPass = parsedArgs.getOrElse("--mysql-password", "dbcourse123")
+    val mysqlUser = parsedArgs.getOrElse("--mysql-user", sys.env.getOrElse("MYSQL_USER", "dbcourse"))
+    val mysqlPass = parsedArgs.getOrElse("--mysql-password", sys.env.getOrElse("MYSQL_PASSWORD", ""))
     val hiveDb = parsedArgs.getOrElse("--hive-db", "ods")
     val numPartitions = parsedArgs.getOrElse("--num-partitions", "4").toInt
     // Source mysql-url above points at db_course_dining. Stats are written to the

@@ -59,8 +59,8 @@ object CrowdComputeJob {
     val adsDb = parsedArgs.getOrElse("--ads-db", "ads")
     val mysqlUrl = parsedArgs.getOrElse("--mysql-url",
       "jdbc:mysql://localhost:3306/db_course?useSSL=false&serverTimezone=Asia/Shanghai")
-    val mysqlUser = parsedArgs.getOrElse("--mysql-user", "root")
-    val mysqlPass = parsedArgs.getOrElse("--mysql-password", "root")
+    val mysqlUser = parsedArgs.getOrElse("--mysql-user", sys.env.getOrElse("MYSQL_USER", "dbcourse"))
+    val mysqlPass = parsedArgs.getOrElse("--mysql-password", sys.env.getOrElse("MYSQL_PASSWORD", ""))
     val jobStartMs = System.currentTimeMillis()
 
     // derandomize: 4 hex chars for crowd ID

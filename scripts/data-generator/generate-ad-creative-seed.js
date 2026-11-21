@@ -187,7 +187,7 @@ function main() {
   console.log(`  Generated ${creatives.length} ad creatives`);
   console.log(`  Output: ${outputFile}`);
   console.log(`\n  To load into MongoDB:`);
-  console.log(`    kubectl exec -i -n bigdata-infra-mxk mongodb-0 -- mongoimport --host localhost -u admin -p mongodb123 --authenticationDatabase admin --db db_course_crowd --collection ad_creatives --file /dev/stdin < ${outputFile}`);
+  console.log(`    kubectl exec -i -n bigdata-infra-mxk mongodb-0 -- mongoimport --host localhost -u $MONGO_USER -p $MONGO_PASSWORD --authenticationDatabase admin --db db_course_crowd --collection ad_creatives --file /dev/stdin < ${outputFile}`);
 }
 
 main();

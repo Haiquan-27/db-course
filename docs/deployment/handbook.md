@@ -9,16 +9,18 @@
 
 ## 2. 安装（仅首次）
 
-在本地 Fedora 项目根目录执行：
+在本地 Fedora 项目根目录执行。凭据集中在仓库根目录 `.env`（gitignored）——首次先
+`cp .env.example .env` 并填入用户名/密码，再 `source .env`：
 
 ```bash
+source .env
 bash deploy/native/sync.sh                    # 源码同步到 N1
 bash deploy/native/install.sh                 # 下载安装 ZK/Kafka/HBase/Flink/Neo4j/Mongo/Redis/nginx/Node
 bash deploy/native/configure.sh               # 写各节点配置与堆参数
 bash deploy/native/init-mysql.sh              # N2/N3 停 MySQL；N1 建库与用户
 bash deploy/native/install-services.sh        # systemd 单元 + nginx 站点
 bash deploy/native/start-all.sh               # 启动所有服务
-sshpass -p admin ssh admin1@192.168.122.31 'bash ~/db-course/deploy/native/build.sh'
+sshpass -p "$VM_PASSWORD" ssh "$VM_USER"@192.168.122.31 'bash ~/db-course/deploy/native/build.sh'
 bash deploy/native/verify.sh                  # 冒烟验证
 ```
 
@@ -40,7 +42,7 @@ Java 版本：应用（dining/crowd）用 JDK 17；Hadoop/Hive/Spark/Flink/HBase
 
 ```bash
 bash deploy/native/sync.sh
-sshpass -p admin ssh admin1@192.168.122.31 'bash ~/db-course/deploy/native/build.sh'
+sshpass -p "$VM_PASSWORD" ssh "$VM_USER"@192.168.122.31 'bash ~/db-course/deploy/native/build.sh'
 ```
 
 `build.sh` 会 `mvn -DskipTests package`，收集 4 个 JAR 到 `/opt/db-course/jars/`，构建两个前端到 `/opt/db-course/`，并把 Spark/Flink JAR 上传到 HDFS `/db-course/jars/`。
@@ -57,13 +59,13 @@ sshpass -p admin ssh admin1@192.168.122.31 'bash ~/db-course/deploy/native/build
 6. 缓存预热
 
 ```bash
-sshpass -p admin ssh admin1@192.168.122.31 'bash ~/db-course/scripts/run-all.sh'
+sshpass -p "$VM_PASSWORD" ssh "$VM_USER"@192.168.122.31 'bash ~/db-course/scripts/run-all.sh'
 ```
 
 单作业示例：
 
 ```bash
-sshpass -p admin ssh admin1@192.168.122.31 'bash ~/db-course/scripts/jobs/crowd-compute-crowd_compute.sh'
+sshpass -p "$VM_PASSWORD" ssh "$VM_USER"@192.168.122.31 'bash ~/db-course/scripts/jobs/crowd-compute-crowd_compute.sh'
 ```
 
 ## 6. 初始化数据

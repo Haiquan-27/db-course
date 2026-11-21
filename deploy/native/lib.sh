@@ -3,19 +3,27 @@
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "$HERE/../.." && pwd)"
 # shellcheck disable=SC1091
 source "$HERE/hosts.env"
+# shellcheck disable=SC1091
+source "$REPO_ROOT/.env"
 
 ssh_cmd=(sshpass -p "$VM_PASSWORD" ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=15)
 scp_cmd=(sshpass -p "$VM_PASSWORD" scp -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null)
 
 # Run a command on one node: remote <n1|n2|n3> 'bash -c ...'
+# The token __SUDO_PW__ in the command is replaced with the sudo password from
+# .env, so no plaintext password appears in tracked scripts.
 remote() {
   local host="$1"; shift
   case "$host" in
     n1) ip="$N1" ;; n2) ip="$N2" ;; n3) ip="$N3" ;; *) echo "unknown node $host" >&2; return 1 ;;
   esac
-  "${ssh_cmd[@]}" "${VM_USER}@${ip}" "$@"
+  local cmd
+  printf -v cmd '%s' "${1//__SUDO_PW__/$VM_PASSWORD}"
+  shift
+  "${ssh_cmd[@]}" "${VM_USER}@${ip}" "$cmd" "$@"
 }
 
 # Run the same command on all three nodes.

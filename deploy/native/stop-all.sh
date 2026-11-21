@@ -6,7 +6,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$HERE/lib.sh"
 
 log "stopping application services on N1"
-remote n1 'echo admin | sudo -S -p "" systemctl stop nginx crowd-api dining-api || true'
+remote n1 'echo __SUDO_PW__ | sudo -S -p "" systemctl stop nginx crowd-api dining-api || true'
 
 log "stopping Neo4j + MongoDB on N3"
 remote n3 '~/neo4j/bin/neo4j stop || true; ~/mongodb/bin/mongod --config ~/mongodb/mongod.conf --shutdown || true'
@@ -21,7 +21,7 @@ for node in n2 n3; do
 done
 
 log "stopping Kafka + Redis on N2"
-remote n2 '~/kafka/bin/kafka-server-stop.sh || true; echo admin | sudo -S -p "" systemctl stop redis-server || true'
+remote n2 '~/kafka/bin/kafka-server-stop.sh || true; echo __SUDO_PW__ | sudo -S -p "" systemctl stop redis-server || true'
 
 log "stopping Hive Metastore on N1"
 remote n1 'pkill -f "hive.*metastore" || true'

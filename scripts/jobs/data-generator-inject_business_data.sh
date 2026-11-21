@@ -1,4 +1,6 @@
 #!/bin/bash
+# shellcheck disable=SC1091
+source ./.env
 set -e
 export PATH=/home/admin1/node-v20/bin:$PATH
 
@@ -11,5 +13,5 @@ cd /opt/db-course/data-generator
 echo "=== Injecting business seed + bulk data (demo: 1000 users / 3 days) ==="
 node inject-data.js \
   --users 1000 --days 3 --start-date "$DT" \
-  --mysql-host n1 --mysql-user dbcourse --mysql-password dbcourse123
+  --mysql-host n1 --mysql-user "$MYSQL_USER" --mysql-password "$MYSQL_PASSWORD"
 echo "Business data injected (exit=$?)"

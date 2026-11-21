@@ -12,15 +12,16 @@ t_crowd_meta 拉 N 个真实 crowd_id,写进 ad creatives 的 targeting.crowd_id
     python3 scripts/reseed-ad-targeting.py            # 默认 top 5 人群
     python3 scripts/reseed-ad-targeting.py --top 8
 """
-import argparse, json, subprocess
+import argparse, json, os, subprocess
 
 NS_DEFAULT = "bigdata-infra-mxk"
 MYSQL_POD = "mysql-0"
 MONGO_POD = "mongodb-0"
 MYSQL_DB = "db_course_crowd"
 MONGO_DB = "db_course_crowd"
-MYSQL_PW = "dbcourse123"
-MONGO_USER, MONGO_PW = "admin", "mongodb123"
+MYSQL_PW = os.environ.get("MYSQL_PASSWORD", "")
+MONGO_USER = os.environ.get("MONGO_USER", "admin")
+MONGO_PW = os.environ.get("MONGO_PASSWORD", "")
 
 
 def mysql(ns, sql, capture=True):

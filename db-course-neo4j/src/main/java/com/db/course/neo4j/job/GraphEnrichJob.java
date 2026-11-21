@@ -38,7 +38,7 @@ import java.util.Map;
  * java -jar neo4j-graph-enrich.jar \
  *   --neo4j-uri bolt://localhost:7687 \
  *   --neo4j-user neo4j \
- *   --neo4j-password password \
+ *   --neo4j-password <neo4j-password> \
  *   --mysql-url jdbc:mysql://localhost:3306/db_course \
  *   --mysql-user root \
  *   --mysql-password root
@@ -53,7 +53,8 @@ public class GraphEnrichJob {
 
         String neo4jUri = params.getOrDefault("--neo4j-uri", "bolt://n3:7687");
         String neo4jUser = params.getOrDefault("--neo4j-user", "neo4j");
-        String neo4jPassword = params.getOrDefault("--neo4j-password", "password");
+        String neo4jPassword = params.getOrDefault("--neo4j-password",
+                System.getenv().getOrDefault("NEO4J_PASSWORD", ""));
         String mysqlUrl = params.getOrDefault("--mysql-url",
                 "jdbc:mysql://n1:3306/db_course_dining?useSSL=false&serverTimezone=Asia/Shanghai");
         String mysqlUser = params.getOrDefault("--mysql-user", "root");

@@ -758,7 +758,7 @@ class RealtimeSimulator {
     this.mysqlHost = opts.mysqlHost || 'n1';
     this.mysqlPort = opts.mysqlPort || 3306;
     this.mysqlUser = opts.mysqlUser || 'root';
-    this.mysqlPassword = opts.mysqlPassword || 'dbcourse123';
+    this.mysqlPassword = opts.mysqlPassword || process.env.MYSQL_PASSWORD || '';
 
     this.api = new ApiClient(this.apiBase, console);
     this.bucket = new TokenBucket(this.qps);
@@ -1110,7 +1110,7 @@ function main() {
     .option('--mysql-host <host>', 'MySQL host for restaurant data', 'n1')
     .option('--mysql-port <port>', 'MySQL port', '3306')
     .option('--mysql-user <user>', 'MySQL user', 'root')
-    .option('--mysql-password <pwd>', 'MySQL password', 'dbcourse123')
+    .option('--mysql-password <pwd>', 'MySQL password', process.env.MYSQL_PASSWORD || '')
     .option('--min-weight <f>', '保底流量：每小时有效权重下限（凌晨冷门时段地板，0-1）', '0.15')
     .option('--admin-port <port>', 'Enable admin API server on this port (0=off)', '0')
     .parse(process.argv);

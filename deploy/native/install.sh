@@ -9,13 +9,13 @@ source "$HERE/lib.sh"
 ARCHIVE=https://mirrors.huaweicloud.com/apache
 
 log "installing common packages on all nodes"
-remote_all 'echo admin | sudo -S -p "" env DEBIAN_FRONTEND=noninteractive apt-get update -qq'
-remote_all 'echo admin | sudo -S -p "" env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq curl wget unzip netcat-openbsd'
+remote_all 'echo __SUDO_PW__ | sudo -S -p "" env DEBIAN_FRONTEND=noninteractive apt-get update -qq'
+remote_all 'echo __SUDO_PW__ | sudo -S -p "" env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq curl wget unzip netcat-openbsd'
 
 log "installing Redis on N2, nginx on N1, JDK17 on N3"
-remote n2 'echo admin | sudo -S -p "" env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq redis-server'
-remote n1 'echo admin | sudo -S -p "" env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq nginx'
-remote n3 'echo admin | sudo -S -p "" env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq openjdk-17-jdk-headless'
+remote n2 'echo __SUDO_PW__ | sudo -S -p "" env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq redis-server'
+remote n1 'echo __SUDO_PW__ | sudo -S -p "" env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq nginx'
+remote n3 'echo __SUDO_PW__ | sudo -S -p "" env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq openjdk-17-jdk-headless'
 
 fetch() {
   local node="$1" url="$2" file="$3"

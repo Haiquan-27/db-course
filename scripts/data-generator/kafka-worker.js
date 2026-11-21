@@ -42,7 +42,7 @@ export class KafkaWorker {
    * @param {string} [options.mysqlHost='n1'] - MySQL host.
    * @param {number} [options.mysqlPort=3306] - MySQL port.
    * @param {string} [options.mysqlUser='dbcourse'] - MySQL user.
-   * @param {string} [options.mysqlPassword='dbcourse123'] - MySQL password.
+   * @param {string} [options.mysqlPassword] - MySQL password.
    * @param {string} [options.mysqlDatabase='db_course_dining'] - MySQL database.
    * @param {object} [options.logger] - Logger.
    */
@@ -56,7 +56,7 @@ export class KafkaWorker {
     this.mysqlHost = options.mysqlHost || 'n1';
     this.mysqlPort = options.mysqlPort || 3306;
     this.mysqlUser = options.mysqlUser || 'dbcourse';
-    this.mysqlPassword = options.mysqlPassword || 'dbcourse123';
+    this.mysqlPassword = options.mysqlPassword || process.env.MYSQL_PASSWORD || '';
     this.mysqlDatabase = options.mysqlDatabase || 'db_course_dining';
     this.logger = options.logger || console;
 

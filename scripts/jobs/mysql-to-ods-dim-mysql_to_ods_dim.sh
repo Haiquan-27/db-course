@@ -1,4 +1,6 @@
 #!/bin/bash
+# shellcheck disable=SC1091
+source ./.env
 set -e
 export JAVA_HOME=/usr/lib/jvm/java-8-openjdk-amd64
 export SPARK_HOME=/home/admin1/spark-3.5.9
@@ -61,5 +63,5 @@ $SPARK_HOME/bin/spark-submit $SPARK_YARN_BASE \
   --class com.db.course.spark.MySQLToOdsJob \
   $SPARK_JAR --dt $DT \
   --mysql-url "jdbc:mysql://n1:3306/db_course_dining?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Shanghai" \
-  --mysql-user dbcourse --mysql-password dbcourse123 --hive-db ods 
+  --mysql-user "$MYSQL_USER" --mysql-password "$MYSQL_PASSWORD" --hive-db ods 
 echo "MySQLToOdsJob completed (exit=$?)"

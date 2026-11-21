@@ -53,8 +53,8 @@ object KafkaToOdsJob {
     // Target MySQL for t_job_run_stats write. Optional.
     // if absent, the stats write is skipped (job still runs normally).
     val mysqlUrl = parsedArgs.getOrElse("--mysql-url", "")
-    val mysqlUser = parsedArgs.getOrElse("--mysql-user", "root")
-    val mysqlPass = parsedArgs.getOrElse("--mysql-password", "root")
+    val mysqlUser = parsedArgs.getOrElse("--mysql-user", sys.env.getOrElse("MYSQL_USER", "dbcourse"))
+    val mysqlPass = parsedArgs.getOrElse("--mysql-password", sys.env.getOrElse("MYSQL_PASSWORD", ""))
     val jobStartMs = System.currentTimeMillis()
 
     val spark = SparkSession.builder()

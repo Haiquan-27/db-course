@@ -231,8 +231,10 @@ public class TrackEventEtlJob {
 
         String mysqlUrl = params.get("mysql-url",
                 "jdbc:mysql://n1:3306/db_course_dining?useSSL=false&allowPublicKeyRetrieval=true");
-        String mysqlUser = params.get("mysql-user", "dbcourse");
-        String mysqlPassword = params.get("mysql-password", "dbcourse123");
+        String mysqlUser = params.get("mysql-user",
+                System.getenv().getOrDefault("MYSQL_USER", "dbcourse"));
+        String mysqlPassword = params.get("mysql-password",
+                System.getenv().getOrDefault("MYSQL_PASSWORD", ""));
 
         // Key by dt|pageUrl|gridX|gridY, window 5min, reduce to sum click_count
         heatmapStream

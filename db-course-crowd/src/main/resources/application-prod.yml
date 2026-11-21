@@ -5,8 +5,8 @@ spring:
   # ========== MySQL (MyBatis/JDBC) ==========
   datasource:
     url: jdbc:mysql://${MYSQL_HOST:localhost}:${MYSQL_PORT:3306}/${MYSQL_DATABASE:db_course_crowd}?useUnicode=true&characterEncoding=utf-8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true
-    username: root
-    password: ${MYSQL_PASSWORD:root}
+    username: ${MYSQL_USER:root}
+    password: ${MYSQL_PASSWORD:}
     driver-class-name: com.mysql.cj.jdbc.Driver
     hikari:
       maximum-pool-size: 20
@@ -30,8 +30,8 @@ hbase:
 # ========== Neo4j ==========
 neo4j:
   uri: ${NEO4J_URI:bolt://n3:7687}
-  username: ${NEO4J_USERNAME:neo4j}
-  password: ${NEO4J_PASSWORD:neo4j}
+  username: ${NEO4J_USER:neo4j}
+  password: ${NEO4J_PASSWORD:}
   database: ${NEO4J_DATABASE:neo4j}
 
 # ========== MongoDB ==========

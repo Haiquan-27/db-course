@@ -20,11 +20,15 @@
 ## 快速开始
 
 ```bash
+# 首次：从模板创建本地凭据文件（gitignore，切勿提交）
+cp .env.example .env   # 然后填入本机集群的用户名/密码
+source .env
+
 # 本地 Fedora：把代码同步到 N1
 bash deploy/native/sync.sh
 
 # 在所有 VM 上安装中间件（首次）
-sshpass -p admin ssh admin1@192.168.122.31 'bash ~/db-course/deploy/native/install.sh'   # 详见 deploy/native/README.md
+sshpass -p "$VM_PASSWORD" ssh "$VM_USER"@192.168.122.31 'bash ~/db-course/deploy/native/install.sh'   # 详见 deploy/native/README.md
 
 # 配置 / 初始化 / 安装 systemd 单元
 bash deploy/native/configure.sh
@@ -33,10 +37,10 @@ bash deploy/native/install-services.sh
 
 # 启动全部服务、构建并部署
 bash deploy/native/start-all.sh
-sshpass -p admin ssh admin1@192.168.122.31 'bash ~/db-course/deploy/native/build.sh'
+sshpass -p "$VM_PASSWORD" ssh "$VM_USER"@192.168.122.31 'bash ~/db-course/deploy/native/build.sh'
 
 # 跑完整数据链路
-sshpass -p admin ssh admin1@192.168.122.31 'bash ~/db-course/scripts/run-all.sh'
+sshpass -p "$VM_PASSWORD" ssh "$VM_USER"@192.168.122.31 'bash ~/db-course/scripts/run-all.sh'
 
 # 冒烟验证
 bash deploy/native/verify.sh

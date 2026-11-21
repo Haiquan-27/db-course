@@ -40,5 +40,5 @@
 bash deploy/native/start-all.sh
 bash deploy/native/stop-all.sh
 bash deploy/native/verify.sh
-sshpass -p admin ssh admin1@192.168.122.31 'bash ~/db-course/scripts/run-all.sh'
+sshpass -p "$VM_PASSWORD" ssh "$VM_USER"@192.168.122.31 'bash ~/db-course/scripts/run-all.sh'
 ```
