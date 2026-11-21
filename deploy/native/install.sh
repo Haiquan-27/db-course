@@ -6,7 +6,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck disable=SC1091
 source "$HERE/lib.sh"
 
-ARCHIVE=https://archive.apache.org/dist
+ARCHIVE=https://mirrors.huaweicloud.com/apache
 
 log "installing common packages on all nodes"
 remote_all 'echo admin | sudo -S -p "" env DEBIAN_FRONTEND=noninteractive apt-get update -qq'
@@ -31,7 +31,13 @@ fetch n2 "$ARCHIVE/hbase/2.5.5/hbase-2.5.5-bin.tar.gz" hbase-2.5.5-bin.tar.gz
 fetch n2 "$ARCHIVE/flink/flink-1.13.6/flink-1.13.6-bin-scala_2.12.tgz" flink-1.13.6-bin-scala_2.12.tgz
 fetch n3 "$ARCHIVE/zookeeper/zookeeper-3.8.4/apache-zookeeper-3.8.4-bin.tar.gz" apache-zookeeper-3.8.4-bin.tar.gz
 fetch n3 "$ARCHIVE/hbase/2.5.5/hbase-2.5.5-bin.tar.gz" hbase-2.5.5-bin.tar.gz
-fetch n3 "https://dist.apache.org/repos/dist/release/neo4j/neo4j/5.26.0/community/neo4j-community-5.26.0-unix.tar.gz" neo4j-community-5.26.0-unix.tar.gz
+# Neo4j's official download is geo-blocked from the VMs. Stage the tarball on N3
+# manually (download locally, then scp to ~/downloads/) before running this script.
+if remote n3 '[ -s ~/downloads/neo4j-community-5.26.0-unix.tar.gz ]'; then
+  log "Neo4j tarball already staged on N3"
+else
+  log "WARN: Neo4j tarball missing on N3 - stage it before start-all.sh"
+fi
 fetch n3 "https://fastdl.mongodb.org/linux/mongodb-linux-x86_64-ubuntu2004-6.0.14.tgz" mongodb-linux-x86_64-ubuntu2004-6.0.14.tgz
 
 log "extracting"
@@ -41,7 +47,9 @@ remote n2 'cd ~ && [ -d kafka ] || (tar -xzf downloads/kafka_2.13-3.6.1.tgz && m
 remote n2 'cd ~ && [ -d hbase ] || (tar -xzf downloads/hbase-2.5.5-bin.tar.gz && mv hbase-2.5.5 hbase)'
 remote n2 'cd ~ && [ -d flink ] || (tar -xzf downloads/flink-1.13.6-bin-scala_2.12.tgz && mv flink-1.13.6 flink)'
 remote n3 'cd ~ && [ -d hbase ] || (tar -xzf downloads/hbase-2.5.5-bin.tar.gz && mv hbase-2.5.5 hbase)'
-remote n3 'cd ~ && [ -d neo4j ] || (tar -xzf downloads/neo4j-community-5.26.0-unix.tar.gz && mv neo4j-community-5.26.0 neo4j)'
+if remote n3 '[ -s ~/downloads/neo4j-community-5.26.0-unix.tar.gz ]'; then
+  remote n3 'cd ~ && [ -d neo4j ] || (tar -xzf downloads/neo4j-community-5.26.0-unix.tar.gz && mv neo4j-community-5.26.0 neo4j)'
+fi
 remote n3 'cd ~ && [ -d mongodb ] || (tar -xzf downloads/mongodb-linux-x86_64-ubuntu2004-6.0.14.tgz && mv mongodb-linux-x86_64-ubuntu2004-6.0.14 mongodb)'
 
 log "Flink needs a Hadoop filesystem shim for HDFS checkpoints"
