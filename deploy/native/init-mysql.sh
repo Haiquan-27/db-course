@@ -16,8 +16,8 @@ CREATE USER IF NOT EXISTS 'dbcourse'@'%' IDENTIFIED BY 'dbcourse123';
 GRANT ALL PRIVILEGES ON *.* TO 'dbcourse'@'%' WITH GRANT OPTION;
 CREATE USER IF NOT EXISTS 'hive'@'%' IDENTIFIED BY 'hive123';
 GRANT ALL PRIVILEGES ON hive_metastore.* TO 'hive'@'%';
--- Applications connect as root/root over TCP; switch root to password auth.
-ALTER USER 'root'@'localhost' IDENTIFIED WITH mysql_native_password BY 'root';
+-- Applications connect as root/root over TCP; leave root@localhost on socket auth
+-- so sudo mysql (used by this script) keeps working on re-runs.
 CREATE USER IF NOT EXISTS 'root'@'%' IDENTIFIED WITH mysql_native_password BY 'root';
 GRANT ALL PRIVILEGES ON *.* TO 'root'@'%' WITH GRANT OPTION;
 FLUSH PRIVILEGES;
