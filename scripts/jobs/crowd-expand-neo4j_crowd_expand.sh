@@ -21,7 +21,6 @@ NEO4J_JAR=/tmp/db-course-neo4j.jar
 ci_pull "db-course-neo4j/target/db-course-neo4j-1.0.0.jar" "backend-build" "$NEO4J_JAR"
 
 # t_crowd_meta lives in the crowd db (CrowdComputeJob writes it there).
-# Per-student isolation: db name carries the student id.
 CROWD_ID=$(mysql -h n1 -u dbcourse -pdbcourse123 db_course_crowd -N -e \
   "SELECT crowd_id FROM t_crowd_meta WHERE storage_type='hbase' ORDER BY gen_time DESC LIMIT 1" 2>/dev/null)
 
