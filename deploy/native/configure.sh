@@ -151,21 +151,21 @@ for node in n1 n2 n3; do
 done
 
 # ------------------------- Hadoop heap / YARN -------------------------
-remote n1 'grep -q DBCOURSE_HEAP ~/hadoop-3.3.6/etc/hadoop/hadoop-env.sh || cat >> ~/hadoop-3.3.6/etc/hadoop/hadoop-env.sh <<"EOH"
+remote n1 "grep -q DBCOURSE_HEAP ~/hadoop-3.3.6/etc/hadoop/hadoop-env.sh || cat >> ~/hadoop-3.3.6/etc/hadoop/hadoop-env.sh <<'EOH'
 # DB course native heap limits
 export JAVA_HOME=$JAVA8
-export HADOOP_NAMENODE_OPTS="-Xmx640m -Xms640m"
-export HADOOP_DATANODE_OPTS="-Xmx384m -Xms384m"
-export YARN_RESOURCEMANAGER_OPTS="-Xmx384m -Xms384m"
-export YARN_NODEMANAGER_OPTS="-Xmx192m -Xms192m"
-EOH'
+export HADOOP_NAMENODE_OPTS=\"-Xmx640m -Xms640m\"
+export HADOOP_DATANODE_OPTS=\"-Xmx384m -Xms384m\"
+export YARN_RESOURCEMANAGER_OPTS=\"-Xmx384m -Xms384m\"
+export YARN_NODEMANAGER_OPTS=\"-Xmx192m -Xms192m\"
+EOH"
 for node in n2 n3; do
-  remote "$node" 'grep -q DBCOURSE_HEAP ~/hadoop-3.3.6/etc/hadoop/hadoop-env.sh || cat >> ~/hadoop-3.3.6/etc/hadoop/hadoop-env.sh <<"EOH"
+  remote "$node" "grep -q DBCOURSE_HEAP ~/hadoop-3.3.6/etc/hadoop/hadoop-env.sh || cat >> ~/hadoop-3.3.6/etc/hadoop/hadoop-env.sh <<'EOH'
 # DB course native heap limits
 export JAVA_HOME=$JAVA8
-export HADOOP_DATANODE_OPTS="-Xmx384m -Xms384m"
-export YARN_NODEMANAGER_OPTS="-Xmx192m -Xms192m"
-EOH'
+export HADOOP_DATANODE_OPTS=\"-Xmx384m -Xms384m\"
+export YARN_NODEMANAGER_OPTS=\"-Xmx192m -Xms192m\"
+EOH"
 done
 
 for node in n1 n2 n3; do
