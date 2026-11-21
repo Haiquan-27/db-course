@@ -22,6 +22,13 @@ fetch() {
   remote "$node" "mkdir -p ~/downloads && if [ ! -s ~/downloads/$file ]; then curl -fsSL --retry 3 -o ~/downloads/$file '$url'; fi && echo '$file ok'"
 }
 
+# Some downloads (Neo4j) are geo-blocked from the VMs but reachable via the
+# host proxy at 192.168.122.1:7890.
+fetch_proxy() {
+  local node="$1" url="$2" file="$3"
+  remote "$node" "mkdir -p ~/downloads && if [ ! -s ~/downloads/$file ]; then http_proxy=http://192.168.122.1:7890 https_proxy=http://192.168.122.1:7890 curl -fsSL --retry 3 -o ~/downloads/$file '$url'; fi && echo '$file ok'"
+}
+
 log "downloading middleware tarballs"
 fetch n1 "$ARCHIVE/zookeeper/zookeeper-3.8.4/apache-zookeeper-3.8.4-bin.tar.gz" apache-zookeeper-3.8.4-bin.tar.gz
 fetch n2 "$ARCHIVE/zookeeper/zookeeper-3.8.4/apache-zookeeper-3.8.4-bin.tar.gz" apache-zookeeper-3.8.4-bin.tar.gz
@@ -31,12 +38,12 @@ fetch n2 "$ARCHIVE/hbase/2.5.5/hbase-2.5.5-bin.tar.gz" hbase-2.5.5-bin.tar.gz
 fetch n2 "$ARCHIVE/flink/flink-1.13.6/flink-1.13.6-bin-scala_2.12.tgz" flink-1.13.6-bin-scala_2.12.tgz
 fetch n3 "$ARCHIVE/zookeeper/zookeeper-3.8.4/apache-zookeeper-3.8.4-bin.tar.gz" apache-zookeeper-3.8.4-bin.tar.gz
 fetch n3 "$ARCHIVE/hbase/2.5.5/hbase-2.5.5-bin.tar.gz" hbase-2.5.5-bin.tar.gz
-# Neo4j's official download is geo-blocked from the VMs. Stage the tarball on N3
-# manually (download locally, then scp to ~/downloads/) before running this script.
+# Neo4j's official download is geo-blocked from the VMs; use the local HTTP proxy
+# reachable at 192.168.122.1:7890 (or pre-stage the tarball in ~/downloads/).
 if remote n3 '[ -s ~/downloads/neo4j-community-5.26.0-unix.tar.gz ]'; then
   log "Neo4j tarball already staged on N3"
 else
-  log "WARN: Neo4j tarball missing on N3 - stage it before start-all.sh"
+  fetch_proxy n3 "https://dist.neo4j.org/neo4j-community-5.26.0-unix.tar.gz" neo4j-community-5.26.0-unix.tar.gz
 fi
 fetch n3 "https://fastdl.mongodb.org/linux/mongodb-linux-x86_64-ubuntu2004-6.0.14.tgz" mongodb-linux-x86_64-ubuntu2004-6.0.14.tgz
 
