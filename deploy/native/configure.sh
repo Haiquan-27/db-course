@@ -148,7 +148,7 @@ cat > "$TMP/hive-site.xml" <<'EOF'
 EOF
 for node in n1 n2 n3; do
   put "$TMP/hive-site.xml" "$node" '~/hive-3.1.3/conf/hive-site.xml'
-  remote "$node" "grep -q DBCOURSE_HADOOP_HOME ~/hive-3.1.3/conf/hive-env.sh 2>/dev/null || echo -e '\\n# DB course native\\nexport HADOOP_HOME=$HOME/hadoop-3.3.6\\nexport HIVE_CONF_DIR=$HOME/hive-3.1.3/conf\\n# DBCOURSE_HADOOP_HOME' >> ~/hive-3.1.3/conf/hive-env.sh"
+  remote "$node" "sed -i '/# DB course native/,/# DBCOURSE_HADOOP_HOME/d' ~/hive-3.1.3/conf/hive-env.sh 2>/dev/null || true; grep -q DBCOURSE_HADOOP_HOME ~/hive-3.1.3/conf/hive-env.sh 2>/dev/null || printf '\\n# DB course native\\nexport HADOOP_HOME=/home/admin1/hadoop-3.3.6\\nexport HIVE_CONF_DIR=/home/admin1/hive-3.1.3/conf\\n# DBCOURSE_HADOOP_HOME\\n' >> ~/hive-3.1.3/conf/hive-env.sh"
 done
 
 # ------------------------- Hadoop heap / YARN -------------------------
