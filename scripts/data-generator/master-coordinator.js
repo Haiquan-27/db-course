@@ -31,6 +31,7 @@ import { Command } from 'commander';
 import chalk from 'chalk';
 import yaml from 'yaml';
 import { parse } from 'csv-parse/sync';
+import axios from 'axios';
 
 import { UserJourneyGenerator, buildUserProfile } from './user-journey-generator.js';
 import { Worker } from './worker.js';
@@ -325,7 +326,6 @@ async function loadSeedData(apiBase = null) {
   // carry restaurant_ids that match the ods.t_restaurant dimension table.
   if (apiBase) {
     try {
-      const axios = require('axios');
       console.log(`    Fetching restaurants from ${apiBase} ...`);
       let page = 1;
       const size = 500;
