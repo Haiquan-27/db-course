@@ -22,7 +22,7 @@ check_http "http://${N1}:8088"
 check_port "$N2" 9092
 check_http "http://${N2}:8081"
 check_http "http://${N3}:7474"
-check_http "http://${N1}:8080/api/health"
+check_http "http://${N1}:8080/actuator/health"
 check_http "http://${N1}:8081/api/health"
 check_http "http://${N1}:8082"
 check_http "http://${N1}:8083"
