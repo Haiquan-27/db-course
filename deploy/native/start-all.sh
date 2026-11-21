@@ -36,6 +36,6 @@ remote n3 'export JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64; ~/neo4j/bin/neo4
 remote n3 '~/mongodb/bin/mongod --config ~/mongodb/mongod.conf'
 
 log "starting application services on N1"
-remote n1 'echo admin | sudo -S -p "" bash -c "systemctl daemon-reload; systemctl enable --now dining-api crowd-api nginx"'
+remote n1 'echo admin | sudo -S -p "" bash -c "systemctl daemon-reload; systemctl enable --now dining-api crowd-api nginx; systemctl restart nginx"'
 
 log "all services started"
