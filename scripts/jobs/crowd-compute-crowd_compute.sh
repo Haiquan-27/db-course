@@ -2,6 +2,7 @@
 set -e
 export JAVA_HOME=/usr/lib/jvm/java-8-openjdk-amd64
 export SPARK_HOME=/home/admin1/spark-3.5.9
+export HADOOP_CONF_DIR=/home/admin1/hadoop-3.3.6/etc/hadoop
 DT=$(date +%Y%m%d)
 
 # --- Spark log4j override (disable Kafka appender on DS worker) ---
