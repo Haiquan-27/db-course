@@ -32,4 +32,9 @@ log "opening MySQL on N1 and creating schemas/users"
 put "$TMP/init.sql" n1 /tmp/db-course-mysql-init.sql
 remote n1 'echo admin | sudo -S -p "" bash -c "sed -i \"s/^bind-address.*/bind-address = 0.0.0.0/\" /etc/mysql/mysql.conf.d/mysqld.cnf && systemctl restart mysql && mysql < /tmp/db-course-mysql-init.sql"'
 
+log "loading MySQL table schemas"
+put "$HERE/schema/dining.sql" n1 /tmp/db-course-dining-schema.sql
+put "$HERE/schema/crowd.sql" n1 /tmp/db-course-crowd-schema.sql
+remote n1 'mysql -uroot -proot db_course_dining < /tmp/db-course-dining-schema.sql && mysql -uroot -proot db_course_crowd < /tmp/db-course-crowd-schema.sql'
+
 log "MySQL ready on N1 (schemas: db_course_dining, db_course_crowd, hive_metastore)"
