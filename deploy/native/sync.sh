@@ -10,5 +10,5 @@ ARCHIVE=/tmp/opencode/db-course-src.tgz
 mkdir -p "$(dirname "$ARCHIVE")"
 tar -czf "$ARCHIVE" --exclude=.git --exclude=node_modules --exclude=dist -C "$SRC" .
 "${scp_cmd[@]}" "$ARCHIVE" "${VM_USER}@${N1}:/tmp/db-course-src.tgz"
-remote n1 'mkdir -p ~/db-course && tar -xzf /tmp/db-course-src.tgz -C ~/db-course'
+remote n1 'rm -rf ~/db-course && mkdir -p ~/db-course && tar -xzf /tmp/db-course-src.tgz -C ~/db-course'
 log "source synced to ${VM_USER}@${N1}:${REMOTE_DIR}"
