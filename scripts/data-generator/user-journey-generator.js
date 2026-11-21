@@ -312,6 +312,20 @@ function getPageUrl(state, restaurant = null) {
 function getExtraData(event) {
   const extra = {};
 
+  // The Flink HeatmapAggregator only emits grid points for click events whose
+  // extra_data carries click coordinates + viewport dimensions. Attach them to
+  // every click-type state so the heatmap board receives real data points.
+  const CLICK_STATES = new Set([
+    'click_recommend', 'click_banner', 'click_cuisine_nav', 'click_coupon',
+    'click_dish', 'back', 'back_to_detail', 'back_to_menu', 'cancel', 'reorder'
+  ]);
+  if (CLICK_STATES.has(event.state)) {
+    extra.viewport_width = 1920;
+    extra.viewport_height = 1080;
+    extra.click_x = randInt(0, 1920);
+    extra.click_y = randInt(0, 1080);
+  }
+
   if (event.state === 'search') {
     extra.keyword = event.cuisineKeyword || '火锅';
     extra.source = 'search_bar';

@@ -36,7 +36,9 @@ fi
 echo "JAR uploaded: $JAR_ID"
 
 echo "=== Submitting Flink TrackEventEtlJob ==="
-PROGRAM_ARGS="--bootstrap-servers n2:9092 --topic track-raw --sink-topic track-clean --output-path hdfs://n1:9000/warehouse/ods/track_event --start-position group-offsets --group-id flink-track-etl --mysql-url jdbc:mysql://n1:3306/db_course_dining?useSSL=false\&allowPublicKeyRetrieval=true\&serverTimezone=Asia/Shanghai --mysql-user $MYSQL_USER --mysql-password $MYSQL_PASSWORD"
+# NOTE: inside double quotes '&' is literal; escaping it as '\&' would pass a
+# stray backslash to the MySQL driver and break allowPublicKeyRetrieval.
+PROGRAM_ARGS="--bootstrap-servers n2:9092 --topic track-raw --sink-topic track-clean --output-path hdfs://n1:9000/warehouse/ods/track_event --start-position group-offsets --group-id flink-track-etl --mysql-url jdbc:mysql://n1:3306/db_course_dining?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Shanghai --mysql-user $MYSQL_USER --mysql-password $MYSQL_PASSWORD"
 PAYLOAD=$(PROGRAM_ARGS="$PROGRAM_ARGS" python3 -c 'import json,os; print(json.dumps({"entryClass":"com.db.course.flink.TrackEventEtlJob","programArgs":os.environ["PROGRAM_ARGS"],"parallelism":2,"allowNonRestoredState":True}))')
 SUBMIT_RESP=$(curl -sf -X POST "$FLINK_JM/jars/$JAR_ID/run" \
   -H "Content-Type: application/json" \

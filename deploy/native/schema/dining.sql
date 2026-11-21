@@ -121,7 +121,9 @@ CREATE TABLE IF NOT EXISTS t_heatmap_grid (
     page_url VARCHAR(1024) NOT NULL,
     grid_x SMALLINT NOT NULL,
     grid_y SMALLINT NOT NULL,
-    click_count INT NOT NULL DEFAULT 0
+    click_count INT NOT NULL DEFAULT 0,
+    UNIQUE KEY uk_grid (dt, page_url(255), grid_x, grid_y),
+    KEY idx_dt_page (dt, page_url(255))
 );
 
 CREATE TABLE IF NOT EXISTS t_heatmap_element (
@@ -130,7 +132,9 @@ CREATE TABLE IF NOT EXISTS t_heatmap_element (
     page_url VARCHAR(1024) NOT NULL,
     element_id VARCHAR(128),
     element_xpath VARCHAR(512),
-    click_count INT NOT NULL DEFAULT 0
+    click_count INT NOT NULL DEFAULT 0,
+    UNIQUE KEY uk_element (dt, page_url(255), element_id(64), element_xpath(191)),
+    KEY idx_dt_page (dt, page_url(255))
 );
 
 CREATE TABLE IF NOT EXISTS t_track_stats_daily (

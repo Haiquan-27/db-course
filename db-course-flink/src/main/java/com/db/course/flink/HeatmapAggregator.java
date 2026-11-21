@@ -19,7 +19,10 @@ public class HeatmapAggregator implements FlatMapFunction<TrackEvent, HeatmapGri
 
     private static final long serialVersionUID = 1L;
     private static final int GRID_SIZE = 20;
-    private static final DateTimeFormatter DT_FORMATTER = DateTimeFormatter.ofPattern("yyyyMMdd");
+    // MySQL target column t_heatmap_grid.dt / t_heatmap_element.dt is DATE.
+    // Emit ISO yyyy-MM-dd so the sink's setString() is accepted by MySQL;
+    // yyyyMMdd is rejected as an invalid DATE literal and silently dropped.
+    private static final DateTimeFormatter DT_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd");
     private static final ObjectMapper JSON_MAPPER = new ObjectMapper();
 
     @Override

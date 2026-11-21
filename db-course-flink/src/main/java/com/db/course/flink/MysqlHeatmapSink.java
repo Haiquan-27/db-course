@@ -15,7 +15,11 @@ import java.util.Map;
 public class MysqlHeatmapSink extends RichSinkFunction<HeatmapGridPoint> {
 
     private static final long serialVersionUID = 1L;
-    private static final int BATCH_SIZE = 100;
+    // Windowed heatmap output is one row per (dt,page,gridx,gridy) key per 5-min
+    // window, so a batch may never reach 100 while the job is running. Flush each
+    // windowed result immediately instead of waiting for a large batch that
+    // otherwise only drains on close/cancel (when the connection is torn down).
+    private static final int BATCH_SIZE = 1;
     private static final int MAX_RETRIES = 3;
     private static final long RETRY_DELAY_MS = 500;
     private static final Logger LOG = LoggerFactory.getLogger(MysqlHeatmapSink.class);
