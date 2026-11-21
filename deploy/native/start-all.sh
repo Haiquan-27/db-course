@@ -11,7 +11,7 @@ for node in n1 n2 n3; do
 done
 
 log "starting HDFS + YARN from N1"
-remote n1 'export JAVA_HOME=/usr/lib/jvm/java-8-openjdk-amd64; ~/hadoop-3.3.6/sbin/start-dfs.sh && ~/hadoop-3.3.6/sbin/start-yarn.sh'
+remote n1 'export JAVA_HOME=/usr/lib/jvm/java-8-openjdk-amd64; export PDSH_RCMD_TYPE=ssh; ~/hadoop-3.3.6/sbin/start-dfs.sh && ~/hadoop-3.3.6/sbin/start-yarn.sh'
 
 log "starting Hive Metastore on N1"
 remote n1 'export JAVA_HOME=/usr/lib/jvm/java-8-openjdk-amd64; (pgrep -f "hive.*metastore" >/dev/null || nohup ~/hive-3.1.3/bin/hive --service metastore >~/hive-metastore.log 2>&1 &)'
@@ -23,9 +23,9 @@ log "starting Redis on N2"
 remote n2 'echo admin | sudo -S -p "" systemctl enable --now redis-server'
 
 log "starting HBase (master N2, regionservers N2/N3)"
-remote n2 'export JAVA_HOME=/usr/lib/jvm/java-8-openjdk-amd64; ~/hbase/bin/start-master.sh'
+remote n2 'export JAVA_HOME=/usr/lib/jvm/java-8-openjdk-amd64; ~/hbase/bin/hbase-daemon.sh start master'
 for node in n2 n3; do
-  remote "$node" 'export JAVA_HOME=/usr/lib/jvm/java-8-openjdk-amd64; ~/hbase/bin/start-regionserver.sh'
+  remote "$node" 'export JAVA_HOME=/usr/lib/jvm/java-8-openjdk-amd64; ~/hbase/bin/hbase-daemon.sh start regionserver'
 done
 
 log "starting Flink on N2"
