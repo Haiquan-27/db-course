@@ -33,6 +33,9 @@ log "downloading middleware tarballs"
 fetch n1 "$ARCHIVE/zookeeper/zookeeper-3.8.4/apache-zookeeper-3.8.4-bin.tar.gz" apache-zookeeper-3.8.4-bin.tar.gz
 fetch n2 "$ARCHIVE/zookeeper/zookeeper-3.8.4/apache-zookeeper-3.8.4-bin.tar.gz" apache-zookeeper-3.8.4-bin.tar.gz
 fetch n1 "https://nodejs.org/dist/v20.18.1/node-v20.18.1-linux-x64.tar.xz" node-v20.18.1-linux-x64.tar.xz
+# Spark job JARs are compiled against Scala 2.13 (see root pom.xml), so install
+# the Scala 2.13 binary build rather than the default 2.12 one.
+fetch n1 "$ARCHIVE/spark/spark-3.5.9/spark-3.5.9-bin-hadoop3-scala2.13.tgz" spark-3.5.9-bin-hadoop3-scala2.13.tgz
 fetch n2 "$ARCHIVE/kafka/3.6.1/kafka_2.13-3.6.1.tgz" kafka_2.13-3.6.1.tgz
 fetch n2 "$ARCHIVE/hbase/2.5.5/hbase-2.5.5-bin.tar.gz" hbase-2.5.5-bin.tar.gz
 fetch n2 "$ARCHIVE/flink/flink-1.13.6/flink-1.13.6-bin-scala_2.12.tgz" flink-1.13.6-bin-scala_2.12.tgz
@@ -50,6 +53,8 @@ fetch n3 "https://fastdl.mongodb.org/linux/mongodb-linux-x86_64-ubuntu2004-6.0.1
 log "extracting"
 remote_all 'cd ~ && for f in downloads/*.tar.gz downloads/*.tgz; do [ -e "$f" ] || continue; case "$f" in *zookeeper*) if [ ! -d zookeeper ]; then tar -xzf "$f" && mv apache-zookeeper-3.8.4-bin zookeeper; fi;; esac; done'
 remote n1 'cd ~ && [ -d node-v20 ] || (tar -xJf downloads/node-v20.18.1-linux-x64.tar.xz && mv node-v20.18.1-linux-x64 node-v20)'
+# Spark JARs compile against Scala 2.13; replace any 2.12-based install.
+remote n1 'cd ~ && if [ ! -f spark-3.5.9/jars/scala-library-2.13.8.jar ]; then rm -rf spark-3.5.9 && tar -xzf downloads/spark-3.5.9-bin-hadoop3-scala2.13.tgz && mv spark-3.5.9-bin-hadoop3-scala2.13 spark-3.5.9; fi'
 remote n2 'cd ~ && [ -d kafka ] || (tar -xzf downloads/kafka_2.13-3.6.1.tgz && mv kafka_2.13-3.6.1 kafka)'
 remote n2 'cd ~ && [ -d hbase ] || (tar -xzf downloads/hbase-2.5.5-bin.tar.gz && mv hbase-2.5.5 hbase)'
 remote n2 'cd ~ && [ -d flink ] || (tar -xzf downloads/flink-1.13.6-bin-scala_2.12.tgz && mv flink-1.13.6 flink)'
