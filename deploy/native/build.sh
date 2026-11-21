@@ -3,7 +3,7 @@
 set -euo pipefail
 cd /home/admin1/db-course
 export JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64
-export PATH="$JAVA_HOME/bin:$PATH"
+export PATH="/home/admin1/node-v20/bin:$JAVA_HOME/bin:$PATH"
 
 mkdir -p /opt/db-course/jars
 

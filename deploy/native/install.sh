@@ -12,9 +12,9 @@ log "installing common packages on all nodes"
 remote_all 'echo admin | sudo -S -p "" env DEBIAN_FRONTEND=noninteractive apt-get update -qq'
 remote_all 'echo admin | sudo -S -p "" env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq curl wget unzip netcat-openbsd'
 
-log "installing Redis on N2 and nginx + Node on N1, JDK17 on N3"
+log "installing Redis on N2, nginx on N1, JDK17 on N3"
 remote n2 'echo admin | sudo -S -p "" env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq redis-server'
-remote n1 'echo admin | sudo -S -p "" env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq nginx nodejs npm'
+remote n1 'echo admin | sudo -S -p "" env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq nginx'
 remote n3 'echo admin | sudo -S -p "" env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq openjdk-17-jdk-headless'
 
 fetch() {
@@ -24,6 +24,8 @@ fetch() {
 
 log "downloading middleware tarballs"
 fetch n1 "$ARCHIVE/zookeeper/zookeeper-3.8.4/apache-zookeeper-3.8.4-bin.tar.gz" apache-zookeeper-3.8.4-bin.tar.gz
+fetch n2 "$ARCHIVE/zookeeper/zookeeper-3.8.4/apache-zookeeper-3.8.4-bin.tar.gz" apache-zookeeper-3.8.4-bin.tar.gz
+fetch n1 "https://nodejs.org/dist/v20.18.1/node-v20.18.1-linux-x64.tar.xz" node-v20.18.1-linux-x64.tar.xz
 fetch n2 "$ARCHIVE/kafka/3.6.1/kafka_2.13-3.6.1.tgz" kafka_2.13-3.6.1.tgz
 fetch n2 "$ARCHIVE/hbase/2.5.5/hbase-2.5.5-bin.tar.gz" hbase-2.5.5-bin.tar.gz
 fetch n2 "$ARCHIVE/flink/flink-1.13.6/flink-1.13.6-bin-scala_2.12.tgz" flink-1.13.6-bin-scala_2.12.tgz
@@ -34,6 +36,7 @@ fetch n3 "https://fastdl.mongodb.org/linux/mongodb-linux-x86_64-ubuntu2004-6.0.1
 
 log "extracting"
 remote_all 'cd ~ && for f in downloads/*.tar.gz downloads/*.tgz; do [ -e "$f" ] || continue; case "$f" in *zookeeper*) if [ ! -d zookeeper ]; then tar -xzf "$f" && mv apache-zookeeper-3.8.4-bin zookeeper; fi;; esac; done'
+remote n1 'cd ~ && [ -d node-v20 ] || (tar -xJf downloads/node-v20.18.1-linux-x64.tar.xz && mv node-v20.18.1-linux-x64 node-v20)'
 remote n2 'cd ~ && [ -d kafka ] || (tar -xzf downloads/kafka_2.13-3.6.1.tgz && mv kafka_2.13-3.6.1 kafka)'
 remote n2 'cd ~ && [ -d hbase ] || (tar -xzf downloads/hbase-2.5.5-bin.tar.gz && mv hbase-2.5.5 hbase)'
 remote n2 'cd ~ && [ -d flink ] || (tar -xzf downloads/flink-1.13.6-bin-scala_2.12.tgz && mv flink-1.13.6 flink)'
