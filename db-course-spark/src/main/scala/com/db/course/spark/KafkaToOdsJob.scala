@@ -90,17 +90,17 @@ object KafkaToOdsJob {
         .withColumn("hour", when(col("event_time").isNotNull,
           date_format(to_timestamp(col("event_time")), "HH")).otherwise(lit("00")))
 
-      // Step 4: Write to Hive ODS using SQL INSERT OVERWRITE (column NAME matching,
-      // not positional like insertInto). The Kafka schema has extra fields (session_id,
-      // referrer, utm_*) that the Hive table does not have, so we explicitly select
-      // only the table columns by name.
+      // Step 4: Write to Hive ODS using SQL INSERT OVERWRITE (POSITIONAL matching).
+      // The ODS table carries the full 21-column track-event schema (same as the
+      // Kafka payload), so select ALL data columns in table order before dt/hour.
       println(s"[KafkaToOdsJob] Writing to ${odsDb}.${odsTable} via INSERT OVERWRITE")
       withPartition.createOrReplaceTempView("kafka_events_temp")
       spark.sql(s"""
         INSERT OVERWRITE TABLE ${odsDb}.${odsTable} PARTITION (dt, hour)
-        SELECT event_id, device_id, user_id, event_type, page_url,
+        SELECT event_id, device_id, user_id, session_id, event_type, page_url,
                element_id, restaurant_id, duration_ms, city, district,
                device_type, os_type, extra_data, event_time, ip, user_agent,
+               referrer, utm_source, utm_medium, utm_campaign,
                dt, hour
         FROM kafka_events_temp
       """)
