@@ -78,6 +78,10 @@ deploy/native/                 原生部署脚本、systemd 单元、nginx 配�
 docs/                          文档（docs/superpowers 为历史设计文档，保留）
 ```
 
+## 教学
+
+- 面向初学者的完整入门与实操指南：[docs/TEACHING_GUIDE.md](docs/TEACHING_GUIDE.md)（已加入文档站导航）。
+
 ## 说明
 
 - 所有服务**同时常驻**，总内存按 6 GiB 分配；N2 余量最小，OOM 时优先给 N2 加 1 GiB。
