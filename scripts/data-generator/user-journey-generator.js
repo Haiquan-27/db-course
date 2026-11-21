@@ -736,6 +736,7 @@ export class UserJourneyGenerator {
     }
 
     const event = {
+      event_id: 'evt_' + Date.now().toString(36) + '_' + Math.random().toString(36).substr(2, 12),
       device_id: (user && user.device_id) || `d_${Math.random().toString(36).substring(2, 14).toUpperCase()}`,
       user_id: (user && user.user_id) || (user && user.id) || '',
       event_type: eventType,

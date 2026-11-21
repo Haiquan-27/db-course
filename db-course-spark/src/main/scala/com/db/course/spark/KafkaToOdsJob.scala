@@ -151,9 +151,19 @@ object KafkaToOdsJob {
 
   private def parseKafkaMessages(spark: SparkSession, kafkaDf: DataFrame): DataFrame = {
     import spark.implicits._
-    kafkaDf
+    val parsed = kafkaDf
       .select(from_json($"value".cast("string"), TRACK_EVENT_SCHEMA).as("data"))
       .select("data.*")
+
+    // Older generated messages lack event_id. Backfill a deterministic id from the
+    // payload fields so those rows survive the event_id NOT NULL filter and the
+    // downstream DwdJob dedup (same payload always maps to the same id).
+    parsed.withColumn("event_id",
+      when(col("event_id").isNull || col("event_id") === "",
+        sha2(concat_ws("|", col("device_id"), col("user_id"), col("session_id"),
+          col("event_type"), col("page_url"), col("element_id"), col("restaurant_id"),
+          col("event_time")), 256))
+        .otherwise(col("event_id")))
   }
 
   private def createFallbackSeedData(spark: SparkSession): DataFrame = {
