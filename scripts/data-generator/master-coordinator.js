@@ -624,6 +624,9 @@ class MasterCoordinator {
     this.mysqlHost = options.mysqlHost || 'n1';
     this.mysqlUser = options.mysqlUser || 'root';
     this.mysqlPassword = options.mysqlPassword || 'dbcourse123';
+    // Optional QPS override (native deployment uses a high value so the demo
+    // profile completes in minutes instead of ~96 minutes at max_qps=5).
+    this.qpsOverride = options.qps ? parseInt(options.qps, 10) : null;
 
     this.config = null;
     this.seedData = null;
@@ -844,6 +847,9 @@ class MasterCoordinator {
     this.config = parsed.profiles[this.profileName];
     this.config.max_qps = this.config.max_qps || 5;
     this.config.batch_size = this.config.batch_size || 50;
+    if (this.qpsOverride && this.qpsOverride > 0) {
+      this.config.max_qps = this.qpsOverride;
+    }
   }
 
   /**
@@ -904,6 +910,7 @@ function main() {
     .option('--mysql-host <host>', 'MySQL host', 'n1')
     .option('--mysql-user <user>', 'MySQL user', 'root')
     .option('--mysql-password <pass>', 'MySQL password', 'dbcourse123')
+    .option('--qps <n>', 'Override profile max_qps (0/unset = use profile)', '')
     .option('--dry-run', 'Compute stats without sending events', false)
     .parse(process.argv);
 
@@ -921,6 +928,7 @@ function main() {
     mysqlHost: opts.mysqlHost,
     mysqlUser: opts.mysqlUser,
     mysqlPassword: opts.mysqlPassword,
+    qps: opts.qps,
   });
 
   coordinator.run()

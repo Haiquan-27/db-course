@@ -2,7 +2,14 @@
 set -e
 export PATH=/home/admin1/node-v20/bin:$PATH
 
-echo "=== Running Data Generator ==="
+DT=$(date +%F)
 cd /opt/db-course/data-generator
-node master-coordinator.js --profile demo --api-base http://n1:8080 --mode http
+
+# Generate track events directly into Kafka topic track-raw (no Flume needed).
+# QPS is overridden so the demo profile completes in ~1 minute instead of ~96.
+echo "=== Generating track events -> Kafka track-raw ==="
+node master-coordinator.js \
+  --profile demo --start-date "$DT" \
+  --mode kafka --kafka-brokers n2:9092 --kafka-topic track-raw \
+  --qps 500 --mysql-host n1 --mysql-user dbcourse --mysql-password dbcourse123 --no-mysql
 echo "Data generator completed (exit=$?)"
