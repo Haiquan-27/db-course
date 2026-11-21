@@ -5,6 +5,10 @@ cd /home/admin1/db-course
 export JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64
 export PATH="/home/admin1/node-v20/bin:$JAVA_HOME/bin:$PATH"
 
+if [ ! -d /opt/db-course ]; then
+  echo admin | sudo -S -p "" mkdir -p /opt/db-course
+  echo admin | sudo -S -p "" chown -R admin1:admin1 /opt/db-course
+fi
 mkdir -p /opt/db-course/jars
 
 log() { echo "[build] $*"; }
