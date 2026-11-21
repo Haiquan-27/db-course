@@ -85,6 +85,10 @@ jobmanager.rpc.address: n2
 jobmanager.rpc.port: 6123
 jobmanager.memory.process.size: 640m
 taskmanager.memory.process.size: 896m
+taskmanager.memory.framework.heap.size: 64m
+taskmanager.memory.framework.off-heap.size: 64m
+taskmanager.memory.managed.size: 128m
+taskmanager.memory.network.min: 64m
 taskmanager.numberOfTaskSlots: 2
 parallelism.default: 2
 rest.address: n2
