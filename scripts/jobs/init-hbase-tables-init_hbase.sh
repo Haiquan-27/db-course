@@ -17,7 +17,11 @@ export JAVA_HOME=/usr/lib/jvm/java-8-openjdk-amd64
 HB=/home/admin1/hbase/bin/hbase
 cat > /tmp/db-course-init-hbase.rb <<'RUBY'
 ns = 'crowd'
-create_namespace(ns) unless list_namespace().include?(ns)
+begin
+  create_namespace(ns)
+rescue Exception => e
+  puts "namespace #{ns} already present (#{e.class})"
+end
 tables = list
 t1 = "#{ns}:crowd_packet"
 create t1, 'cf' unless tables.include?(t1)
