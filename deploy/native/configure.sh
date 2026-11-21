@@ -83,8 +83,8 @@ done
 cat > "$TMP/flink-conf.yaml" <<'EOF'
 jobmanager.rpc.address: n2
 jobmanager.rpc.port: 6123
-jobmanager.memory.process.size: 384m
-taskmanager.memory.process.size: 512m
+jobmanager.memory.process.size: 640m
+taskmanager.memory.process.size: 896m
 taskmanager.numberOfTaskSlots: 2
 parallelism.default: 2
 rest.address: n2
