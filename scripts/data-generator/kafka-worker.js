@@ -92,7 +92,9 @@ export class KafkaWorker {
     this.producer = kafka.producer({
       maxBatchSize: 1024 * 1024,
       lingerMs: 50,
-      compression: CompressionTypes.Snappy,
+      // GZip is built into kafkajs; Snappy needs a native module that is not
+      // installed on the VMs ("Snappy compression not implemented").
+      compression: CompressionTypes.GZIP,
     });
 
     await this.producer.connect();
@@ -126,6 +128,20 @@ export class KafkaWorker {
    * @param {object[]} events - Array of TrackEvent objects.
    * @returns {Promise<{sent: number, success: number, failed: number, errors: string[]}>}
    */
+  /**
+   * Progress-reporting stats (parity with the HTTP Worker).
+   */
+  getStats() {
+    return {
+      workerId: this.workerId,
+      city: this.city,
+      sent: this.totalSent,
+      success: this.totalSuccess,
+      failed: this.totalFailed,
+      retries: 0,
+    };
+  }
+
   async processBatch(events) {
     if (!events || events.length === 0) {
       return { sent: 0, success: 0, failed: 0, errors: [] };
@@ -193,7 +209,7 @@ export class KafkaWorker {
       await this.producer.send({
         topic: this.topic,
         messages,
-        compression: CompressionTypes.Snappy,
+        compression: CompressionTypes.GZIP,
       });
     } catch (err) {
       this.logger.error(`[Worker ${this.workerId}] Kafka produce failed (${messages.length} msgs): ${err.message}`);
