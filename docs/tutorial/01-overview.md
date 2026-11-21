@@ -32,16 +32,18 @@
 
 ## 你的数据在哪
 
-环境已由教师预部署，所有中间件共享，按你的学号命名隔离。把 `<id>` 换成你的学号：
+环境已由教师预部署，所有中间件共享；HDFS/HBase/MySQL crowd/Hive 按你的学号命名隔离，Kafka/MongoDB/Neo4j 为共享资源。把 `<id>` 换成你的学号：
 
 | 存储 | 你的资源 |
 |------|---------|
-| MySQL | `db_course_dining_<id>` / `db_course_crowd_<id>` |
-| HBase | `<id>_packet` / `<id>_tag` |
+| MySQL | `db_course_dining`（**共享**，所有人读同一份业务数据） / `db_course_crowd_<id>`（你的计算结果） |
+| HBase | namespace `default`：`<id>_packet` / `<id>_tag` / `<id>_als_rec` |
 | HDFS | `/db-course/<id>/` |
 | Hive | `<id>_ods` / `<id>_dwd` / `<id>_dws` / `<id>_ads` |
-| Kafka | topic 共享（`track-raw` / `track-clean`），用消费组 `flink-track-etl-<id>` 隔离 |
+| Kafka | topic **共享**（`track-raw` / `track-clean`），用消费组 `flink-track-etl-<id>` 隔离 |
 | DolphinScheduler | 项目 `db-course-<id>` |
+
+> 注意：当前 `init-hive-tables` 工作流只创建 ODS/DWS/ADS，**没有创建 `<id>_dwd`**；跑实验 5 前需要按 `config/hive-ddl.sql` 手工建 DWD 库表（见实验 5 的“已知差异”）。另外 onboarding 脚本还会创建一套 `db_course_dining_<id>` / `track-raw-<id>` / `crowd:<id>_*` 资源，但实际作业不读它们，以本表为准。
 
 你不需要部署任何东西，jar 由 CI 打包上传。
 
@@ -49,7 +51,7 @@
 
 ## 动手：跑一个 workflow
 
-1. 打开 DolphinScheduler：`http://test1.bbt.sspu.edu.cn`，用学生账号 `student-<id>` 登录。
+1. 打开 DolphinScheduler：`http://dolphinscheduler.bbt.sspu.edu.cn/dolphinscheduler`，用学生账号 `student-<id>` 登录。
 2. 左上角切到项目 `db-course-<id>`。
 3. 工作流定义页找到 `crowd-compute`，点运行。
 4. 等 2~5 分钟，状态变成功。

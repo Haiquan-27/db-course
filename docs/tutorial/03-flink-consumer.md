@@ -4,7 +4,7 @@
 
 写完后在 DolphinScheduler 运行 `flink-streaming-etl` workflow，看实时层怎么把埋点事件秒级落到 HDFS。
 
-埋点事件从 Kafka `track-raw-<id>`（JSON 文本）流入 → 你的 Flink job 清洗 + 富化 → 同时落到 HDFS（Hive ODS 外部表 LOCATION）、Kafka `track-clean-<id>`、Redis、MySQL。完整链路见 [数据流全景](../architecture/data-flow.md)。
+埋点事件从共享 Kafka `track-raw`（JSON 文本）流入 → 你的 Flink job 清洗 + 富化 → 同时落到 HDFS 的独立 JSON 目录（**不是** `init-hive-tables` 建的 ORC ODS 表 LOCATION）、共享 Kafka `track-clean`、Redis、MySQL（共享 `db_course_dining`）。完整链路见 [数据流全景](../architecture/data-flow.md)。
 
 ---
 
@@ -28,7 +28,7 @@
 
 ## 输入 spec
 
-Kafka topic `track-raw-<id>`（`<id>` 是你的学生命名空间，如 `student01`），16 分区。消息由 System A 的点餐前端经 Logback 日志 → Flume 推入。每条消息是一行 JSON 文本。
+Kafka topic `track-raw`（**共享**，16 分区）。所有学生消费同一条流，用消费组 `flink-track-etl-<id>` 隔离进度。消息由 System A 的点餐前端经 Logback 日志 → Flume 推入。每条消息是一行 JSON 文本。
 
 TrackEvent 字段（21 个）：
 
@@ -73,13 +73,13 @@ TrackEvent 字段（21 个）：
 
 | # | 输出方向 | 目标 | 格式 / 语义 |
 |---|----------|------|-------------|
-| 1 | HDFS | `/db-course/<id>/warehouse/ods/track_event/` | JSON 文本流式文件，按 `dt=yyyyMMdd/hour=HH` 分桶。这是 Hive `ods.ods_track_event` 外部表的 LOCATION。 |
-| 2 | Kafka | topic `track-clean-<id>`（8 分区） | 清洗富化后的 TrackEvent JSON，供下游（风控、推荐实时召回）订阅消费。 |
+| 1 | HDFS | `/db-course/<id>/warehouse/ods/track_event/` | JSON 文本流式文件，按 `yyyyMMdd/HH` 两级目录分桶（如 `20260629/14/`，目录名不带 `dt=`/`hour=` 前缀）。这是 Flink 自己的落盘目录，**不是** `init-hive-tables` 里 `<id>_ods.ods_track_event` 的 LOCATION（那张表是 ORC，位于 `/user/hive/warehouse/<id>_ods.db/...`）；若要让 Hive 直接读这里，需要另建 TEXTFILE/JSON SerDe 外部表，见文末“已知差异”。 |
+| 2 | Kafka | 共享 topic `track-clean`（8 分区） | 清洗富化后的 TrackEvent JSON，供下游（风控、推荐实时召回）订阅消费。 |
 | 3 | Redis | key `track:counter:total:<id>:<dt>` 等 | 实时计数器（日 PV/UV、事件类型计数）。key 带 `<id>` 前缀避免多学生共用 Redis 互相覆盖。 |
-| 4 | MySQL | `db_course_dining_<id>.t_heatmap_grid`、`t_heatmap_element` | 5 分钟窗口聚合的点击热力图（按 `dt|page_url|grid_x|grid_y` keyBy + timeWindow）。 |
-| 5 | MySQL | `db_course_dining_<id>.t_track_stats_daily` | 5 分钟窗口聚合的日维统计（按 `dt|page_url|event_type` keyBy + timeWindow）。 |
+| 4 | MySQL | 共享 `db_course_dining.t_heatmap_grid`、`t_heatmap_element` | 5 分钟窗口聚合的点击热力图（按 `dt|page_url|grid_x|grid_y` keyBy + timeWindow）。 |
+| 5 | MySQL | 共享 `db_course_dining.t_track_stats_daily` | 5 分钟窗口聚合的日维统计（按 `dt|page_url|event_type` keyBy + timeWindow）。 |
 
-HDFS 那路最重要——它是 Hive ODS 的数据来源，是后续所有批处理（Spark ODS/DWD/DWS/ADS）的输入。其他四路是实时副产物，给实时看板/风控用。
+HDFS 那路用于流式落盘和排查（JSON 文本、按 checkpoint 提交文件）；它**不是**批处理链路的 ODS 输入——实验 4 的 `KafkaToOdsJob` 会从 Kafka 重新消费并写 16 列 ORC 表，两条路并列而不是上下游。其他四路是实时副产物，给实时看板/风控用。
 
 ---
 
@@ -107,7 +107,7 @@ HDFS 那路最重要——它是 Hive ODS 的数据来源，是后续所有批�
 
 - 用 `StreamingFileSink.forRowFormat` + `SimpleStringEncoder<String>("UTF-8")` 写 JSON 文本，不是 Parquet bulk writer。
 - 分桶用 `DateTimeBucketAssigner("yyyyMMdd/HH")`，与 Hive ODS 的分区 `(dt, hour)` 对齐。
-- `DefaultRollingPolicy`：10 分钟 rollover、5 分钟 inactivity、128MB 单文件上限。
+- 参考实现用 `OnCheckpointRollingPolicy.build()`：只在 checkpoint 时提交/滚动文件，便于和 exactly-once checkpoint 对齐；代价是 checkpoint 间隔内会留下 `.inprogress` 文件。也可以按需换成 `DefaultRollingPolicy`（10 分钟 rollover、5 分钟 inactivity、128MB），但要接受更碎的文件。
 - 写之前先用 `cleaned.map(TrackEvent::toJson)` 把对象转 JSON 字符串（`TrackEvent` 自带 `toJson()` 方法）。
 
 ### 4. Checkpoint：120s + EXACTLY_ONCE + RETAIN_ON_CANCELLATION
@@ -123,11 +123,12 @@ env.getCheckpointConfig().enableExternalizedCheckpoints(
 
 ### 5. 其他三路 Sink（思路）
 
-- Kafka `track-clean-<id>`：`FlinkKafkaProducer<TrackEvent>` + `TrackEventSerializationSchema`（把 `TrackEvent` 序列化为 JSON `byte[]`）。
+- Kafka 共享 `track-clean`：`FlinkKafkaProducer<TrackEvent>` + `TrackEventSerializationSchema`（把 `TrackEvent` 序列化为 JSON `byte[]`）。
 - Redis 计数器：自定义 `RedisCounterSink extends RichSinkFunction`，`invoke` 里 `INCR` 对应 key。学生 ID 通过 `--student-id` 参数注入到 key 前缀。
 - MySQL 两张表：5 分钟 `timeWindow` 聚合后用自定义 `MysqlHeatmapSink` / `MysqlStatsSink`（JDBC `upsert`）。
 
-版本说明：pom 依赖是 Flink 1.13.6（`db-course-flink/pom.xml` 的 `<flink.version>`），但运行镜像是 `flink-hadoop:1.12.7`。源码按 1.13.6 编译、部署到 1.12.7 镜像跑（老式 `FlinkKafkaConsumer` 在两个版本都能用）。后续看到"1.12"指运行镜像、"1.13.6"指 pom 依赖。
+版本说明：`db-course-flink/pom.xml` 的 `<flink.version>` 和 `deploy/k8s/infra/Dockerfile.flink-hadoop` 的 `FROM flink:1.13.6-...` 都是 1.13.6，`deploy/k8s/infra/flink-deploy.yaml` 用的镜像也是 `1.13.6-p3`。老式 `FlinkKafkaConsumer` 在 1.13.x 仍可用。
+> 已知差异：根 `pom.xml` 的 `<flink.version>` 和 `deploy/helm/db-course/values.yaml` 的 `image.flink` 仍写 1.12.7，是未同步的旧值；实际 Flink 模块编译以 `db-course-flink/pom.xml` 的 1.13.6 为准。
 
 ### 思考题
 
@@ -146,7 +147,7 @@ env.getCheckpointConfig().enableExternalizedCheckpoints(
 - `db-course-flink/src/main/java/com/db/course/flink/EnrichmentFunction.java`（富化）
 - `db-course-flink/src/main/java/com/db/course/flink/utils/Ip2CityResolver.java`、`UserAgentParser.java`（富化依赖）
 
-提交作业的 main class 是 `com.db.course.flink.TrackEventEtlJob`（pom 的 `shade` 插件已配）。运行参数：`--topic track-raw-<id>`、`--sink-topic track-clean-<id>`、`--output-path hdfs://10.100.1.114:9000/db-course/<id>/warehouse/ods/track_event`、`--student-id <id>`、`--mysql-url jdbc:mysql://mysql-svc.db-course-<id>.svc.sspu.local:3306/db_course_dining_<id>...`。
+提交作业的 main class 是 `com.db.course.flink.TrackEventEtlJob`（pom 的 `shade` 插件已配）。运行参数：`--topic track-raw`、`--sink-topic track-clean`、`--output-path hdfs://10.100.1.114:9000/db-course/<id>/warehouse/ods/track_event`、`--student-id <id>`、`--mysql-url jdbc:mysql://mysql-svc.bigdata-infra-mxk.svc.sspu.local:3306/db_course_dining...`。
 
 ---
 
@@ -158,7 +159,7 @@ env.getCheckpointConfig().enableExternalizedCheckpoints(
 
 - Flink WebUI：job 状态在 `RUNNING → RESTARTING → RUNNING` 之间抖，`numRestarts` 持续涨。
 - JM 日志：`java.sql.BatchUpdateException: Deadlock found when trying to get lock; try restarting transaction`，紧接着 `RestartPipelinedRegionFailoverStrategy: 48 tasks should be restarted`。
-- HDFS：`/warehouse/ods/track_event/<yyyymmdd>/<HH>/` 下几百上千个 `.part-{subtask}-{attempt}.inprogress.*` 隐藏文件，**0 个正式 `part-` 文件**（下游 Hive/Spark 读不到）。
+- HDFS：`/db-course/<id>/warehouse/ods/track_event/<yyyymmdd>/<HH>/` 下几百上千个 `.part-{subtask}-{attempt}.inprogress.*` 隐藏文件，**0 个正式 `part-` 文件**（下游 Hive/Spark 读不到）。
 - MySQL：`t_heatmap_grid` / `t_track_stats_daily` 不增长；Flink 两个 window 算子持续 `write=0`。
 
 ### 根因：一个 sink 抛异常 = 整图重启
@@ -207,7 +208,7 @@ if (batch.size() >= BATCH_SIZE) {
 
 ### 在 DolphinScheduler 运行
 
-1. 打开 DS：`http://test1.bbt.sspu.edu.cn`
+1. 打开 DS：`http://dolphinscheduler.bbt.sspu.edu.cn/dolphinscheduler`
 2. 进入你的项目 `db-course-<id>`，找 workflow `flink-streaming-etl`。
 3. 点运行。DS 通过公用 YARN 提交作业，`topic` / `sink-topic` / `output-path` / `student-id` 参数已自动配好。
 
@@ -226,15 +227,15 @@ Flink 跑在公用 YARN，没有常驻 8081。在 YARN RM WebUI（`http://10.100
 hdfs dfs -ls /db-course/<id>/warehouse/ods/track_event/
 hdfs dfs -cat /db-course/<id>/warehouse/ods/track_event/20260629/14/.part-* | head -3
 
-# 路 2：Kafka track-clean
+# 路 2：Kafka track-clean（共享）
 kafka-console-consumer.sh --bootstrap-server kafka-svc.bigdata-infra-mxk.svc.sspu.local:9092 \
-  --topic track-clean-<id> --from-beginning --max-messages 5
+  --topic track-clean --from-beginning --max-messages 5
 
 # 路 3：Redis 计数
 redis-cli -h <redis-host> GET track:counter:total:<id>:20260629
 
-# 路 4+5：MySQL 两张表
-mysql -h <mysql-host> -u <user> -p db_course_dining_<id> \
+# 路 4+5：MySQL 两张表（共享 db_course_dining）
+mysql -h <mysql-host> -u <user> -p db_course_dining \
   -e "SELECT dt, page_url, click_count FROM t_heatmap_grid ORDER BY click_count DESC LIMIT 5;
       SELECT dt, event_type, cnt FROM t_track_stats_daily WHERE dt='20260629' LIMIT 10;"
 ```
@@ -252,7 +253,14 @@ hive -e "
 "
 ```
 
-已知差异（如实说）：`config/hive-ddl.sql` 中 `ods_track_event` 声明 `STORED AS PARQUET`，但 Flink 实际写的是 JSON 文本（`.part-*` 不是 Parquet）。这是流式落盘与表格式声明不对齐的真实案例——直接 `SELECT *` 可能因格式不匹配读不出数据。打通方式二选一：把 Flink sink 换成 `forBulkFormat` 的 Parquet writer（更复杂），或把 Hive 表改成 `STORED AS TEXTFILE` + JSON SerDe（更简单）。这个差异会在实验 4（Spark 读 ODS）里直接暴露。
+已知差异（如实说）：`config/hive-ddl.sql` 中 `ods_track_event` 声明 **21 列 + PARQUET**，`init-hive-tables` 工作流内嵌的 DDL 是 **16 列 + ORC**，而 Flink 实际写的是 **JSON 文本**（`.part-*` 不是 Parquet/ORC）。这是流式落盘与表格式声明不对齐的真实案例——直接 `SELECT *` 可能因格式/列数不匹配读不出数据。
+
+可选的打通方式：
+1. 把 Hive 表改成 `STORED AS TEXTFILE` + JSON SerDe（最简单，保留 21 列）；
+2. 把 Flink sink 换成 `forBulkFormat` 的 Parquet writer（更复杂，但列式存储更适合下游）；
+3. 如果走实验 4 的 `KafkaToOdsJob` 批路径，则以 `init-hive-tables` 的 16 列 ORC 表为准，不要和 `config/hive-ddl.sql` 的 21 列参考表混用。
+
+这个差异会在实验 4（Spark 读 ODS）里直接暴露。
 
 ---
 

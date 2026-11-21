@@ -17,20 +17,20 @@
 这一层在整个管道的位置（完整架构见 [架构 · 数据流](../architecture/data-flow.md)）：
 
 ```
-DWS 标签宽表              Spark ADS 选人                三处落库
-─────────────────         ─────────────────────         ─────────────────────────────────────
-dws.dws_user_tag   ──→   CrowdComputeJob    ──→   ┌─→  ads.ads_crowd_packet    (Hive ADS)
-                         (38 种 CrowdDef)    │     ├─→  crowd:<id>_packet       (HBase Put)
-                         filterExpr 筛人     │     └─→  t_crowd_meta / t_crowd_user  (MySQL)
-                                              │
-                                              └── 同一份 (crowd_id, user_id) 写 3 份，便于下游对比后端
+DWS 标签宽表                 Spark ADS 选人               三处落库
+─────────────────            ────────────────────         ─────────────────────────────
+<id>_dws.dws_user_tag  ──→   CrowdComputeJob   ──→  ┌─→ <id>_ads.ads_crowd_packet (Hive ADS)
+                             (38 种 CrowdDef)   │   ├─→ default:<id>_packet       (HBase Put)
+                             filterExpr 筛人    │   └─→ t_crowd_meta / t_crowd_user (MySQL)
+                                                │
+                                                └── 同一份 (crowd_id, user_id) 写 3 份
 ```
 
 ---
 
 ## 输入 Spec
 
-唯一输入：`dws.dws_user_tag`（[实验 6](06-spark-dws.md) 的产物），按 `dt` 分区，job 当天只读 `dt='<dt>'` 的快照。
+唯一输入：`<id>_dws.dws_user_tag`（[实验 6](06-spark-dws.md) 的产物），按 `dt` 分区，job 当天只读 `dt='<dt>'` 的快照。
 
 `CrowdComputeJob.readUserTags` SELECT 出来做 filter 需要的列（节选）：
 
@@ -54,7 +54,13 @@ dws.dws_user_tag   ──→   CrowdComputeJob    ──→   ┌─→  ads.ads
 | `graph_segment` | STRING | `= 'social_influencer'` / `= 'community_hub'` |
 | `city` | STRING | `IS NOT NULL AND != 'unknown'`（同城用户） |
 
-一个坑：参考实现 `readUserTags` 里把 DWS 表里没有的高阶列（`recency_days` / `frequency_30d` / 各类 rate 等）用 `CAST(0 AS ...)` 填默认值——真实部署的 DWS 表只有 17 列（见 [实验 6](06-spark-dws.md)），ADS 这边 SELECT 时要按表实际有的列对齐。所以像 `rfm_segment = 'champions'` 这种 filter 才有真实数据，`overall_conversion_rate >= 0.3` 这种 filter 在真实部署里命中的是默认 0 值——这是部署简化导致的观察点，见文末。
+一个坑（当前代码的真实行为）：`readUserTags` 仍然把 RFM、生命周期、漏斗转化率、图增强等列用 `CAST(0 AS ...)` / 常量填默认值（源码注释还写着“not in deployed 17-col schema”）。这是实验 6 早期“DWS 只有 17 列”假设的遗留——即使 `TagExtractionJob` 现在已经能写出 44 列，`CrowdComputeJob` 也不会读这些真实值：
+
+- `rfm_segment` 恒为 `'low'`，`r_score` / `f_score` / `m_score` 恒为 0；
+- `overall_conversion_rate` 等 rate 恒为 0.0；
+- `graph_segment` 恒为 `'unknown'`。
+
+所以 `rfm_segment = 'champions'`、`overall_conversion_rate >= 0.3`、`graph_segment = 'social_influencer'` 这类 filter 在当前链路上都命中 0（或只命中默认值）。这不是 DWS 没算，而是 ADS 读取时被硬编码覆盖了。想验证真实标签，先把 `readUserTags` 改成直接 `SELECT` DWS 的对应列。文末观察点会再展开。
 
 ---
 
@@ -62,7 +68,7 @@ dws.dws_user_tag   ──→   CrowdComputeJob    ──→   ┌─→  ads.ads
 
 `CrowdComputeJob` 把同一份 `(crowd_id, user_id, ...)` 写到三个存储，分别服务不同的查询模式。
 
-### Hive ADS：`ads.ads_crowd_packet`（按 dt 分区）
+### Hive ADS：`<id>_ads.ads_crowd_packet`（按 dt 分区）
 
 ```sql
 -- config/hive-ddl.sql
@@ -77,21 +83,32 @@ CREATE EXTERNAL TABLE ads_crowd_packet (
 ) PARTITIONED BY (dt STRING) STORED AS ORC;
 ```
 
+> **表结构差异**：`config/hive-ddl.sql` 的 ADS 是 **7 列**（含 `freshness_score`），但列顺序是 `... crowd_name, tags, freshness_score, add_time`；`init-hive-tables` 内嵌 DDL 只有 **6 列**（缺 `freshness_score`）。`CrowdComputeJob` 的 `INSERT` 顺序是 `crowd_id, user_id, device_id, crowd_name, freshness_score, tags, add_time`。Spark 对 Hive 表的 `INSERT OVERWRITE` 按**位置**匹配，所以：
+> - 6 列表直接跑会报列数不匹配；
+> - 7 列 config 表虽然列数够，但 `freshness_score` 和 `tags` 的位置与 job 相反，会写错列；
+> - 仅 `ALTER TABLE ... ADD COLUMNS (freshness_score DOUBLE)` 会把新列追加到末尾，位置仍然不对。
+>
+> 要跑通，按 job `INSERT` 的 7 列顺序重建 `<id>_ads.ads_crowd_packet`（或同时调整 job 与 DDL）。
+
 OLAP 扫描型存储——适合"这个人群包总共多少人、按 crowd_id 聚合统计"这类全表扫查询。
 
-### HBase：`crowd:<id>_packet`（人群包宽表）
+### HBase：`default:<id>_packet`（人群包宽表）
 
-公用层 HBase 上每个学生一张表 `crowd:<id>_packet`，列族 `cf`：
+标准部署（`scripts/dolphinscheduler-orchestrate.py`）给 `CrowdComputeJob` 传的是 `--hbase-namespace default --hbase-table <id>_packet`，所以实际表名是 **`default:<id>_packet`**，列族 `cf`：
 
 | RowKey | 列（cf:） | 语义 |
 |--------|----------|------|
 | `reversed(crowd_id) + 0x00 + reversed(user_id)` | `device_id` / `tags` / `add_time` / `expire_time` / `freshness_score` | 一行 = 一个 (人群, 用户) 隶属关系 |
 
+> **命名/读取差异**：`CrowdComputeJob` 自己的默认参数是 `--hbase-namespace crowd --hbase-table crowd_packet`（即 `crowd:crowd_packet`），DS 部署时被覆盖成 `default:<id>_packet`。而 crowd-api 的 `CrowdQueryServiceHBaseImpl` 读的是固定配置：`application-prod.yml` 默认 `namespace=crowd` + `table=crowd_packet`，Helm 部署又把 `HBASE_NAMESPACE` 覆盖成 `default`，所以线上实际读 `default:crowd_packet`。**两种配置都不会按 `X-Student-Id` 路由到 `default:<id>_packet`**。所以“job 写入 → API 查询”要在同一张表上，需要显式改 API 配置（或后续补动态路由），否则会查不到。
+>
+> 另外，reader 与 writer 的 RowKey 约定并不完全一致：writer 反转 user_id，`isMember` 却用原始 user_id 拼 RowKey；`extractUserIdFromRowKey` 也只去掉前缀、没有把 user_id 反转回来。结果就是 `isMember` 基本查不到、API 返回的 user_id 是反转字符串。这是当前代码的真实 bug，实验里要能观察到。
+
 KV 随机读型存储——适合"给我某个 crowd_id 的下 N 个 user_id"这类按前缀的分布式 scan。`expire_time` 默认是生成日期 + 90 天。
 
 ### MySQL：`t_crowd_meta` + `t_crowd_user`
 
-- `t_crowd_meta`：38 条人群包元数据（`crowd_id` / `name` / `description` / `user_count` / `gen_time` / `expire_time` / `storage_type='hbase'` / `freshness_score`），用 `INSERT ... ON DUPLICATE KEY UPDATE` 幂等写入。
+- `t_crowd_meta`：38 条人群包元数据（`crowd_id` / `name` / `description` / `dimensions` / `user_count` / `gen_time` / `expire_time` / `storage_type='hbase'` / `freshness_score`），用 `INSERT ... ON DUPLICATE KEY UPDATE` 幂等写入。
 - `t_crowd_user`：镜像 HBase 的人群包明细（一行 = 一个 `(crowd_id, user_id)`），用 `INSERT IGNORE` + 每人群先 `DELETE WHERE crowd_id=?` 保证幂等。这一表专门给 MySQL 后端的 `CrowdQueryServiceMysqlImpl` 做 `LIMIT/OFFSET + ORDER BY user_id` 分页——慢路径，正是下文观察点的来源。
 
 ---
@@ -103,7 +120,7 @@ KV 随机读型存储——适合"给我某个 crowd_id 的下 N 个 user_id"这
    - `rfm_segment = 'champions'` → RFM 冠军
    - `rfm_segment IN ('champions','loyal') AND lifecycle_stage = 'active' AND temporal_pattern = 'weekend_oriented'` → 高价值活跃周末用户（复合）
 2. **filter DWS 得每人群用户集**。`userTags.filter(crowd.filterExpr)` 一行搞定；每个 crowd 算 `count()` + SELECT 出 `(crowd_id, user_id, device_id, crowd_name, tags, freshness_score, add_time)` 七列，包装成 `CrowdResult`。
-3. **写 Hive ADS：`INSERT OVERWRITE TABLE ads.ads_crowd_packet PARTITION(dt)`**。把 38 个 crowd 的 DataFrame `reduce(_.unionAll(_))` 后 `withColumn("dt", lit(dt))`，再 `createOrReplaceTempView` + `INSERT OVERWRITE ... PARTITION(dt) SELECT ...`。注意是列名投影，不是位置 `insertInto`（同 [实验 6](06-spark-dws.md) 的列对齐坑）。
+3. **写 Hive ADS：`INSERT OVERWRITE TABLE <id>_ads.ads_crowd_packet PARTITION(dt)`**。把 38 个 crowd 的 DataFrame `reduce(_.unionAll(_))` 后 `withColumn("dt", lit(dt))`，再 `createOrReplaceTempView` + `INSERT OVERWRITE ... PARTITION(dt) SELECT ...`。`SELECT` 显式列出列，但 Spark 对 Hive 表仍按**位置**匹配，所以列顺序必须和表一致（同 [实验 6](06-spark-dws.md) 的列对齐坑）。
 4. **写 HBase 用 Put（BulkLoad 已弃用降级），RowKey = reversed(crowd_id) + 0x00 + reversed(user_id)**。driver `allCrowds.collect()` 后逐行 `table.put(new Put(buildRowKey(...)))`，列 `cf:device_id` / `cf:tags` / `cf:add_time` / `cf:expire_time` / `cf:freshness_score`。`writeToHBaseBulkLoad` 这个名字是历史遗留——它实际打印降级日志后调用 Put-based 的 `writeToHBase`。
 5. **更新 MySQL：`t_crowd_meta` 用 `ON DUPLICATE KEY UPDATE`，`t_crowd_user` 用 `INSERT IGNORE` + 每人群先 `DELETE`**。两步都 non-fatal（MySQL 挂了不影响 Hive/HBase 主链路），但 `t_crowd_user` 必须把每人群 N 行镜像写进去——否则 MySQL 后端无数据可分页，对比就没意义。
 
@@ -115,7 +132,7 @@ KV 随机读型存储——适合"给我某个 crowd_id 的下 N 个 user_id"这
 
 **为什么 RowKey 要双向反转？**
 
-- 前半 `reversed(crowd_id)` 在前：同一个人群包的所有用户在 HBase 物理上连续——`scan 'crowd:<id>_packet', {STARTROW => reversed(crowd_id)}` 一把就能拉出整包，前缀扫描高效。
+- 前半 `reversed(crowd_id)` 在前：同一个人群包的所有用户在 HBase 物理上连续——`scan 'default:<id>_packet', {STARTROW => reversed(crowd_id)}` 一把就能拉出整包，前缀扫描高效。
 - 后半 `reversed(user_id)` 在后：同一人群包内用户均匀散布到不同 Region，避免按 user_id 字典序集中写到一个 Region 造成热点。
 
 如果不做反转：`crowd_id` 字典序会让人群写热点；`user_id` 字典序会让同人群内新用户都堆在尾部 Region。反转是最简单的反热点手法。
@@ -134,24 +151,24 @@ KV 随机读型存储——适合"给我某个 crowd_id 的下 N 个 user_id"这
 
 ### 在 DS 运行
 
-1. 登录 DolphinScheduler：`http://test1.bbt.sspu.edu.cn`，进入你的 project `db-course-<id>`。
-2. 必须先跑完 `tag-extraction`（实验 6）——`CrowdComputeJob` 从 `dws.dws_user_tag` 读，没有 DWS 数据会直接 abort。
+1. 登录 DolphinScheduler：`http://dolphinscheduler.bbt.sspu.edu.cn/dolphinscheduler`，进入你的 project `db-course-<id>`。
+2. 必须先跑完 `tag-extraction`（实验 6）——`CrowdComputeJob` 从 `<id>_dws.dws_user_tag` 读，没有 DWS 数据会直接 abort。
 3. 找到 `crowd-compute` workflow（cron 每日 `03:00`），点运行；补历史日期在参数里改 `dt`。
 4. 在"任务实例"页看日志，应能看到 `[CrowdComputeJob] Defined 38 crowd types` 和每个 crowd 的人数行：`[CrowdComputeJob] crowd_<category>_<dt>_<hex>: N users (...)`。
 
 ### 验证产出（三处对得上）
 
-① HBase 人群包（在公用层 HBase 上，学生表命名 `crowd:<id>_packet`）：
+① HBase 人群包（在公用层 HBase 上，标准部署的表名是 `default:<id>_packet`）：
 
 ```bash
 # 进 HBase shell
 kubectl -n bigdata-infra-mxk exec -it deploy/hbase -- hbase shell -n
 
 # 表是否存在
-hbase:001:0> list '^crowd:.*_packet$'
+hbase:001:0> list '^default:.*_packet$'
 
 # 按 RowKey 前缀 scan（crowd_id 反转后作 STARTROW），看头 5 行
-hbase:002:0> scan 'crowd:<id>_packet', { LIMIT => 5 }
+hbase:002:0> scan 'default:<id>_packet', { LIMIT => 5 }
 ```
 
 ② Hive ADS 人群包（按 crowd_id 聚合，看哪些人群命中人数最多）：
@@ -181,8 +198,8 @@ kubectl -n bigdata-infra-mxk exec deploy/mysql -- \
 
 产物：
 
-- `ads.ads_crowd_packet`：38 种人群 × 命中用户数，按 `(crowd_id, user_id)` 一行。
-- `crowd:<id>_packet`（HBase）：与 ADS 同样数据，RowKey 反转分布。
+- `<id>_ads.ads_crowd_packet`：38 种人群 × 命中用户数，按 `(crowd_id, user_id)` 一行。
+- `default:<id>_packet`（HBase）：与 ADS 同样数据，RowKey 反转分布。
 - `t_crowd_meta` + `t_crowd_user`（MySQL）：38 条元数据 + 镜像明细。
 
 **同一人群包在 HBase vs MySQL 的查询性能差异**
@@ -197,9 +214,9 @@ kubectl -n bigdata-infra-mxk exec deploy/mysql -- \
 思考题：
 
 1. `freshness_score` 生成当天是 1.0，之后怎么衰减？参考实现里它只在写库时置 1.0，没有后台衰减任务——这是个简化。思考：真实业务里如果要每天衰减，你会把衰减放在哪一层（Spark 离线重算 vs HBase TTL vs Redis 计数）？各自的代价。
-2. 38 种人群里，`high_converter`（`overall_conversion_rate >= 0.3`）在真实部署里命中人数可能是 0——为什么？回看输入 spec 的"坑"：真实部署的 DWS 表没有 `overall_conversion_rate` 这一列，`readUserTags` 给它填了默认 0。所以这条 filter 永远是 `0 >= 0.3 → false`。思考：这种"filterExpr 引用了表里没有的列"在真实项目里会怎么暴露出来（运行时不报错、只是 0 命中）？你会怎么加防护（启动时校验列名？）。
-3. 复合人群（如 `social_diffusion_seed`）依赖图增强列 `graph_segment`，但 DWS 宽表里这列是 `lit(null)`——参考实现怎么处理？看一下 `TagExtractionJob.joinUserFeatures` 末尾的 `lit(null).cast("string").as("graph_segment")`：DWS 里这一列恒为 NULL，所以 `graph_segment = 'social_influencer'` 这种 filter 永远 false。这是为什么图增强人群在纯 Spark 链路里命中人数为 0——它要等图实验（Neo4j）回填 DWS 才有数据。
+2. 38 种人群里，`high_converter`（`overall_conversion_rate >= 0.3`）在当前链路里命中人数是 0——为什么？不是 DWS 没算：`TagExtractionJob` 现在已经把 `overall_conversion_rate` 写进 DWS 了；问题在 ADS 侧 `readUserTags` 仍然 `CAST(0.0 AS DOUBLE) AS overall_conversion_rate`，把这个列硬编码成 0。所以 filter 永远是 `0 >= 0.3 → false`。思考：这种“filterExpr 引用的列被上游默认值覆盖”在真实项目里会怎么暴露（运行时不报错、只是 0 命中）？你会怎么加防护（启动时校验列名/禁止常量覆盖真实列？）。
+3. 复合人群（如 `social_diffusion_seed`）依赖图增强列 `graph_segment`。当前有**两处**默认值：`TagExtractionJob.joinUserFeatures` 末尾写 `lit(null).cast("string").as("graph_segment")`（DWS 里是 NULL），`CrowdComputeJob.readUserTags` 又写 `CAST('unknown' AS STRING) AS graph_segment`。所以 `graph_segment = 'social_influencer'` 这种 filter 永远 false。这是为什么图增强人群在纯 Spark 链路里命中人数为 0——它要等图实验（Neo4j）回填 DWS，并且 ADS 侧改成读取真实列，才会有数据。
 
 ---
 
-下一步：本实验产出的 HBase `crowd:<id>_packet` + Hive ADS 数据，会在 [实验 8 · 图扩展与推荐](08-graph-rec.md) 继续加工：Neo4j 共访图给 DWS 回填 `graph_segment` 让图增强人群真正命中；ALS 协同过滤从 DWS 行为数据算出个性化推荐，落到 `ads.ads_als_rec` 和 HBase `als_rec` 表。
+下一步：本实验产出的 HBase `default:<id>_packet` + Hive ADS 数据，会在 [实验 8 · 图扩展与推荐](08-graph-rec.md) 继续加工：Neo4j 共访图给 DWS 回填 `graph_segment` 让图增强人群真正命中；ALS 协同过滤从 DWS 行为数据算出个性化推荐，落到 `<id>_ads.ads_als_rec` 和 HBase `default:<id>_als_rec` 表。

@@ -55,6 +55,7 @@ nav:
   - 参考:
     - 数据流全景(架构): architecture/data-flow.md
     - 前端后端切换UI: architecture/frontend-backend-switch.md
+    - 定向广告与存储策略: architecture/targeted-ad.md
     - 中间件连接串: deployment/connection-strings.md
   - 进阶(可选):
     - 自行部署与打包: deployment/handbook.md

@@ -4,6 +4,14 @@
 
 输入是 Hive `<id>_ods.ods_track_event`（ORC，dt/hour 分区，event_time STRING），输出是 Hive `<id>_dwd.dwd_track_event`（ORC，dt 分区，event_time TIMESTAMP）。完整链路见 [数据流全景](../architecture/data-flow.md)。
 
+> **⚠️ 前置条件（当前仓库的真实状态）**
+> 1. `init-hive-tables` 工作流目前**只建 ODS/DWS/ADS，不建 `<id>_dwd`**。跑本实验前要先按 `config/hive-ddl.sql` 的 `dwd_track_event` DDL 手工建库表（把 `dwd.` 换成 `<id>_dwd.`）。
+> 2. `DwdJob` 读的是 **21 列** ODS（含 `session_id`、`referrer`、`utm_*`），但实验 4 的 `KafkaToOdsJob` 只写 **16 列**。直接跑会报缺列。两条路选一条：
+>    - **补齐 21 列（推荐）**：把 ODS 表 DDL 改成 21 列，并在 `KafkaToOdsJob` 的 `SELECT` 里补上 `session_id`、`referrer`、`utm_source`、`utm_medium`、`utm_campaign`；
+>    - **裁剪 DwdJob**：把 `DwdJob` 的 `SELECT` / DWD DDL 改成 16 列，接受丢失 session/referrer/UTM 信息。
+>
+> 本实验下面的 21 列规格是 `DwdJob` 和 `config/hive-ddl.sql` 的目标形态，不代表当前 `init-hive-tables` 的 16 列批表。
+
 ---
 
 ## DWD 层做什么
@@ -22,7 +30,7 @@
 
 ## 输入 Spec
 
-### `<id>_ods.ods_track_event`（Hive，ORC，dt/hour 分区）
+### `<id>_ods.ods_track_event`（Hive，ORC，dt/hour 分区；DwdJob 期望的 21 列版本）
 
 ```text
 CREATE EXTERNAL TABLE ods_track_event (
@@ -54,7 +62,7 @@ STORED AS ORC;
 
 读取方式：`SELECT * FROM <id>_ods.ods_track_event WHERE dt = '$dt'`——一次读入当天所有 hour 子分区。21 个业务字段，`event_time` 是 STRING（ISO 字符串），分区粒度是 `(dt, hour)` 两级。
 
-数据来自实验 4 的 `KafkaToOdsJob`，本实验必须在实验 4 之后跑——ODS 没数据，DWD 就空。
+数据来自实验 4。本实验必须在实验 4 之后跑——ODS 没数据，DWD 就空。但要注意上面说的 16/21 列差异：如果 ODS 还是实验 4 默认的 16 列，`DwdJob` 会因缺 `session_id` / `referrer` / `utm_*` 直接失败。
 
 ---
 
@@ -88,7 +96,7 @@ CREATE EXTERNAL TABLE dwd_track_event (
 )
 PARTITIONED BY (dt STRING)         -- 分区从 (dt,hour) 收敛到 dt
 STORED AS ORC
-LOCATION 'hdfs:///warehouse/dwd/track_event';
+LOCATION 'hdfs:///user/hive/warehouse/<id>_dwd.db/dwd_track_event';
 ```
 
 DWD 与 ODS 的三处关键差异：
@@ -108,8 +116,8 @@ DWD 与 ODS 的三处关键差异：
 1. **去重**：`.dropDuplicates("event_id")` 按 `event_id` 保留一条。上游 Kafka 可能因重试/重放产生重复消息，ODS 不去重，DWD 必须去。
 2. **校验**：`.filter(col("event_type").isNotNull && col("event_type") =!= "")` 丢弃 `event_type` 为空的脏数据。`event_type` 是事件分类的唯一依据，没有它下游算 PV/click/order 全错。
 3. **类型规范**：`.withColumn("event_time", to_timestamp(col("event_time")))` 把 STRING 转 TIMESTAMP。这样下游能直接用 `window(event_time, "1 hour")` 做时间聚合。
-4. **分区收敛**：从 ODS 的 `(dt, hour)` 两级分区收敛到 DWD 的 `dt` 一级分区。写入时 `INSERT OVERWRITE TABLE dwd.dwd_track_event PARTITION (dt) SELECT ..., '$dt' AS dt FROM temp`——把分区键作为常量列拼进去。
-5. **写后验证**：`SELECT COUNT(*) FROM dwd.dwd_track_event WHERE dt='$dt'`，并和 ODS 当天行数对比。DWD 行数必须小于等于 ODS（去重 + 过滤只会减不会增），如果 DWD ≥ ODS 说明去重没生效。
+4. **分区收敛**：从 ODS 的 `(dt, hour)` 两级分区收敛到 DWD 的 `dt` 一级分区。写入时 `INSERT OVERWRITE TABLE <id>_dwd.dwd_track_event PARTITION (dt) SELECT ..., '$dt' AS dt FROM temp`——把分区键作为常量列拼进去。
+5. **写后验证**：`SELECT COUNT(*) FROM <id>_dwd.dwd_track_event WHERE dt='$dt'`，并和 ODS 当天行数对比。DWD 行数必须小于等于 ODS（去重 + 过滤只会减不会增），如果 DWD ≥ ODS 说明去重没生效。
 
 参考实现：`db-course-spark/src/main/scala/com/db/course/spark/DwdJob.scala`。
 
@@ -134,14 +142,14 @@ DWD 与 ODS 的三处关键差异：
 |-------------|----------|-----------|------|
 | `dwd-build` | 02:20（每日，新增） | `DwdJob` | `<id>_ods.ods_track_event` → `<id>_dwd.dwd_track_event` |
 
-DS 入口：`http://test1.bbt.sspu.edu.cn`，项目 `db-course-<id>`。Workflow 的 spark-submit 参数（`--dt`、`--ods-db`、`--dwd-db`）已预置好。
+DS 入口：`http://dolphinscheduler.bbt.sspu.edu.cn/dolphinscheduler`，项目 `db-course-<id>`。Workflow 的 spark-submit 参数（`--dt`、`--ods-db`、`--dwd-db`）已预置好。
 
 时序：`kafka-to-ods`(02:00) → `mysql-to-ods-dim`(02:10) → `dwd-build`(02:20) → `tag-extraction`(更后)。DWD 严格在 ODS 之后跑。
 
 运行后用 spark-sql / beeline 验证：
 
 ```bash
-spark-sql --master yarn --conf spark.sql.warehouse.dir=hdfs:///warehouse
+spark-sql --master yarn --conf spark.sql.warehouse.dir=hdfs:///user/hive/warehouse
 
 USE <id>_dwd;
 

@@ -36,7 +36,7 @@ campaign.budget 与 advertiser.balance 各扣 bid_price。
 | 步骤 | polyglot (`@StorageBackend("polyglot")`) | mysql (`@StorageBackend("mysql")`) |
 |------|------------------------------------------|------------------------------------|
 | ① 创意 findActiveByContext | MongoDB `Filters.in("targeting.cities", ...)` 嵌套字段查询 | MySQL `JSON_OVERLAPS(JSON_EXTRACT(targeting,'$.cities'), ...)` |
-| ② 成员 isMember | HBase 行键点查 `Get(reverse(crowdId)+sep+userId)` | MySQL `SELECT EXISTS(... t_crowd_user WHERE crowd_id=? AND user_id=?)`（走 `(crowd_id,user_id)` 索引） |
+| ② 成员 isMember | HBase 行键点查 `Get(reverse(crowdId)+0x00+userId)`（见下方 RowKey 不一致说明） | MySQL `SELECT EXISTS(... t_crowd_user WHERE crowd_id=? AND user_id=?)`（走 `(crowd_id,user_id)` 索引） |
 | ③ 图扩展 similarUsers | Neo4j Cypher `MATCH (u)-[:CO_VISIT\|CO_TASTE*1..2]-(sim)` 变长遍历 | MySQL `WITH RECURSIVE` 递归 CTE |
 | ⑤ 计费 recordImpression | MongoDB `$inc stats.impressions` | MySQL `t_ad_stats` 计数表 `INSERT ... ON DUPLICATE KEY UPDATE` |
 
@@ -46,7 +46,9 @@ campaign.budget 与 advertiser.balance 各扣 bid_price。
 - **成员判定**：HBase 行键点查 O(1) 微秒级；MySQL 走 B-tree 索引也快，但百万级人群 × 高频判定时 HBase 的宽表扫描优势凸显。
 - **创意嵌套读**：Mongo 一次 `find` 拿全整棵子树（content/targeting/stats）；MySQL 要 `JSON_EXTRACT` 逐字段拆。
 
-成员判定用正向点查（HBase `Get(reverse(crowdId)+sep+userId)`），避开"用户→人群"反向查。HBase 行键是 `reverse(crowdId)+sep+userId`，反向查用户要全表扫，不可用。MySQL 侧靠 onboard 建的 `t_crowd_user (crowd_id,user_id)` 索引。
+成员判定用正向点查（HBase `Get(reverse(crowdId)+0x00+userId)`），避开"用户→人群"反向查。HBase 行键设计是 `reverse(crowdId)+0x00+userId`，反向查用户要全表扫，不可用。MySQL 侧靠 onboard 建的 `t_crowd_user (crowd_id,user_id)` 索引。
+
+> **⚠️ 当前实现的 RowKey 不一致（会影响本实验）**：`CrowdComputeJob` 写入时用的是 `reverse(crowdId)+0x00+reverse(userId)`（user_id 也反转），而 `CrowdQueryServiceHBaseImpl.isMember` 拼的是 `reverse(crowdId)+0x00+原始userId`。两者对不上，`isMember` 基本查不到；`extractUserIdFromRowKey` 也只去掉前缀、没有把 user_id 反转回来，所以 API 返回的 user_id 是反转字符串。实验里如果 polyglot 成员判定一直 miss、全部 fallback，先怀疑这里。修法：writer/reader 统一约定（要么都不反转 user，要么 reader 反转回来）。
 
 ---
 
@@ -58,7 +60,7 @@ campaign.budget 与 advertiser.balance 各扣 bid_price。
 | polyglot 实现 | `.../service/targeting/TargetedAdServicePolyglotImpl.java`（`@Qualifier` 注入 crowd-hbase/graph-neo4j/ad-mongo/billing-mongo） |
 | mysql 实现 | `.../service/targeting/TargetedAdServiceMysqlImpl.java`（crowd-mysql/graph-mysql/ad-mysql-json/billing-mysql） |
 | 路由 | `.../service/TargetedAdRouter.java`（`@Primary`，读 `StorageContext.getTargetingBackend()`） |
-| 成员判定 | `CrowdQueryService.isMember`（HBase impl 用 `Bytes.add` 拼 0x00/0x20 两种 sep；MySQL impl 走 `selectMembership`） |
+| 成员判定 | `CrowdQueryService.isMember`（HBase impl 用 `Bytes.add` 拼 `0x00` 分隔；`0x01` 只用于 scan 的上界；MySQL impl 走 `selectMembership`） |
 | 创意按上下文查 | `AdCreativeReadService.findActiveByContext` |
 | 计费 | `AdBillingService` + `AdBillingRouter` + Mongo/MySQL 两个 impl |
 | 端点 | `AdController` `GET /api/ad/serve/{userId}`、`POST /api/ad/click` |

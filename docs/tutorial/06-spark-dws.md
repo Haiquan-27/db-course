@@ -19,11 +19,11 @@
 ```
 ODS/DWD 明细                   Spark DWS 聚合              落库
 ─────────────────         ─────────────────────         ─────────────────────
-dwd.dwd_track_event  ─┐
-ods.t_restaurant      ├──→  TagExtractionJob   ──→  dws.dws_user_tag  (标签宽表)
-ods.t_menu_item       │       (按 user_id 聚合)            (ORC, 分区 dt)
-ods.t_order           │                                     │
-                       └─────────────────────────────────────┴──→  下游 ADS 人群包
+<id>_dwd.dwd_track_event ─┐
+<id>_ods.t_restaurant    ├─→ TagExtractionJob ─→ <id>_dws.dws_user_tag (标签宽表)
+<id>_ods.t_menu_item     │     (按 user_id 聚合)        (ORC, 分区 dt)
+<id>_ods.t_order         ┘                              │
+                                                        └─→ 下游 ADS 人群包
 ```
 
 ---
@@ -32,7 +32,7 @@ ods.t_order           │                                     │
 
 `TagExtractionJob` 读三类表。注意 hive-ddl.sql 里只有 `dwd_track_event`，`t_restaurant` / `t_menu_item` 是 ODS 维表（由 `scripts/dolphinscheduler-orchestrate.py` 建表）。
 
-### 主输入：明细事件 `dwd.dwd_track_event`（按 dt 分区）
+### 主输入：明细事件 `<id>_dwd.dwd_track_event`（按 dt 分区）
 
 | 字段 | 类型 | 语义 |
 |------|------|------|
@@ -56,15 +56,15 @@ event_time=2026-06-25 18:42:11, hour=18, city=上海, district=浦东,
 device_type=mobile, os_type=ios, dt=20260625
 ```
 
-### 维表：`ods.t_restaurant`（取 cuisine / scene）
+### 维表：`<id>_ods.t_restaurant`（取 cuisine / scene）
 
 `restaurant_id` → `cuisine_type`（菜系）、`tags`（场景标签，逗号分隔，含 `family`/`business`/`date`/`solo`）。用于把每条事件 join 出"这一笔在吃什么菜系/什么场景"。
 
-### 维表：`ods.t_menu_item`（取 taste / meal_time）
+### 维表：`<id>_ods.t_menu_item`（取 taste / meal_time）
 
 `dish_id` → `taste_tags`（口味，逗号分隔，如"辣,麻"）、`cuisine_tag`、`meal_time_tag`、`price`。通过事件 `extra_data.dish_id` 关联，用于口味偏好。
 
-### 订单表：`ods.t_order`（30 天窗口）
+### 订单表：`<id>_ods.t_order`（30 天窗口）
 
 `order_id` / `user_id` / `device_id` / `restaurant_id` / `actual_amount` / `status` / `create_time`。RFM、订单频次、客单价都来自它；时间窗口取 `[dt, dt+30d)`。
 
@@ -72,7 +72,7 @@ device_type=mobile, os_type=ios, dt=20260625
 
 ## 输出 Spec（schema + 语义）
 
-输出一行一个用户的标签宽表 `dws.dws_user_tag`（ORC，分区 `dt`）。完整 DDL 见 `config/hive-ddl.sql` 的 `dws_user_tag`。关键列分组如下：
+输出一行一个用户的标签宽表 `<id>_dws.dws_user_tag`（ORC，分区 `dt`）。完整 DDL 见 `config/hive-ddl.sql` 的 `dws_user_tag`（注意它目前是 43 列、缺 `total_events_30d`，见“构建要点”第 5 条的差异说明）。关键列分组如下：
 
 | 维度 | 列 | 示例 |
 |------|----|------|
@@ -105,11 +105,19 @@ device_type=mobile, os_type=ios, dt=20260625
 2. **菜系/口味标签从 ORDERED 事件 join 维表聚合**。菜系：事件 → join `t_restaurant` 取 `cuisine_type` → 按用户 groupBy 算每个菜系次数 → 窗口函数归一化成权重（`weight = cnt / total`，过滤 `weight < 0.01` 的噪声）→ `collect_list` 拼成 `"火锅:0.8,川菜:0.6"`。口味同理，但走 `extra_data.dish_id` → `t_menu_item.taste_tags`。
 3. **RFM 三指标计算 + r/f/m 分桶 + rfm_segment 8 档**。`extractRFM` 一次性算出三个原始指标、三个分数档、一个分段。`when().otherwise()` 链是有序匹配，第一个命中即返回——分支顺序就是语义。
 4. **漏斗转化率要 full_outer join + 防除零**。`search`/`detail`/`cart`/`order`/`pay` 五个事件类型先各自 groupBy 算 count，再对五个 DataFrame 做 `full_outer` join，`na.fill(0)` 后用 `when(denom > 0, ...)` 算比率，避免 0 除。
-5. **最后顺序 left_outer join 拼成宽表，INSERT 写 dws**。12 个特征 DataFrame 各自 `user_key` 上的小表，按固定顺序 left_outer join 到基础用户表上，用 `coalesce(...)` 给所有列兜底默认值（`rfm_segment` 默认 `average`、`lifecycle_stage` 默认 `new` 等），最后 `INSERT OVERWRITE TABLE dws.dws_user_tag PARTITION(dt)` 写出。
+5. **最后顺序 left_outer join 拼成宽表，INSERT 写 dws**。12 个特征 DataFrame 各自 `user_key` 上的小表，按固定顺序 left_outer join 到基础用户表上，用 `coalesce(...)` 给所有列兜底默认值（`rfm_segment` 默认 `average`、`lifecycle_stage` 默认 `new` 等），最后 `INSERT OVERWRITE TABLE <id>_dws.dws_user_tag PARTITION(dt)` 写出。
 
 参考实现：`db-course-spark/src/main/scala/com/db/course/spark/TagExtractionJob.scala`。它把上述 12 步拆成 12 个 `extractXxx` 私有方法（`extractCuisinePreferences` / `extractTastePreferences` / `extractActiveMealTime` / `extractPriceLevel` / `extractOrderFrequency` / `extractMealScene` / `extractDeviceInfo` / `extractRFM` / `extractLifecycle` / `extractFunnelConversion` / `extractTemporalPatterns` / `computeUserStats`），最后 `joinUserFeatures` 顺序 join 成宽表，`writeUserTags` 用 `INSERT OVERWRITE TABLE ... PARTITION(dt)` 写出。
 
-注意真实部署的 Hive 表只有 17 列：仓库里 `TagExtractionJob` 算出 42 列特征，但 DS 部署的 `dws_user_tag` 实际只有 17 个非分区列（见 `scripts/dolphinscheduler-orchestrate.py` 的 init DDL）。`writeUserTags` 因此显式按表列名投影（`SELECT user_id, device_id, cuisine_tags, ... tag_gen_date, dt`），不是 `insertInto` 位置匹配——否则会抛 `INSERT_COLUMN_ARITY_MISMATCH.TOO_MANY_DATA_COLUMNS`。写的时候也要用列名投影，别用 `df.write.insertInto(...)`。
+> **⚠️ DWS 表结构对齐（当前仓库的真实状态）**
+> `TagExtractionJob.writeUserTags` 的 `SELECT` 显式列出 **44 个非分区列**（含 `total_events_30d`），但仓库里没有一份 DDL 正好匹配它：
+> - `init-hive-tables` 内嵌 DDL 只有 **17 列**（前 16 列顺序与 job 一致，但缺后 27 列）；
+> - `config/hive-ddl.sql` 有 **43 列**，缺 `total_events_30d`，而且列顺序不同（`device_id` 在前、`city/district` 靠前）；
+> - job 的 `SELECT` 有 **44 列**，顺序以 `user_id, device_id, cuisine_tags, ...` 开头。
+>
+> Spark 对 Hive 表的 `INSERT OVERWRITE ... SELECT` 仍按**位置**匹配，不是按列名；只补列数不够。直接跑 17 列表会报 `INSERT_COLUMN_ARITY_MISMATCH`；拿 43 列 config DDL 建表则会列错位。
+>
+> 跑之前要按 job `SELECT` 的 44 列顺序重建 `<id>_dws.dws_user_tag`，或者同时修改 job 的 `SELECT` 和 DDL 让两边顺序一致。不要只执行 `ALTER TABLE ... ADD COLUMNS`，也不要依赖 `df.write.insertInto(...)` 自动对齐。
 
 ---
 
@@ -127,7 +135,7 @@ device_type=mobile, os_type=ios, dt=20260625
 
 ### 在 DS 运行
 
-1. 登录 DolphinScheduler：`http://test1.bbt.sspu.edu.cn`，进入你的 project `db-course-<id>`。
+1. 登录 DolphinScheduler：`http://dolphinscheduler.bbt.sspu.edu.cn/dolphinscheduler`，进入你的 project `db-course-<id>`。
 2. 找到 `tag-extraction` workflow（cron 每日 `02:30`），点运行；想补历史日期就在参数里改 `dt`。
 3. 在"任务实例"页看日志，应能看到 `[TagExtractionJob] dwd_track_event dt=<dt> has N records.` 以及末尾 `[TagExtractionJob] Verified: M rows in dws_user_tag for dt=<dt>`。
 
@@ -157,7 +165,7 @@ kubectl -n bigdata-infra-mxk exec deploy/spark-history -- spark-sql -e \
 
 ## 几个观察点
 
-- `dws.dws_user_tag`：每个 `user_id` 一行，宽表覆盖菜系/口味/餐时偏好、RFM、生命周期、漏斗转化率、时段偏好。后续 ADS 人群包完全基于它筛人，不再回扫明细。
+- `<id>_dws.dws_user_tag`：每个 `user_id` 一行，宽表覆盖菜系/口味/餐时偏好、RFM、生命周期、漏斗转化率、时段偏好。后续 ADS 人群包完全基于它筛人，不再回扫明细。
 - 每天一份快照，按 `dt` 分区覆盖（`INSERT OVERWRITE PARTITION(dt)`）。
 
 思考题：
@@ -168,4 +176,4 @@ kubectl -n bigdata-infra-mxk exec deploy/spark-history -- spark-sql -e \
 
 ---
 
-下一步：`dws.dws_user_tag` 是 ADS 层的输入。[实验 7 · ADS 人群包](07-spark-ads.md) 会读这张宽表，用 38 个 `CrowdDef(filterExpr)` 把符合业务定义的用户选出来，写到 Hive ADS / HBase / MySQL 三处，并对比 HBase 与 MySQL 后端的查询性能差异。
+下一步：`<id>_dws.dws_user_tag` 是 ADS 层的输入。[实验 7 · ADS 人群包](07-spark-ads.md) 会读这张宽表，用 38 个 `CrowdDef(filterExpr)` 把符合业务定义的用户选出来，写到 Hive ADS / HBase / MySQL 三处，并对比 HBase 与 MySQL 后端的查询性能差异。

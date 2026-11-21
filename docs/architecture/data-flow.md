@@ -88,12 +88,12 @@
     ║   消费 Kafka track-raw → 清洗/去重/富化 → 5 个 Sink:     ║
     ║                                                          ║
     ║   ① → Kafka track-clean (清洗后事件, 供下游消费)         ║
-    ║   ② → HDFS /warehouse/ods/track_event/{dt}/{hour}/      ║
-    ║      (JSON 行式, Hive 外部表映射)                        ║
-    ║   ③ → Redis 实时计数器                                   ║
-    ║      track:counter:total:<dt> (PV)                      ║
-    ║      track:counter:<event_type>:<dt> (按类型)           ║
-    ║      track:online:<dt><hour> (UV, HyperLogLog)         ║
+    ║   ② → HDFS /db-course/<id>/warehouse/ods/track_event/    ║
+    ║      {dt}/{hour}/ (JSON 行式, 独立落盘目录)              ║
+    ║   ③ → Redis 实时计数器（key 带 <id> 前缀）              ║
+    ║      track:counter:total:<id>:<dt> (PV)                 ║
+    ║      track:counter:<id>:<event_type>:<dt> (按类型)      ║
+    ║      track:online:<id>:<dt><hour> (UV, HyperLogLog)     ║
     ║   ④ → MySQL t_heatmap_grid + t_heatmap_element          ║
     ║      (页面热力图, 5min 窗口)                             ║
     ║   ⑤ → MySQL t_track_stats_daily                         ║
@@ -107,34 +107,35 @@
     ║   批处理 (Spark on YARN) — DolphinScheduler 调度         ║
     ║                                                          ║
     ║   任务 A: KafkaToOdsJob (补数)                           ║
-    ║     Kafka track-raw → Hive ODS ods_track_event (ORC)    ║
-    ║     (Flink 写 JSON 格式; Spark 补 ORC 格式供批处理用)    ║
+    ║     Kafka track-raw → Hive ODS <id>_ods.ods_track_event  ║
+    ║     (ORC, 16 列；Flink 另写 JSON 到 /db-course/<id>/...) ║
     ║                                                          ║
     ║   任务 B: MySQLToOdsJob (维表同步)                       ║
-    ║     MySQL t_restaurant/menu_item/t_order                 ║
+    ║     共享 MySQL t_restaurant/menu_item/t_order            ║
     ║     → Hive ODS 同名维表 (ORC)                            ║
     ║                                                          ║
     ║   任务 B2: DwdJob (明细清洗 ODS→DWD)                     ║
     ║     Hive ODS ods_track_event → DWD dwd_track_event       ║
     ║     (去重 event_id + 校验 + event_time→TIMESTAMP)        ║
+    ║     ⚠ 需要 21 列 ODS + 手工建 <id>_dwd（见实验 5）       ║
     ║                                                          ║
     ║   任务 C: TagExtractionJob (标签提取)                     ║
-    ║     Hive ODS (事件+维表) → DWS dws_user_tag              ║
+    ║     Hive DWD 明细 + ODS 维表 → DWS <id>_dws.dws_user_tag ║
     ║     (用户画像: 菜系/口味/价格/频次/场景/设备)              ║
     ║                                                          ║
     ║   任务 D: CrowdComputeJob (人群包计算) ⭐                 ║
-    ║     DWS dws_user_tag → 多后端并行写入:                    ║
-    ║     ├── HBase crowd:<id>_packet (高吞吐 Scan)            ║
-    ║     ├── MySQL t_crowd_user (分页对比)                    ║
-    ║     ├── MySQL t_crowd_meta (元数据)                      ║
-    ║     └── Hive ADS ads_crowd_packet                        ║
+    ║     DWS <id>_dws.dws_user_tag → 多后端并行写入:          ║
+    ║     ├── HBase default:<id>_packet (高吞吐 Scan)          ║
+    ║     ├── MySQL db_course_crowd_<id>.t_crowd_user (分页)   ║
+    ║     ├── MySQL db_course_crowd_<id>.t_crowd_meta (元数据) ║
+    ║     └── Hive <id>_ads.ads_crowd_packet                   ║
     ║                                                          ║
     ║   任务 E: ALSRecJob (推荐)                               ║
     ║     Hive ODS 行为数据 + HBase 人群包                      ║
     ║     → ALS 模型训练 → Top-N 推荐                           ║
-    ║     ├── HBase crowd:<id>_als_rec                         ║
-    ║     ├── MySQL ads_als_rec                                ║
-    ║     └── Hive ADS ads_als_rec                             ║
+    ║     ├── HBase default:<id>_als_rec                       ║
+    ║     ├── MySQL db_course_crowd_<id>.ads_als_rec           ║
+    ║     └── Hive <id>_ads.ads_als_rec                        ║
     ║                                                          ║
     ║   任务 F: GraphBuildJob (图构建)                          ║
     ║     MySQL 订单+菜品 → 用户-餐厅图                        ║
@@ -147,13 +148,14 @@
 ┌──────────────────────────────────────────────────────────────┐
 │                      存储层 (全公用)                          │
 │                                                              │
-│  HDFS: /db-course/<id>/ + /warehouse/                       │
-│  HBase: crowd:<id>_tag / _packet / _als_rec                 │
+│  HDFS: /db-course/<id>/ + /user/hive/warehouse/             │
+│  HBase: default:<id>_tag / <id>_packet / <id>_als_rec       │
 │  MySQL: db_course_dining (共享) + db_course_crowd_<id>       │
-│  Kafka: track-raw / track-clean                             │
-│  Redis: track:counter:* 计数器                              │
-│  Neo4j: User-Restaurant 图 (student_id 属性隔离)            │
-│  MongoDB: ad_creatives (广告创意文档)                        │
+│  Kafka: track-raw / track-clean (共享)                      │
+│  Redis: track:counter:* 计数器（key 带 <id> 前缀）          │
+│  Neo4j: User-Restaurant 图（公用实例，当前无 per-student    │
+│         隔离属性；不要依赖 student_id）                     │
+│  MongoDB: db_course_crowd.ad_creatives (共享)               │
 └──────────────────────────────────────────────────────────────┘
 ```
 
@@ -174,19 +176,19 @@ dine-tracker.js (前端 SDK)
     ▼
 dining-api → TrackController
     │
-    ├── @TrackEventLog AOP 切面 → Logback 写 track.log (JSON/行)
+    ├── @TrackEventLog AOP 切面 → Logback 写 events.log (JSON/行)
     │
     ▼
-track.log (/var/log/db-course/track/events.log)
+events.log (/var/log/db-course/track/events.log)
     │
     ▼
 Flume (dining-api sidecar)
-    │ Spooldir Source → Kafka sink
-    │ (按文件采集: Logback 用 FixedWindow + 64MB 滚动,
-    │  滚出的归档文件被 spooldir 整文件抓取, 见 config/flume-track.conf)
+    │ K8s 部署：TAILDIR Source 跟踪活跃 events.log
+    │ 本地 Compose：Spooldir Source 抓取 track/ 目录下的归档文件
+    │ (Logback 用 FixedWindow + 64MB 滚动；见 config/flume-track.conf)
     │
     ▼
-Kafka topic: track-raw
+Kafka topic: track-raw（共享，16 分区）
 ```
 
 **埋点事件 Schema** (JSON, 21 字段):
@@ -228,7 +230,7 @@ Kafka topic: track-raw
 | Sink | 目标 | Schema |
 |------|------|--------|
 | ① Kafka `track-clean` | 清洗后事件 | 同输入（去重、补全、格式校验后） |
-| ② HDFS `/warehouse/ods/track_event/` | JSON 文件, 按 dt/hour 分桶 | 同输入 JSON |
+| ② HDFS `/db-course/<id>/warehouse/ods/track_event/` | JSON 文件, 按 dt/hour 分桶 | 同输入 JSON |
 | ③ Redis | 计数器 | `track:counter:total:<id>:<dt>` = INT<br>`track:counter:<id>:<event_type>:<dt>` = ZSET(hour, count)<br>`track:online:<id>:<dt><hour>` = HLL |
 | ④ MySQL `t_heatmap_grid` | 热力图网格 | page_url, click_x(INT), click_y(INT), dt, count(INT) |
 | ④ MySQL `t_heatmap_element` | 元素排行 | page_url, element_id, click_count(INT), dt |
@@ -250,7 +252,7 @@ Kafka topic: track-raw
 |------|------|------|
 | Hive `<id>_ods` | `ods_track_event` | event_id, device_id, user_id, event_type, page_url, element_id, restaurant_id, duration_ms(INT), city, district, device_type, os_type, extra_data, event_time, ip, user_agent — 分区: dt, hour |
 
-> Flink 写 JSON 到 HDFS，Spark 转 ORC 到 Hive 表（补数 + 格式转换）。
+> Flink 写 JSON 到独立目录 `/db-course/<id>/warehouse/ods/track_event/`；`KafkaToOdsJob` 是**从 Kafka 重新消费**并写 ORC 表（补数路径），不是把 Flink 的 JSON 文件转格式。两条路的目录/格式都不同，见实验 4。
 
 ### 任务 2: 维表同步 — MySQLToOdsJob
 
@@ -266,9 +268,11 @@ Kafka topic: track-raw
 
 ### 任务 3: 标签提取 — TagExtractionJob
 
-**输入**: Hive ODS (事件 + 维表)
+**输入**: Hive DWD 明细（`<id>_dwd.dwd_track_event`）+ ODS 维表
 
-**输出**: Hive `<id>_dws.dws_user_tag` (17 列, 按 dt 分区)
+**输出**: Hive `<id>_dws.dws_user_tag`（job 的 `INSERT` 显式列出 **44 个非分区列**，按 dt 分区）
+
+> **表结构差异**：`init-hive-tables` 内嵌 DDL 只有 17 列，`config/hive-ddl.sql` 是 43 列（缺 `total_events_30d`，且列顺序不同），而 job 写 44 列。Spark 对 Hive 表的 `INSERT OVERWRITE` 按位置匹配，所以不能只补列数；要按 job 的 44 列顺序重建表，或同时调整 job 与 DDL，详见实验 6。下表只列核心列，完整列见 `config/hive-ddl.sql`。
 
 | 列 | 类型 | 说明 |
 |----|------|------|
@@ -298,10 +302,10 @@ Kafka topic: track-raw
 
 | 目标 | 表 | Schema | 用途 |
 |------|------|--------|------|
-| HBase | `crowd:<id>_packet` | RowKey: `反转(crowd_id)+\x00+反转(user_id)`<br>CF: cf → crowd_name, tags | 高吞吐人群包查询 |
-| MySQL `<id>_crowd` | `t_crowd_user` | crowd_id, user_id, device_id, tags, add_time | MySQL 分页对比 |
-| MySQL `<id>_crowd` | `t_crowd_meta` | crowd_id(PK), name, storage_type, user_count(INT), gen_time | 人群包元数据 |
-| Hive `<id>_ads` | `ads_crowd_packet` | crowd_id, user_id, crowd_name, tags, dt | ADS 明细 |
+| HBase | `default:<id>_packet` | RowKey: `反转(crowd_id)+\x00+反转(user_id)`<br>CF: cf → crowd_name, tags | 高吞吐人群包查询 |
+| MySQL `db_course_crowd_<id>` | `t_crowd_user` | crowd_id, user_id, device_id, tags, add_time | MySQL 分页对比 |
+| MySQL `db_course_crowd_<id>` | `t_crowd_meta` | crowd_id(PK), name, storage_type, user_count(INT), gen_time | 人群包元数据 |
+| Hive `<id>_ads` | `ads_crowd_packet` | crowd_id, user_id, crowd_name, tags, freshness_score, add_time, dt | ADS 明细 |
 
 ### 任务 5: ALS 推荐 — ALSRecJob
 
@@ -311,9 +315,9 @@ Kafka topic: track-raw
 
 | 目标 | 表 | Schema |
 |------|------|--------|
-| HBase | `crowd:<id>_als_rec` | RowKey: user_id → restaurant_id + score |
-| MySQL `<id>_crowd` | `ads_als_rec` | user_id, restaurant_id, predicted_rating(DOUBLE), rank(INT), data_source, model_version, rec_gen_date, dt |
-| Hive `<id>_ads` | `ads_als_rec` | user_id, restaurant_id, predicted_score(DOUBLE), rank(INT), dt |
+| HBase | `default:<id>_als_rec` | RowKey: `0x02 + 反转(user_id)`；CF=rec → restaurant_ids/scores/... (JSON 数组) |
+| MySQL `db_course_crowd_<id>` | `ads_als_rec` | user_id, restaurant_id, predicted_rating(DOUBLE), rank(INT), data_source, model_version, rec_gen_date, dt |
+| Hive `<id>_ads` | `ads_als_rec` | user_id, device_id, restaurant_id, predicted_score(DOUBLE), rank(INT), dt |
 
 ### 任务 6: 图构建 — GraphBuildJob
 
@@ -323,7 +327,7 @@ Kafka topic: track-raw
 
 | 目标 | Schema |
 |------|--------|
-| Neo4j 节点 `:User` | user_id, student_id |
+| Neo4j 节点 `:User` | user_id（公用实例，**没有** per-student `student_id` 属性；不要依赖它做隔离） |
 | Neo4j 节点 `:Restaurant` | restaurant_id, cuisine_type |
 | Neo4j 边 `ORDERED` | User→Restaurant, count, total_spend |
 | Neo4j 边 `CO_VISIT` | User→User, common_restaurant, count |
@@ -343,8 +347,8 @@ dining-frontend
   │
   └── GET /api/rec/{userId} → crowd-api → RecommendController
       → RecQueryService
-          ├── @StorageBackend("hbase") → HBase als_rec 表 (按 user_id Get)
-          └── @StorageBackend("mysql") → MySQL ads_als_rec (WHERE user_id=?)
+          ├── @StorageBackend("hbase") → HBase default:<id>_als_rec (按 0x02+reverse(user_id) Get)
+          └── @StorageBackend("mysql") → MySQL db_course_crowd_<id>.ads_als_rec (WHERE user_id=?)
       → 返回 Top-N 餐厅列表
 ```
 
@@ -372,7 +376,7 @@ dining-frontend AdBanner 组件
           └── userId 空   → fallback 通用 Top-N (按 budget 排序)
 
 crowd-api GET /api/ad/serve/{userId}  ← X-Targeting-Backend 头选策略
-  → TargetingAdRouter → TargetedAdService (两套实现跑同一逻辑)
+  → TargetedAdRouter → TargetedAdService (两套实现跑同一逻辑)
       ① findActiveByContext(city, mealTime)   找候选广告(创意库)
       ② isMember(userId, crowdId)             成员判定(人群库,正向点查)
       ③ similarUsers(userId, depth=2)         不命中→图扩展找相似(图库)
@@ -466,7 +470,7 @@ crowd-frontend HeatmapBoard
 |------|------|
 | 后端 | Java 17 / Spring Boot 3.2 / MyBatis / Lombok |
 | 前端 | Vue 3 / Vite / Pinia / Axios |
-| 大数据计算 | Spark 3.5（Scala）/ Flink（Java，on YARN；pom 版本 1.13.6，运行镜像 `flink-hadoop:1.12.7`） |
+| 大数据计算 | Spark 3.5（Scala）/ Flink（Java，on YARN；pom 与运行镜像均为 1.13.6） |
 | 消息 | Kafka |
 | 存储 | HDFS / HBase / Hive / MySQL / MongoDB / Redis / Neo4j |
 | 调度 | DolphinScheduler |
@@ -500,9 +504,9 @@ flowchart LR
   end
   subgraph Student["学生资源 (公用 ns 内, 按 <id> 命名隔离)"]
     direction TB
-    SD["db_course_dining_<id> / db_course_crowd_<id>"]
-    SH["crowd:<id>_tag / crowd:<id>_packet"]
-    SK["track-raw-<id> / /db-course/<id>/"]
+    SD["db_course_dining（共享）/ db_course_crowd_<id>"]
+    SH["default:<id>_tag / default:<id>_packet"]
+    SK["track-raw（共享）/ /db-course/<id>/"]
   end
   subgraph Compute["计算层 (公用 YARN 10.100.1.114:8032)"]
     SPARK[spark 作业]
@@ -528,14 +532,14 @@ flowchart LR
 **关键约束：**
 
 - **公用层**（`bigdata-infra-mxk`，教师部署 1 次）：前端、共享后端 dining-api、**单一 crowd-api 实例**（全后端 bean 同时加载，运行时由应用层拦截器按 header/学生默认/兜底路由）、大数据中间件（HDFS / YARN / Kafka / HBase / ZooKeeper / DolphinScheduler）、MySQL / Redis / MongoDB / Neo4j、nginx 网关（仅做透明转发，不再做 `X-DB-Backend` map）、监控。全租户共享。
-- **学生资源**（公用 namespace 内，按 `<id>` 命名隔离）：不另建 namespace，靠目录 / topic / 表 / 库前缀做逻辑隔离（`/db-course/<id>/`、`track-raw-<id>`、`crowd:<id>_tag` / `crowd:<id>_packet`、`db_course_dining_<id>` / `db_course_crowd_<id>`）。Neo4j / MongoDB 为公用实例，多学生共用。
+- **学生资源**（公用 namespace 内，按 `<id>` 命名隔离）：不另建 namespace，靠目录 / 表 / 库前缀做逻辑隔离（`/db-course/<id>/`、`default:<id>_tag` / `default:<id>_packet`、`db_course_crowd_<id>`）。**Kafka `track-raw` / `track-clean` 是共享 topic，不按学生隔离**；`db_course_dining` 也是共享库。Neo4j / MongoDB 为公用实例，多学生共用。
 - **计算层**：Spark / Flink 不单独部署集群，提交到公用 YARN（`spark-submit --master yarn` / `flink run -m yarn-cluster`，RM `10.100.1.114:8032`）。driver 在公用节点，**必须用 FQDN 连接所有服务**（DNS 后缀为 `svc.sspu.local`，**非** Kubernetes 默认 `cluster.local`），例如 `hdfs-namenode-svc.bigdata-infra-mxk.svc.sspu.local:9000`，否则 DNS 解析失败。
 
 ---
 
 ## 后端切换机制（单实例 + 三维 header + 应用层拦截器）
 
-crowd-api **只部署一个实例**（helm prod，全后端 bean 同时加载），nginx 仅做透明转发。后端选择**不下沉到 nginx**，而是由应用层 `StorageBenchmarkInterceptor`（`HandlerInterceptor`）在每次请求时解析，并把命中后端与延迟写回响应头。原先的「4 个 crowd-api 实例 + `X-DB-Backend` nginx map」方案已废弃，`crowd-api-backends.yaml` 已删除。
+crowd-api **只部署一个实例**（Helm 部署，全后端 bean 同时加载），nginx 仅做透明转发。后端选择**不下沉到 nginx**，而是由应用层 `StorageBenchmarkInterceptor`（`HandlerInterceptor`）在每次请求时解析，并把命中后端与延迟写回响应头。原先的「4 个 crowd-api 实例 + `X-DB-Backend` nginx map」方案已废弃，`crowd-api-backends.yaml` 已删除。
 
 服务实现用 **`@StorageBackend("...")`** 激活（而非 `@Profile`；`@Profile` 仅残留在 Javadoc 历史注释里）。crowd-api 共暴露 **3 个对比维度**，每维 2 个后端标识：
 
@@ -559,7 +563,7 @@ crowd-api **只部署一个实例**（helm prod，全后端 bean 同时加载）
 **header 解析优先级**（`StorageBenchmarkInterceptor` 依次回退）：
 
 1. **显式请求头**：`X-Crowd-Backend` / `X-Graph-Backend` / `X-Ad-Backend`（最高优先级，前端切换器即写这三类 header）。
-2. **学生默认**：携带 `X-Student-Id: <sid>` 时，读 Redis `storage:default:<sid>:<dim>`（每生每维一份，由前端选择器 `POST /admin/storage-default` 写入）。
+2. **学生默认**：携带 `X-Student-Id: <sid>` 时，读 Redis `storage:default:<sid>:<dim>`（每生每维一份，由 crowd 前端选择器 `POST /api/admin/storage-default` 写入）。
 3. **公共默认**：读 Redis `storage:default:<dim>`（教师级回退）。
 4. **兜底**：crowd=`hbase` / graph=`neo4j` / ad=`mongo`（专用存储作快路径基线）。
 
@@ -568,9 +572,9 @@ crowd-api **只部署一个实例**（helm prod，全后端 bean 同时加载）
 - `X-Backend`：本次命中的后端标识（如 `hbase` / `mysql` / `neo4j` / ...）。
 - `X-Latency-Ms`：本次请求处理耗时（毫秒）。
 
-学生端切默认后端走 `POST /admin/storage-default`（带 `X-Student-Id`），由 `DefaultBackendService` 写入 Redis；之后该生所有请求在不带显式 header 时自动走其默认值。
+学生端切默认后端走 `POST /api/admin/storage-default`（crowd-api，带 `X-Student-Id`），由 `DefaultBackendService` 写入 Redis；点餐前端顶栏的公共默认走 `POST /api/v1/admin/storage-default`（dining-api）。之后该生所有请求在不带显式 header 时自动走其默认值。
 
-> 端点**无 `/api/v1` 前缀**（如 `/api/crowd`、`/api/ad`、`/api/rec`、`/api/crowd/graph`、`/api/benchmark`）。
+> crowd-api 端点**无 `/api/v1` 前缀**（如 `/api/crowd`、`/api/ad`、`/api/rec`、`/api/crowd/graph`、`/api/benchmark`）；dining-api 的端点才带 `/api/v1`。
 
 ---
 
@@ -580,13 +584,13 @@ crowd-api **只部署一个实例**（helm prod，全后端 bean 同时加载）
 |--------|--------------|
 | MySQL | 业务存储（dining）+ 多后端对比基线（crowd：分页 / 递归 CTE / JSON 列） |
 | Redis | 缓存 + 实时计数器（Flink 写入 PV / UV-HLL / 类型计数） |
-| Flume | dining-api sidecar，Spooldir Source 抓取 `events.log` 滚出的归档文件（Logback FixedWindow + 64MB 滚动，专为 spooldir 按文件采集设计）推送到 Kafka |
-| Kafka | 埋点消息缓冲，topic `track-raw-<id>`（16 分区） |
+| Flume | dining-api sidecar；K8s 部署用 TAILDIR Source 跟踪活跃 `events.log`，本地 Compose 用 Spooldir Source 抓取归档文件，推送到 Kafka |
+| Kafka | 埋点消息缓冲，**共享** topic `track-raw`（16 分区）/ `track-clean`（8 分区） |
 | Flink | 实时 ETL（精确一次），清洗 / 去重 / 富化，5 个 Sink |
 | HDFS | 分布式存储底座，Flink 流式落盘 + Hive 数仓数据源 |
-| Hive | ODS / DWS / ADS 数仓分层，Spark SQL 计算入口 |
-| Spark | 批处理（6 个作业：补数 / 维表同步 / 标签 / 人群包 / ALS / 图构建） |
-| HBase | 人群包主存储（`crowd:<id>_packet`）+ ALS 推荐（`crowd:<id>_als_rec`） |
+| Hive | ODS / DWD / DWS / ADS 数仓分层，Spark SQL 计算入口 |
+| Spark | 批处理（6 个作业：Kafka 补数 / 维表同步 / DWD 清洗 / 标签 / 人群包 / ALS） |
+| HBase | 人群包主存储（`default:<id>_packet`）+ ALS 推荐（`default:<id>_als_rec`） |
 | Neo4j | 图关系主存储（User-Restaurant 图，N 度扩展对比基准） |
 | MongoDB | 广告创意文档存储（嵌套 content / targeting / stats） |
 | DolphinScheduler | 批处理调度（每日 02:00 触发 Spark DAG，独立 workflow 可重跑） |
@@ -600,9 +604,9 @@ crowd-api **只部署一个实例**（helm prod，全后端 bean 同时加载）
 |------|---------|--------------|
 | HDFS | 目录前缀 | `/db-course/student01/` |
 | Kafka | 共享 topic | `track-raw` |
-| HBase | 表前缀 | `crowd:t01_tag` / `crowd:t01_packet` |
-| MySQL | 库名 | `db_course_crowd_student01` |
-| Hive | 库名 | `studenstudent01_ods` / `studenstudent01_dws` / `studenstudent01_ads` |
-| Redis | key 前缀 | `track:counter:total:t01:<dt>` |
-| Neo4j | 节点属性 | `n.student_id = 't01'` |
+| HBase | 表前缀 | `default:student01_tag` / `default:student01_packet` |
+| MySQL | 库名 | `db_course_crowd_student01`（dining 共享 `db_course_dining`） |
+| Hive | 库名 | `student01_ods` / `student01_dwd` / `student01_dws` / `student01_ads` |
+| Redis | key 前缀 | `track:counter:total:student01:<dt>` |
+| Neo4j | **无 per-student 隔离** | 公用 `:User{user_id}`；不要再写 `student_id`，当前代码/图构建没有这个属性 |
 | DolphinScheduler | project 名 | `db-course-student01` |

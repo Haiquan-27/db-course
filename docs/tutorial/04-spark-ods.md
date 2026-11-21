@@ -2,7 +2,7 @@
 
 这个实验构建两个 Spark 批处理 job，把 Kafka 行为事件和 MySQL 维度表"落地"进 Hive ODS 层。这是数据仓库分层架构的入口——所有下游 DWD/DWS/ADS 都从 ODS 取数。本实验覆盖数仓分层里"原始数据落地"这一环，与实验 3 的实时 Flink 落盘形成对比。
 
-数据走向：Kafka `track-raw-<id>`（JSON 行为事件）+ MySQL `db_course_dining_<id>`（维度表）→ Spark 批 → Hive `<id>_ods`（ORC 分区表）。完整链路见 [数据流全景](../architecture/data-flow.md)。
+数据走向：共享 Kafka `track-raw`（JSON 行为事件）+ 共享 MySQL `db_course_dining`（维度表）→ Spark 批 → Hive `<id>_ods`（ORC 分区表）。完整链路见 [数据流全景](../architecture/data-flow.md)。
 
 ---
 
@@ -12,8 +12,8 @@ ODS（Operational Data Store，原始数据层）把外部系统的数据原封�
 
 你要构建两个 job：
 
-- `KafkaToOdsJob`：从 Kafka `track-raw-<id>` 读 JSON 行为事件，落进 Hive `<id>_ods.ods_track_event`（ORC，按 dt/hour 分区）。
-- `MySQLToOdsJob`：从 MySQL `db_course_dining_<id>` 抽三张维表（`t_restaurant` / `t_menu_item` / `t_order`），同步进 Hive `<id>_ods`。
+- `KafkaToOdsJob`：从共享 Kafka `track-raw` 读 JSON 行为事件，落进 Hive `<id>_ods.ods_track_event`（ORC，按 dt/hour 分区）。
+- `MySQLToOdsJob`：从共享 MySQL `db_course_dining` 抽三张维表（`t_restaurant` / `t_menu_item` / `t_order`），同步进 Hive `<id>_ods`。
 
 不需要你做的：
 
@@ -28,7 +28,7 @@ ODS（Operational Data Store，原始数据层）把外部系统的数据原封�
 
 ## 输入 spec
 
-### Kafka `track-raw-<id>` — 行为事件 JSON
+### Kafka `track-raw` — 行为事件 JSON（共享）
 
 每条 Kafka 消息 `value` 是一行 JSON，对应一个 TrackEvent（21 字段）。示例：
 
@@ -84,9 +84,9 @@ ODS（Operational Data Store，原始数据层）把外部系统的数据原封�
 | 20 | utm_medium | STRING | 投放媒介 |
 | 21 | utm_campaign | STRING | 投放活动 |
 
-Kafka topic 是 `track-raw-<id>`（多租户下按学生隔离）。读时用 `startingOffsets=earliest, endingOffsets=latest` 的批模式。
+Kafka topic 是共享的 `track-raw`（16 分区，所有学生消费同一条流，用消费组隔离进度）。读时用 `startingOffsets=earliest, endingOffsets=latest` 的批模式。
 
-### MySQL `db_course_dining_<id>` — 维度表
+### MySQL `db_course_dining` — 维度表（共享）
 
 | 维表 | 关键列（按参考实现选取的 ODS 子集） |
 |------|-------------------------------------|
@@ -102,12 +102,13 @@ Kafka topic 是 `track-raw-<id>`（多租户下按学生隔离）。读时用 `s
 
 ### `<id>_ods.ods_track_event`（Hive，ORC，dt/hour 分区）
 
-```text
+批处理路径的目标表以 `init-hive-tables` 工作流里的 **16 列**为准（和 `KafkaToOdsJob` 的 SELECT 完全一致）：
+
+```sql
 CREATE EXTERNAL TABLE ods_track_event (
     event_id        STRING,
     device_id       STRING,
     user_id         STRING,
-    session_id      STRING,
     event_type      STRING,
     page_url        STRING,
     element_id      STRING,
@@ -120,16 +121,16 @@ CREATE EXTERNAL TABLE ods_track_event (
     extra_data      STRING,
     event_time      STRING,        -- 注意：ODS 阶段仍是 STRING
     ip              STRING,
-    user_agent      STRING,
-    referrer        STRING,
-    utm_source      STRING,
-    utm_medium      STRING,
-    utm_campaign    STRING
+    user_agent      STRING
 )
 PARTITIONED BY (dt STRING, hour STRING)     -- dt=yyyyMMdd, hour=HH
 STORED AS ORC
-LOCATION 'hdfs:///warehouse/ods/track_event';
+LOCATION 'hdfs:///user/hive/warehouse/<id>_ods.db/ods_track_event';
 ```
+
+> **为什么不是 21 列？** Kafka 里的 TrackEvent 是 21 字段，但 ODS 表只保留 16 列，少了 `session_id`、`referrer`、`utm_source`、`utm_medium`、`utm_campaign`。`KafkaToOdsJob` 用 `INSERT OVERWRITE ... SELECT <16 列>` 显式列出目标列，且顺序与 `init-hive-tables` 的 16 列 DDL 一致，所以能对齐。`config/hive-ddl.sql` 里另有一份 **21 列 + PARQUET** 的参考 DDL，那是给 Flink 外部表/完整数仓参考用的，**不能直接给这个批 job 用**：列数对不上，Spark 会报 `Cannot write incompatible number of columns`。如果你确实要保留 21 列，需要同时改表 DDL 和 `KafkaToOdsJob` 的 SELECT 列表。
+>
+> 另外，Flink 实时路径写的是 `/db-course/<id>/warehouse/ods/track_event`（JSON 文本），和这里的批表 LOCATION（`/user/hive/warehouse/<id>_ods.db/...`）**不是同一个目录**；两条路是并列方案，不要指望它们自动合并。
 
 几个语义要点：
 
@@ -149,10 +150,10 @@ LOCATION 'hdfs:///warehouse/ods/track_event';
 ### 子任务 (a)：`KafkaToOdsJob`
 
 1. **批读 Kafka**：用 `spark.read.format("kafka")` 配 `startingOffsets=earliest / endingOffsets=latest` 走批模式（不是 structured streaming）；用 `.limit(maxOffsets)` 防止海量消息一次拉爆内存。
-2. **解析 JSON**：`from_json($"value".cast("string"), TRACK_EVENT_SCHEMA)` 把 Kafka 的二进制 `value` 列按预定义 StructType 解开成 21 列的 DataFrame。
+2. **解析 JSON**：`from_json($"value".cast("string"), TRACK_EVENT_SCHEMA)` 把 Kafka 的二进制 `value` 列按预定义 StructType 解开成 21 列的 DataFrame；落表时只投影 ODS 表需要的 16 列。
 3. **最小清洗**：`filter(col("event_id").isNotNull)`——只丢缺主键的脏行，不做业务过滤（ODS 的原则）。
 4. **加分区列**：`withColumn("dt", lit(dt))`、`withColumn("hour", date_format(to_timestamp(col("event_time")), "HH"))`，`event_time` 为空时落到 `"00"`。
-5. **INSERT OVERWRITE 分区表**：`INSERT OVERWRITE TABLE ods.ods_track_event PARTITION (dt, hour) SELECT ... FROM temp`。按列名匹配（不是 `insertInto` 的按位置匹配），因为 Kafka schema 的列数与 Hive 表列数不一定完全对齐。
+5. **INSERT OVERWRITE 分区表**：`INSERT OVERWRITE TABLE <id>_ods.ods_track_event PARTITION (dt, hour) SELECT event_id, ..., user_agent, dt, hour FROM temp`。这里显式列出 16 个表列（不是 `SELECT *`），并保持与目标表列顺序一致；Spark 的 `INSERT OVERWRITE` 仍是按位置匹配，只是 Kafka 的 21 列 schema 和 Hive 的 16 列表并不完全对齐，所以必须显式投影。
 
 思考题：
 
@@ -167,7 +168,7 @@ LOCATION 'hdfs:///warehouse/ods/track_event';
 1. **JDBC 读 MySQL**：`spark.read.format("jdbc")` 配 `url/user/password/dbtable/driver`，加 `numPartitions`（并发数）和 `fetchsize`（每次拉取行数）调吞吐。
 2. **列对齐**：`.select(columns.map(col): _*)` 按 ODS schema 顺序投影，过滤掉源表里 ODS 不要的列（如 `latitude`、`is_open`）。
 3. **全量覆盖写 Hive**：`df.write.mode(Overwrite).format("orc").insertInto(s"$hiveDb.$hiveTable")`。维度表无分区，整表覆盖。
-4. **写后校验**：`SELECT COUNT(*) FROM ods.t_xxx` 对比读入行数，防止静默丢数。
+4. **写后校验**：`SELECT COUNT(*) FROM <id>_ods.t_xxx` 对比读入行数，防止静默丢数。
 
 思考题：
 
@@ -187,13 +188,13 @@ LOCATION 'hdfs:///warehouse/ods/track_event';
 | `kafka-to-ods` | 02:00（每日） | `KafkaToOdsJob` | Kafka → Hive `<id>_ods.ods_track_event` |
 | `mysql-to-ods-dim` | 02:10（每日） | `MySQLToOdsJob` | MySQL 维表 → Hive `<id>_ods.t_*` |
 
-DS 入口：`http://test1.bbt.sspu.edu.cn`，项目 `db-course-<id>`。Workflow 的 spark-submit 参数（`--dt`、`--hive-db`、`--mysql-url` 等）已预置好。
+DS 入口：`http://dolphinscheduler.bbt.sspu.edu.cn/dolphinscheduler`，项目 `db-course-<id>`。Workflow 的 spark-submit 参数（`--dt`、`--hive-db`、`--mysql-url` 等）已预置好。
 
 运行后用 spark-sql / beeline 查表验证：
 
 ```bash
 # 进入 spark-sql（公用 YARN 客户端，或在 DS 作业实例的日志里直接看 SELECT 输出）
-spark-sql --master yarn --conf spark.sql.warehouse.dir=hdfs:///warehouse
+spark-sql --master yarn --conf spark.sql.warehouse.dir=hdfs:///user/hive/warehouse
 
 -- 1) ods_track_event 当天有数据
 USE <id>_ods;
@@ -215,9 +216,9 @@ SELECT COUNT(*) FROM t_order;
 
 ## 观察与思考
 
-1. **流式 vs 批式落 ODS**：实验 3 的 Flink 把事件流式写成 HDFS JSON part 文件（外部表映射成 `ods_track_event`），本实验的 `KafkaToOdsJob` 是批式用 `INSERT OVERWRITE` 覆盖写 ORC 分区。两条路写到的是同一张表吗？同一份数据吗？为什么平台两条路都要保留？
+1. **流式 vs 批式落 ODS**：实验 3 的 Flink 把事件流式写成 HDFS JSON part 文件（落盘目录是 `/db-course/<id>/warehouse/ods/track_event`，不是 Hive ORC 表 LOCATION），本实验的 `KafkaToOdsJob` 是批式用 `INSERT OVERWRITE` 覆盖写 ORC 分区（LOCATION 是 `/user/hive/warehouse/<id>_ods.db/ods_track_event`）。两条路写的是**同名但不同目录、不同格式**的表，不是同一份物理数据。为什么平台两条路都要保留？如果让你统一成一条，你会选哪条、要补什么？
 2. **`maxOffsetsPerTrigger` 失效**：参考实现里特意提醒"batch 模式下 `maxOffsetsPerTrigger` 不生效，必须用 `.limit()`"。这说明 Spark 批读 Kafka 与流读 Kafka 的一个本质差异——你能解释为什么吗？
-3. **INSERT OVERWRITE 的列匹配语义**：`INSERT OVERWRITE TABLE ... PARTITION(...)` 是按列名匹配，而 `df.insertInto(table)` 是按位置匹配。参考实现刻意用前者并把 Kafka 的 21 列显式 SELECT 出来——为什么这里不能用 `insertInto`？
+3. **INSERT OVERWRITE 与 insertInto 的差异**：两者对 Hive 表都按位置匹配，但 `INSERT OVERWRITE ... PARTITION(...)` 可以显式指定静态分区，`df.write.insertInto(table)` 对分区列/列数的约束更死。参考实现刻意用前者，并把 ODS 需要的 16 列显式 SELECT 出来（Kafka 原始事件是 21 列）——为什么这里直接 `insertInto` 容易出问题？
 4. **ODS 的"原汁原味"边界**：本实验只做了 `event_id` 非空这一项清洗，`event_time` 也保留了 STRING。如果在这里多做清洗（去重、转 TIMESTAMP），会破坏 ODS 的什么设计原则？下游 DWD 层的存在意义又是什么？
 
 下一步：[实验 5 Spark DWD 明细清洗层](./05-spark-dwd.md)，把 ODS 的原始事件清洗成"去重 + 校验 + 类型规范"的事实表。
