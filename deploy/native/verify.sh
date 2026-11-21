@@ -8,7 +8,7 @@ source "$HERE/lib.sh"
 check_http() {
   local url="$1"
   printf '%-55s ' "$url"
-  if curl -fsS --max-time 5 -o /dev/null "$url"; then echo OK; else echo FAIL; fi
+  if curl -fsS --noproxy '*' --max-time 5 -o /dev/null "$url"; then echo OK; else echo FAIL; fi
 }
 
 check_port() {
