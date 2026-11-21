@@ -28,14 +28,12 @@ $SPARK_HOME/bin/spark-sql --master local[4] \
   --conf spark.sql.warehouse.dir=$WH \
   --conf spark.sql.catalogImplementation=hive \
   -e "
-DROP DATABASE IF EXISTS $ODS CASCADE;
-DROP DATABASE IF EXISTS $DWD CASCADE;
-DROP DATABASE IF EXISTS $DWS CASCADE;
-DROP DATABASE IF EXISTS $ADS CASCADE;
-CREATE DATABASE $ODS LOCATION '$WH/$ODS.db';
-CREATE DATABASE $DWD LOCATION '$WH/$DWD.db';
-CREATE DATABASE $DWS LOCATION '$WH/$DWS.db';
-CREATE DATABASE $ADS LOCATION '$WH/$ADS.db';
+-- Do NOT DROP here: boot.sh calls this script on every start and dropping
+-- would wipe the Hive tables (and all intermediate data) each time.
+CREATE DATABASE IF NOT EXISTS $ODS LOCATION '$WH/$ODS.db';
+CREATE DATABASE IF NOT EXISTS $DWD LOCATION '$WH/$DWD.db';
+CREATE DATABASE IF NOT EXISTS $DWS LOCATION '$WH/$DWS.db';
+CREATE DATABASE IF NOT EXISTS $ADS LOCATION '$WH/$ADS.db';
 
 -- ===================== ODS layer =====================
 CREATE TABLE IF NOT EXISTS $ODS.ods_track_event (
