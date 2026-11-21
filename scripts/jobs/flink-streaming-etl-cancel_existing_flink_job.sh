@@ -16,7 +16,7 @@ for j in jobs:
 if [ -n "$RUNNING" ]; then
   for JID in $RUNNING; do
     echo "Cancelling job $JID..."
-    curl -sf "$FLINK_JM/jobs/$JID?mode=cancel" 2>/dev/null && echo "Cancelled" || echo "Cancel failed (may already be stopped)"
+    curl -sf -X PATCH "$FLINK_JM/jobs/$JID?mode=cancel" 2>/dev/null && echo "Cancelled" || echo "Cancel failed (may already be stopped)"
     sleep 5
   done
 else
