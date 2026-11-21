@@ -8,7 +8,7 @@
  *
  * @example
  * import { KafkaWorker } from './kafka-worker.js';
- * const worker = new KafkaWorker({ kafkaBrokers: 'kafka-svc:9092', topic: 'track-raw', workerId: 1 });
+ * const worker = new KafkaWorker({ kafkaBrokers: 'n2:9092', topic: 'track-raw', workerId: 1 });
  * await worker.init();
  * const result = await worker.processBatch(events);
  * await worker.close();
@@ -39,7 +39,7 @@ export class KafkaWorker {
    * @param {string} [options.city] - City shard label.
    * @param {number} [options.batchSize=500] - Kafka produce batch size.
    * @param {boolean} [options.writeMysql=true] - Also write to MySQL t_track_event.
-   * @param {string} [options.mysqlHost='mysql-svc'] - MySQL host.
+   * @param {string} [options.mysqlHost='n1'] - MySQL host.
    * @param {number} [options.mysqlPort=3306] - MySQL port.
    * @param {string} [options.mysqlUser='dbcourse'] - MySQL user.
    * @param {string} [options.mysqlPassword='dbcourse123'] - MySQL password.
@@ -47,13 +47,13 @@ export class KafkaWorker {
    * @param {object} [options.logger] - Logger.
    */
   constructor(options = {}) {
-    this.brokers = (options.kafkaBrokers || 'kafka-svc:9092').split(',');
+    this.brokers = (options.kafkaBrokers || 'n2:9092').split(',');
     this.topic = options.topic || 'track-raw';
     this.workerId = options.workerId || 0;
     this.city = options.city || null;
     this.batchSize = options.batchSize || KAFKA_BATCH_SIZE;
     this.writeMysql = options.writeMysql !== false;
-    this.mysqlHost = options.mysqlHost || 'mysql-svc';
+    this.mysqlHost = options.mysqlHost || 'n1';
     this.mysqlPort = options.mysqlPort || 3306;
     this.mysqlUser = options.mysqlUser || 'dbcourse';
     this.mysqlPassword = options.mysqlPassword || 'dbcourse123';

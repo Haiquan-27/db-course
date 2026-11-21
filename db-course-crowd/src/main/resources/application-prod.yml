@@ -16,30 +16,30 @@ spring:
   # ========== Redis ==========
   data:
     redis:
-      host: ${REDIS_HOST:localhost}
+      host: ${REDIS_HOST:n2}
       port: ${REDIS_PORT:6379}
       password: ${REDIS_PASSWORD:}
 
 # ========== HBase ==========
 hbase:
   zookeeper:
-    quorum: ${HBASE_ZOOKEEPER_QUORUM:localhost}
+    quorum: ${HBASE_ZOOKEEPER_QUORUM:n1,n2,n3}
   namespace: crowd
   table: crowd_packet
 
 # ========== Neo4j ==========
 neo4j:
-  uri: ${NEO4J_URI:bolt://localhost:7687}
+  uri: ${NEO4J_URI:bolt://n3:7687}
   username: ${NEO4J_USERNAME:neo4j}
   password: ${NEO4J_PASSWORD:neo4j}
   database: ${NEO4J_DATABASE:neo4j}
 
 # ========== MongoDB ==========
 mongodb:
-  uri: ${MONGODB_URI:mongodb://localhost:27017}
+  uri: ${MONGODB_URI:mongodb://n3:27017}
   database: ${MONGODB_DATABASE:db_course_crowd}
   collection-ad-creatives: ad_creatives
 
 # ========== Kafka ==========
 kafka:
-  bootstrap-servers: ${KAFKA_BOOTSTRAP:localhost:9092}
+  bootstrap-servers: ${KAFKA_BOOTSTRAP:n2:9092}

@@ -6,12 +6,12 @@ import java.time.format.DateTimeFormatter
 
 /**
  * Helper for writing one row into `t_job_run_stats` at the end of each Spark
- * job run. The table lives in the student's own crowd database
+ * job run. The table lives in the crowd database
  * (`db_course_crowd_<id>`), reached via the `--mysql-url` argument passed to
  * each job.
  *
  * <p>The INSERT is wrapped in try/catch and logs only a warning on failure — a
- * missing or out-of-date `t_job_run_stats` table (e.g. on older student
+ * missing or out-of-date `t_job_run_stats` table (e.g. on older
  * databases that predate this feature) must NEVER cause the Spark job itself
  * to fail.
  *

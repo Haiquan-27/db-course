@@ -14,7 +14,7 @@ import org.apache.spark.sql.types._
  * Usage:
  *   spark-submit --class com.db.course.spark.KafkaToOdsJob \
  *     --packages org.apache.spark:spark-sql-kafka-0-10_2.12:3.5.0 \
- *     db-course-spark.jar --dt 20260611 --bootstrap-servers kafka-svc:9092
+ *     db-course-spark.jar --dt 20260611 --bootstrap-servers n2:9092
  */
 object KafkaToOdsJob {
 
@@ -45,17 +45,16 @@ object KafkaToOdsJob {
   def main(args: Array[String]): Unit = {
     val parsedArgs = parseArgs(args)
     val dt = parsedArgs("--dt")
-    val bootstrapServers = parsedArgs.getOrElse("--bootstrap-servers", "kafka-svc:9092")
+    val bootstrapServers = parsedArgs.getOrElse("--bootstrap-servers", "n2:9092")
     val topic = parsedArgs.getOrElse("--topic", "track-raw")
     val odsDb = parsedArgs.getOrElse("--ods-db", "ods")
     val odsTable = parsedArgs.getOrElse("--ods-table", "ods_track_event")
     val maxOffsets = parsedArgs.getOrElse("--max-offsets-per-trigger", "500000").toLong
-    // Target MySQL for t_job_run_stats write (db_course_crowd_<id>). Optional:
+    // Target MySQL for t_job_run_stats write. Optional.
     // if absent, the stats write is skipped (job still runs normally).
     val mysqlUrl = parsedArgs.getOrElse("--mysql-url", "")
     val mysqlUser = parsedArgs.getOrElse("--mysql-user", "root")
     val mysqlPass = parsedArgs.getOrElse("--mysql-password", "root")
-    val studentId = parsedArgs.getOrElse("--student-id", "")
     val jobStartMs = System.currentTimeMillis()
 
     val spark = SparkSession.builder()
@@ -115,7 +114,6 @@ object KafkaToOdsJob {
       // Step 6: Record one row in t_job_run_stats (non-fatal on failure)
       val durationMs = System.currentTimeMillis() - jobStartMs
       val summary = JobRunStatsWriter.summaryJson(
-        "student_id" -> studentId,
         "bootstrap_servers" -> bootstrapServers,
         "topic" -> topic,
         "ods_table" -> s"$odsDb.$odsTable",

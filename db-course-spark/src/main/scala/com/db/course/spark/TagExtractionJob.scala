@@ -27,11 +27,10 @@ object TagExtractionJob {
     val hiveDb = parsedArgs.getOrElse("--hive-db", "dws")
     val odsDb = parsedArgs.getOrElse("--ods-db", "ods")
     val dwdDb = parsedArgs.getOrElse("--dwd-db", "dwd")
-    // Target MySQL for t_job_run_stats write (db_course_crowd_<id>). Optional.
+    // Target MySQL for t_job_run_stats write. Optional.
     val mysqlUrl = parsedArgs.getOrElse("--mysql-url", "")
     val mysqlUser = parsedArgs.getOrElse("--mysql-user", "root")
     val mysqlPass = parsedArgs.getOrElse("--mysql-password", "root")
-    val studentId = parsedArgs.getOrElse("--student-id", "")
     val jobStartMs = System.currentTimeMillis()
 
     // --- Build SparkSession ---
@@ -177,7 +176,6 @@ object TagExtractionJob {
       // =====================================================================
       val durationMs = System.currentTimeMillis() - jobStartMs
       val summary = JobRunStatsWriter.summaryJson(
-        "student_id" -> studentId,
         "ods_db" -> odsDb,
         "dws_db" -> hiveDb,
         "finished_at" -> JobRunStatsWriter.nowTs

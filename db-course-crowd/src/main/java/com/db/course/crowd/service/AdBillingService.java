@@ -7,7 +7,7 @@ package com.db.course.crowd.service;
  * <ul>
  *   <li>{@code AdBillingServiceMongoImpl}({@code @StorageBackend("mongo")}):创意 stats
  *       用 Mongo {@code $inc} 原子自增(impressions/clicks/spend 都在 BSON 文档里,一次 update)。</li>
- *   <li>{@code AdBillingServiceMysqlImpl}({@code @StorageBackend("mysql")}):stats 写独立的
+ *   <li>{@code AdBillingServiceImpl}:stats 写独立的
  *       {@code t_ad_stats} 高频计数表(避免每次 impression 都 JSON_SET 整列)。</li>
  * </ul>
  * 两种实现的 campaign.budget / advertiser.balance 都走 MySQL(这两张是关系表,只在 MySQL),

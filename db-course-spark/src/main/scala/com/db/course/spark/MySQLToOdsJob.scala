@@ -16,7 +16,7 @@ import org.apache.spark.sql.types._
  * <pre>
  * spark-submit --class com.db.course.spark.MySQLToOdsJob db-course-spark.jar \
  *   --dt 20260618 \
- *   --mysql-url "jdbc:mysql://mysql-svc:3306/db_course_dining?user=dbcourse&password=dbcourse123" \
+ *   --mysql-url "jdbc:mysql://n1:3306/db_course_dining?user=dbcourse&password=dbcourse123" \
  *   --hive-db ods
  * </pre>
  */
@@ -27,19 +27,18 @@ object MySQLToOdsJob {
     val dt = parsedArgs.getOrElse("--dt", java.time.LocalDate.now.toString.replace("-", ""))
     val mysqlUrl = parsedArgs.getOrElse(
       "--mysql-url",
-      "jdbc:mysql://mysql-svc.bigdata-infra-mxk.svc.cluster.local:3306/db_course_dining"
+      "jdbc:mysql://n1:3306/db_course_dining"
     )
     val mysqlUser = parsedArgs.getOrElse("--mysql-user", "dbcourse")
     val mysqlPass = parsedArgs.getOrElse("--mysql-password", "dbcourse123")
     val hiveDb = parsedArgs.getOrElse("--hive-db", "ods")
     val numPartitions = parsedArgs.getOrElse("--num-partitions", "4").toInt
     // Source mysql-url above points at db_course_dining. Stats are written to the
-    // student's crowd db, so a separate --stats-mysql-url is required (points at
+    // crowd db, so a separate --stats-mysql-url is required (points at
     // db_course_crowd_<id>). If absent, stats write is skipped (non-fatal).
     val statsMysqlUrl = parsedArgs.getOrElse("--stats-mysql-url", "")
     val statsMysqlUser = parsedArgs.getOrElse("--stats-mysql-user", mysqlUser)
     val statsMysqlPass = parsedArgs.getOrElse("--stats-mysql-password", mysqlPass)
-    val studentId = parsedArgs.getOrElse("--student-id", "")
     val jobStartMs = System.currentTimeMillis()
 
     val spark = SparkSession.builder()
@@ -72,7 +71,6 @@ object MySQLToOdsJob {
       val totalRead = restaurantRows + menuItemRows + orderRows
       val durationMs = System.currentTimeMillis() - jobStartMs
       val summary = JobRunStatsWriter.summaryJson(
-        "student_id" -> studentId,
         "source_mysql" -> mysqlUrl,
         "hive_db" -> hiveDb,
         "t_restaurant" -> restaurantRows,

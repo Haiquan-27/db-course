@@ -21,13 +21,11 @@ public class AppConfig {
     private long datacenterId;
 
     @Bean
-    public RestTemplate restTemplate(CrowdHeaderPropagator propagator) {
+    public RestTemplate restTemplate() {
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(2000);
         factory.setReadTimeout(3000);
-        RestTemplate rt = new RestTemplate(factory);
-        rt.getInterceptors().add(propagator);
-        return rt;
+        return new RestTemplate(factory);
     }
 
     @Bean

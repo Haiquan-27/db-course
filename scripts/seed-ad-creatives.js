@@ -4,9 +4,9 @@
  * Loads the SAME 10 ad-creative documents that
  * db-course-crowd/src/main/resources/seed-ad-creatives.sql loads into MySQL's
  * t_ad_creative (JSON columns). The two backends therefore serve identical
- * logical data and are directly comparable via the benchmark endpoints
+ * logical data (single fixed serving backend)
  * (AdCreativeReadServiceMongoImpl @Profile("mongo") vs
- *  AdCreativeReadServiceMysqlImpl @Profile("mysql-json")).
+ *  MongoDB ad creatives are read directly by the crowd-api service.
  *
  * The collection name (ad_creatives) and database name (db_course_crowd) match
  * application-mongo.yml so MongoImpl's Filters.eq("ad_id", adId) finds the docs.

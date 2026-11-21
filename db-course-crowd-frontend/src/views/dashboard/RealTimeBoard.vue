@@ -60,21 +60,13 @@
       </el-col>
     </el-row>
 
-    <!-- Bottom Row: Crowd Distribution + Storage Benchmark -->
+    <!-- Bottom Row: Crowd Distribution -->
     <el-row :gutter="16" class="bottom-row">
-      <el-col :xs="24" :md="14">
+      <el-col :span="24">
         <el-card shadow="never" class="dash-card">
           <template #header><span>Top 10 人群包</span></template>
           <div class="chart-area-sm">
             <CrowdDistChart :data="topCrowds" />
-          </div>
-        </el-card>
-      </el-col>
-      <el-col :xs="24" :md="10">
-        <el-card shadow="never" class="dash-card">
-          <template #header><span>存储性能对比</span></template>
-          <div class="storage-area">
-            <StorageBenchmarkPanel :data="storageData" :refresh-interval="30000" />
           </div>
         </el-card>
       </el-col>
@@ -118,7 +110,6 @@ import { Refresh, Monitor } from '@element-plus/icons-vue'
 import StatCard from '../../components/StatCard.vue'
 import EventTrendChart from '../../components/EventTrendChart.vue'
 import CrowdDistChart from '../../components/CrowdDistChart.vue'
-import StorageBenchmarkPanel from '../../components/StorageBenchmarkPanel.vue'
 import { useCampaignStore } from '../../stores/campaign'
 import { useDashboardStore } from '../../stores/dashboard'
 import { GRAFANA_DASHBOARDS, getGrafanaDashboardUrl } from '../../config/grafana'
@@ -188,11 +179,6 @@ const topCrowds = computed(() => {
     name: c.name || c.crowd_id,
     count: c.user_count || 0
   }))
-})
-
-// Storage benchmark from API
-const storageData = computed(() => {
-  return dashboardStore.storageBenchmark || []
 })
 
 onMounted(() => {

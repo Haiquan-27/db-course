@@ -17,7 +17,7 @@ spring:
       write-dates-as-timestamps: false
   data:
     redis:
-      host: localhost
+      host: n2
       port: 6379
       timeout: 5000
       lettuce:

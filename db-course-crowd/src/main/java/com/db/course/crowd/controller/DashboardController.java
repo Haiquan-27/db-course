@@ -3,7 +3,6 @@ package com.db.course.crowd.controller;
 import com.db.course.common.dto.ApiResponse;
 import com.db.course.common.dto.DashboardStatsVO;
 import com.db.course.common.dto.EventTrendVO;
-import com.db.course.common.dto.StorageBenchmarkVO;
 import com.db.course.common.entity.CrowdMeta;
 import com.db.course.crowd.service.DashboardService;
 import lombok.RequiredArgsConstructor;
@@ -35,10 +34,5 @@ public class DashboardController {
     @GetMapping("/top-crowds")
     public ApiResponse<List<CrowdMeta>> getTopCrowds() {
         return ApiResponse.ok(dashboardService.getTopCrowds());
-    }
-
-    @GetMapping("/storage-benchmark")
-    public ApiResponse<List<StorageBenchmarkVO>> getStorageBenchmark() {
-        return ApiResponse.ok(dashboardService.getStorageBenchmark());
     }
 }

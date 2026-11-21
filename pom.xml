@@ -16,7 +16,6 @@
         <module>db-course-common</module>
         <module>db-course-dining</module>
         <module>db-course-crowd</module>
-        <module>db-course-my-data</module>
         <module>db-course-spark</module>
         <module>db-course-flink</module>
         <module>db-course-neo4j</module>

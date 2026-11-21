@@ -1,130 +1,24 @@
-# 定向广告投放与存储策略对比
+# 定向广告与推荐链路
 
-讲两件事：广告主投的广告怎么定向投放给食客并计费；怎么用 polyglot(HBase+Neo4j+MongoDB) 和 mysql-only(全 MySQL) 两种存储策略跑同一条投放链路，压测对比存储差异。
+单实例固定策略：**HBase + Neo4j + MongoDB**，没有存储后端切换或 MySQL 备选实现。
 
-这是"对比 12 种中间件"教学目标的演示场景。
+## 参与组件
 
----
+| 组件 | 用途 | 位置 |
+|------|------|------|
+| HBase | 人群包明细、ALS 推荐结果 | `crowd:crowd_packet`（N2 Master + N2/N3 RS） |
+| Neo4j | 用户—菜品—餐厅关系图，图扩展召回 | `bolt://n3:7687` |
+| MongoDB | 广告创意素材、投放计费记录 | `mongodb://n3:27017` |
+| crowd-api | 统一查询与投放接口 | `n1:8081` |
 
-## 1. 投放工作负载
+## 链路
 
-一次 serveAd 的 5 步：
+1. Spark 人群包作业把结果写入 HBase `crowd:crowd_packet`，ALS 作业写推荐表。
+2. Spark/Neo4j 作业从 Hive 构建用户—菜品—餐厅图，写入 Neo4j。
+3. dining-api 在展示广告位时 HTTP 调用 crowd-api；crowd-api 从 HBase 取人群/推荐，从 Neo4j 做图扩展，从 MongoDB 取创意与计费。
+4. 前端广告看板展示投放效果，数据来自 crowd-api 的 MySQL 统计表。
 
-```
-serveAd(userId, city, mealTime):
-  ① findActiveByContext(city, mealTime)    找候选广告（创意库）
-       status=active 且 targeting.cities 含 city、targeting.meal_times 含 mealTime
-  ② isMember(userId, crowdId)              成员判定（人群库）
-       该 user 是否在候选广告 targeting.crowd_ids 的某个人群里
-       → 命中：取 bid_price 最高的，跳到 ⑤
-  ③ similarUsers(userId, depth=2)          不命中 → 图扩展找相似（图库）
-       再对相似用户跑一遍 ② 的成员判定 → lookalike 命中
-  ④ 都没命中 → fallback 返回出价最高的候选（标记 fallback，不计 impression）
-  ⑤ recordImpression(adId)                 计费（创意 stats.impressions +1）
-  → 返回 ServedAdVO(ad_id, matched_crowd_id, lookalike, backend, fallback)
-```
+## 不作为教学对比项
 
-点击另走 `POST /api/ad/click`：clicks +1、spend += bid_price、
-campaign.budget 与 advertiser.balance 各扣 bid_price。
-
----
-
-## 2. 两种存储策略
-
-两套 `TargetedAdService` 实现跑同一套 5 步逻辑、读同样数据，只是打的库不同。通过 `X-Targeting-Backend` 请求头切换，默认 polyglot。
-
-| 步骤 | polyglot (`@StorageBackend("polyglot")`) | mysql (`@StorageBackend("mysql")`) |
-|------|------------------------------------------|------------------------------------|
-| ① 创意 findActiveByContext | MongoDB `Filters.in("targeting.cities", ...)` 嵌套字段查询 | MySQL `JSON_OVERLAPS(JSON_EXTRACT(targeting,'$.cities'), ...)` |
-| ② 成员 isMember | HBase 行键点查 `Get(reverse(crowdId)+0x00+userId)`（见下方 RowKey 不一致说明） | MySQL `SELECT EXISTS(... t_crowd_user WHERE crowd_id=? AND user_id=?)`（走 `(crowd_id,user_id)` 索引） |
-| ③ 图扩展 similarUsers | Neo4j Cypher `MATCH (u)-[:CO_VISIT\|CO_TASTE*1..2]-(sim)` 变长遍历 | MySQL `WITH RECURSIVE` 递归 CTE |
-| ⑤ 计费 recordImpression | MongoDB `$inc stats.impressions` | MySQL `t_ad_stats` 计数表 `INSERT ... ON DUPLICATE KEY UPDATE` |
-
-压测时能直接看到的差异：
-
-- **图扩展**：Neo4j 的变长遍历 `*1..N` 每跳沿边走，深度+1 几乎不增成本；MySQL 递归 CTE 每层自乘 join，深度≥3 指数退化。实测 Neo4j ~1ms vs MySQL CTE ~26ms。
-- **成员判定**：HBase 行键点查 O(1) 微秒级；MySQL 走 B-tree 索引也快，但百万级人群 × 高频判定时 HBase 的宽表扫描优势凸显。
-- **创意嵌套读**：Mongo 一次 `find` 拿全整棵子树（content/targeting/stats）；MySQL 要 `JSON_EXTRACT` 逐字段拆。
-
-成员判定用正向点查（HBase `Get(reverse(crowdId)+0x00+userId)`），避开"用户→人群"反向查。HBase 行键设计是 `reverse(crowdId)+0x00+userId`，反向查用户要全表扫，不可用。MySQL 侧靠 onboard 建的 `t_crowd_user (crowd_id,user_id)` 索引。
-
-> **⚠️ 当前实现的 RowKey 不一致（会影响本实验）**：`CrowdComputeJob` 写入时用的是 `reverse(crowdId)+0x00+reverse(userId)`（user_id 也反转），而 `CrowdQueryServiceHBaseImpl.isMember` 拼的是 `reverse(crowdId)+0x00+原始userId`。两者对不上，`isMember` 基本查不到；`extractUserIdFromRowKey` 也只去掉前缀、没有把 user_id 反转回来，所以 API 返回的 user_id 是反转字符串。实验里如果 polyglot 成员判定一直 miss、全部 fallback，先怀疑这里。修法：writer/reader 统一约定（要么都不反转 user，要么 reader 反转回来）。
-
----
-
-## 3. 关键代码位置
-
-| 组件 | 文件 |
-|------|------|
-| 接口 + 编排骨架 | `db-course-crowd/.../service/TargetedAdService.java`、`AbstractTargetedAdService.java` |
-| polyglot 实现 | `.../service/targeting/TargetedAdServicePolyglotImpl.java`（`@Qualifier` 注入 crowd-hbase/graph-neo4j/ad-mongo/billing-mongo） |
-| mysql 实现 | `.../service/targeting/TargetedAdServiceMysqlImpl.java`（crowd-mysql/graph-mysql/ad-mysql-json/billing-mysql） |
-| 路由 | `.../service/TargetedAdRouter.java`（`@Primary`，读 `StorageContext.getTargetingBackend()`） |
-| 成员判定 | `CrowdQueryService.isMember`（HBase impl 用 `Bytes.add` 拼 `0x00` 分隔；`0x01` 只用于 scan 的上界；MySQL impl 走 `selectMembership`） |
-| 创意按上下文查 | `AdCreativeReadService.findActiveByContext` |
-| 计费 | `AdBillingService` + `AdBillingRouter` + Mongo/MySQL 两个 impl |
-| 端点 | `AdController` `GET /api/ad/serve/{userId}`、`POST /api/ad/click` |
-| 请求头解析 | `StorageBenchmarkInterceptor` 读 `X-Targeting-Backend` → `StorageContext.setTargetingBackend` |
-| 食客闭环 | `dining-api HomePageController.getAds`：userId 非空 → RestTemplate 调 crowd-api serve |
-| 压测 | `BenchmarkStressServiceImpl` 加 `targeted-ad-polyglot`/`targeted-ad-mysql` backend |
-| 数据准备 | `scripts/reseed-ad-targeting.py`（把 targeting.crowd_ids 指向真实 crowd_id） |
-
----
-
-## 4. 数据准备
-
-seed 广告的 `targeting.crowd_ids` 是占位名（`crowd_breakfast_lover`），但实际算出的人群 id 带日期+hash 后缀（`crowd_breakfast_lover_20260705_35bd`），直接匹配不上。部署后跑一次：
-
-```bash
-python3 scripts/reseed-ad-targeting.py --top 5
-# 从 t_crowd_meta 拉 5 个真实 crowd_id，写进 ad creatives 的 targeting.crowd_ids
-# 同时更新 MySQL t_ad_creative 和 Mongo ad_creatives
-```
-
-不跑这步，定向投放永远 fallback，命中不了。
-
----
-
-## 5. 压测与 Grafana
-
-### 压测两条策略
-
-```bash
-# polyglot 全链路
-curl -X POST -H "X-Storage-Backend: targeted-ad-polyglot" -H "X-Student-Id: sim01" \
-  -d '{"user_id":"u_xxx","city":"上海","meal_time":"dinner","iterations":200}' \
-  http://test3.bbt.sspu.edu.cn/api/benchmark/stress
-
-# mysql-only 全链路
-curl -X POST -H "X-Storage-Backend: targeted-ad-mysql" -H "X-Student-Id: sim01" \
-  -d '{"user_id":"u_xxx","city":"上海","meal_time":"dinner","iterations":200}' \
-  http://test3.bbt.sspu.edu.cn/api/benchmark/stress
-```
-
-### Grafana（cdp-storage-benchmark dashboard）
-
-新增 4 个面板（在原 11 个之后）：
-
-- **定向投放 p95: polyglot vs mysql** — `histogram_quantile(0.95, ...{operation="serve_targeted_ad"}) by (backend)`。核心对比，mysql 明显高于 polyglot（图扩展段）。
-- **定向投放分阶段延迟** — `sum by (operation)(rate(...{operation=~"serve_targeted_ad_.*"}[1m]))`。看哪段是瓶颈（通常 graph 段 mysql 远高于 polyglot）。
-- **计费速率** — `sum by (backend, type)(rate(ad_billing_total[1m]))`。
-- **polyglot vs mysql speedup** — mysql p95 / polyglot p95 比值。
-
-### 食客侧闭环验证
-
-```bash
-# 不同用户看到不同广告（按各自人群定向）
-curl "http://test3.bbt.sspu.edu.cn/api/v1/homepage/ads?userId=A&city=上海&mealTime=dinner"
-curl "http://test3.bbt.sspu.edu.cn/api/v1/homepage/ads?userId=B&city=上海&mealTime=dinner"
-# 不带 userId → 通用 Top-N fallback
-curl "http://test3.bbt.sspu.edu.cn/api/v1/homepage/ads?limit=5"
-```
-
----
-
-## 6. 计费
-
-- **展示**：每次 serveAd 命中（非 fallback）→ `recordImpression`。Mongo `$inc stats.impressions`，MySQL `t_ad_stats.impressions +1`。
-- **点击**：`POST /api/ad/click` → `recordClick`。clicks +1、spend += bid_price、`t_ad_campaign.budget -= bid_price`、`t_advertiser.balance -= bid_price`。
-- 不做竞价排名（GSP/RTB）与超支防护（balance 可为负），教学简化。
-- 计费 metric：`ad_billing_total{type=impression|click, backend}` Counter。
+- 原项目中的 `X-Crowd-Backend` / `X-Graph-Backend` / `X-Ad-Backend` 请求头、`@StorageBackend` 注解、MySQL 备选 impl、基准压测页面与 Admin 切换接口均已删除。
+- 计费固定走 MongoDB；人群/推荐固定走 HBase；图查询固定走 Neo4j。

@@ -54,11 +54,10 @@ object ALSRecJob {
     val hbaseTableAls = parsedArgs.getOrElse("--hbase-table-als", "als_rec")
     val hbaseNsTableCrowd = s"$hbaseNamespace:$hbaseTableCrowd"
     val hbaseNsTableAls = s"$hbaseNamespace:$hbaseTableAls"
-    // Target MySQL for t_job_run_stats write (db_course_crowd_<id>). Optional.
+    // Target MySQL for t_job_run_stats write. Optional.
     val mysqlUrl = parsedArgs.getOrElse("--mysql-url", "")
     val mysqlUser = parsedArgs.getOrElse("--mysql-user", "root")
     val mysqlPass = parsedArgs.getOrElse("--mysql-password", "root")
-    val studentId = parsedArgs.getOrElse("--student-id", "")
     val jobStartMs = System.currentTimeMillis()
 
     // --- Build SparkSession ---
@@ -178,7 +177,6 @@ object ALSRecJob {
       val durationMs = System.currentTimeMillis() - jobStartMs
       val totalInput = behaviorCount + crowdCount
       val summary = JobRunStatsWriter.summaryJson(
-        "student_id" -> studentId,
         "behavior_ratings" -> behaviorCount,
         "crowd_ratings" -> crowdCount,
         "als_rank" -> alsRank,
@@ -596,7 +594,7 @@ object ALSRecJob {
     // not positional like insertInto). recsDF carries provenance columns
     // (data_source / model_version / rec_gen_date) consumed by the HBase and MySQL
     // sinks below, but the deployed t01_ads.ads_als_rec Hive table (see
-    // scripts/dolphinscheduler-orchestrate.py init DDL) only has 5 non-partition
+    // scripts/jobs/init-hive-tables) only has 5 non-partition
     // columns (user_id, device_id, restaurant_id, predicted_score, rank) and uses
     // different names (predicted_score vs predicted_rating). Positional insertInto
     // would mis-map by position and raise INSERT_COLUMN_ARITY_MISMATCH. We project

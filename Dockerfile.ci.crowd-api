@@ -1,7 +1,0 @@
-# CI-only Dockerfile: directly copy pre-built JAR from GitLab artifact.
-# For local builds, use Dockerfile.crowd-api (multi-stage) instead.
-FROM eclipse-temurin:17-jre-alpine
-WORKDIR /app
-COPY db-course-crowd/target/db-course-crowd-1.0.0.jar app.jar
-EXPOSE 8081
-ENTRYPOINT ["java", "-jar", "app.jar"]

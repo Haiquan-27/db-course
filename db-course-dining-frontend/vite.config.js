@@ -13,11 +13,11 @@ export default defineConfig({
     port: 5173,
     proxy: {
       '/api': {
-        target: 'http://localhost:8080',
+        target: 'http://n1:8080',
         changeOrigin: true
       },
       '/crowd-api': {
-        target: 'http://localhost:8081',
+        target: 'http://n1:8081',
         changeOrigin: true,
         rewrite: p => p.replace(/^\/crowd-api/, '')
       }

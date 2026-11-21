@@ -10,7 +10,7 @@
  *   node inject-data.js --only-seed   (seed data only, no bulk)
  *
  * Environment variables (or CLI flags):
- *   MYSQL_HOST     default mysql-svc
+ *   MYSQL_HOST     default n1
  *   MYSQL_PORT     default 3306
  *   MYSQL_USER     default root
  *   MYSQL_PASSWORD default dbcourse123
@@ -884,7 +884,7 @@ async function main() {
     .option('--days <n>', 'Number of days of order history', '30')
     .option('--start-date <date>', 'Start date (YYYY-MM-DD)', '2026-05-24')
     .option('--seed <n>', 'Random seed for reproducibility', '42')
-    .option('--mysql-host <host>', 'MySQL host', process.env.MYSQL_HOST || 'mysql-svc')
+    .option('--mysql-host <host>', 'MySQL host', process.env.MYSQL_HOST || 'n1')
     .option('--mysql-port <port>', 'MySQL port', process.env.MYSQL_PORT || '3306')
     .option('--mysql-user <user>', 'MySQL user', process.env.MYSQL_USER || 'root')
     .option('--mysql-password <pwd>', 'MySQL password', process.env.MYSQL_PASSWORD || 'dbcourse123')

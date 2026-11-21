@@ -12,7 +12,7 @@ import org.springframework.stereotype.Service;
 
 /**
  * polyglot 策略({@code @StorageBackend("polyglot")}):成员判定 HBase、图扩展 Neo4j、
- * 创意读取 + 计费 MongoDB。每种工作负载用最擅长的 NoSQL。与 {@link TargetedAdServiceMysqlImpl}
+ * 创意读取 + 计费 MongoDB。每种工作负载用最擅长的 NoSQL。
  * 跑同一套逻辑、同样数据,压测时直观对比存储差异。
  */
 @Service("targeted-ad-polyglot")

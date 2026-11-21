@@ -39,7 +39,7 @@ import java.util.UUID;
  * similar users via CO_VISIT / CO_TASTE relationships, deduplicates results,
  * and writes the expanded crowd back to HBase under a new crowd_id.
  *
- * <p>This procedure is invoked by DolphinScheduler as a SHELL task or triggered
+ * <p>This procedure is invoked by the batch pipeline (SHELL task) or triggered
  * via the GraphController REST API.
  *
  * <p>Usage:

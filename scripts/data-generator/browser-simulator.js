@@ -517,7 +517,7 @@ class BrowserSimulator {
     this.qps = opts.qps || 100;
     this.simUsers = opts.simUsers || 500;
     this.registeredRatio = opts.registeredRatio ?? 0.01;
-    this.mysqlHost = opts.mysqlHost || 'mysql-svc';
+    this.mysqlHost = opts.mysqlHost || 'n1';
     this.mysqlPort = opts.mysqlPort || 3306;
     this.mysqlUser = opts.mysqlUser || 'root';
     this.mysqlPassword = opts.mysqlPassword || 'dbcourse123';
@@ -679,7 +679,7 @@ function main() {
     .option('--qps <n>', 'Max actions per second', '100')
     .option('--sim-users <n>', 'Number of user sessions', '500')
     .option('--registered-ratio <r>', 'Ratio of registered (vs anonymous) users', '0.01')
-    .option('--mysql-host <host>', 'MySQL host', 'mysql-svc')
+    .option('--mysql-host <host>', 'MySQL host', 'n1')
     .option('--mysql-port <port>', 'MySQL port', '3306')
     .option('--mysql-user <user>', 'MySQL user', 'root')
     .option('--mysql-password <pwd>', 'MySQL password', 'dbcourse123')

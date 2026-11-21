@@ -10,7 +10,7 @@
  *
  * @example
  * import { Worker } from './worker.js';
- * const worker = new Worker({ mode: 'http', apiBase: 'http://localhost:8080', workerId: 1 });
+ * const worker = new Worker({ mode: 'http', apiBase: 'http://n1:8080', workerId: 1 });
  * const result = await worker.processBatch(events);
  * console.log(result); // { sent: 50, success: 48, failed: 2 }
  */
@@ -43,20 +43,18 @@ export class Worker {
   /**
    * @param {object} options
    * @param {string} [options.mode='http'] - 'http' or 'playwright'.
-   * @param {string} [options.apiBase='http://localhost:8080'] - Base URL of the dining API.
+   * @param {string} [options.apiBase='http://n1:8080'] - Base URL of the dining API.
    * @param {number} [options.workerId=0] - Worker index for logging.
    * @param {string} [options.city] - City shard this worker is responsible for.
    * @param {number} [options.batchSize=50] - Number of events per batch request.
-   * @param {string} [options.studentId=''] - X-Student-Id header value (which student's traffic to attribute batch replay to).
    * @param {object} [options.logger] - Optional logger object with .info/.warn/.error methods.
    */
   constructor(options = {}) {
     this.mode = options.mode || 'http';
-    this.apiBase = options.apiBase || 'http://localhost:8080';
+    this.apiBase = options.apiBase || 'http://n1:8080';
     this.workerId = options.workerId || 0;
     this.city = options.city || null;
     this.batchSize = options.batchSize || 50;
-    this.studentId = options.studentId || '';
     this.logger = options.logger || console;
 
     /** @type {import('playwright').Browser|null} Initialized lazily in playwright mode. */
@@ -188,7 +186,7 @@ export class Worker {
         const url = `${this.apiBase}/api/v1/track/batch`;
         await axios.post(url, chunk, {
           timeout: REQUEST_TIMEOUT_MS,
-          headers: { 'Content-Type': 'application/json', 'X-Student-Id': this.studentId }
+          headers: { 'Content-Type': 'application/json' }
         });
         return; // success
       } catch (err) {

@@ -19,7 +19,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 /**
  * Integration tests for Crowd Query API endpoints.
  * <p>
- * The CrowdQueryRouter defaults to the HBase backend, so requests hit the
+ * Requests hit the HBase backend.
  * HBase impl (whose HBase {@code Connection} is mocked by CrowdTestInfraConfig).
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,

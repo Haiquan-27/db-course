@@ -181,7 +181,7 @@ public class CrowdController {
 
     /**
      * Pre-warm the Redis export cache for specified crowd IDs.
-     * Called by DolphinScheduler after batch computation completes.
+     * Called by the batch pipeline after computation completes.
      *
      * @param request map containing list of crowd_ids or top_n count
      * @return status

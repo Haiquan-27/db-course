@@ -1,2 +1,0 @@
-FROM alpine:3.19
-COPY mysql-connector-j-8.0.33.jar /driver/mysql-connector-j-8.0.33.jar

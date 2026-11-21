@@ -1,6 +1,0 @@
-apiVersion: v2
-name: db-course
-description: DB Course big-data teaching platform — shared infra + per-student tenant layer
-type: application
-version: 1.0.0
-appVersion: "1.0.0"

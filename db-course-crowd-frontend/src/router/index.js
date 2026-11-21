@@ -32,10 +32,6 @@ const routes = [
     redirect: '/admin/campaigns'
   },
   {
-    path: '/admin/benchmark',
-    redirect: '/benchmark'
-  },
-  {
     path: '/admin/report',
     redirect: '/admin/campaigns'
   },
@@ -50,24 +46,6 @@ const routes = [
     name: 'HeatmapBoard',
     component: () => import('../views/dashboard/HeatmapBoard.vue'),
     meta: { title: '页面热力图' }
-  },
-  {
-    path: '/dashboard/my-data',
-    name: 'MyDataBoard',
-    component: () => import('../views/dashboard/MyDataBoard.vue'),
-    meta: { title: '我的数据量' }
-  },
-  {
-    path: '/benchmark',
-    name: 'StorageBenchmark',
-    component: () => import('../views/StorageBenchmark.vue'),
-    meta: { title: '存储性能对比' }
-  },
-  {
-    path: '/benchmark/stress',
-    name: 'BenchmarkStress',
-    component: () => import('../views/BenchmarkStress.vue'),
-    meta: { title: '压测控制', requiresAuth: false }
   }
 ]
 

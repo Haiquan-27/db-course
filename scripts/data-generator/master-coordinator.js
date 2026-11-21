@@ -21,7 +21,7 @@
  *   node master-coordinator.js --profile demo --dry-run
  *
  *   # Full execution with HTTP workers
- *   node master-coordinator.js --profile demo --mode http --api-base http://localhost:8080
+ *   node master-coordinator.js --profile demo --mode http --api-base http://n1:8080
  */
 
 import fs from 'node:fs';
@@ -602,30 +602,28 @@ class MasterCoordinator {
    * @param {object} options
    * @param {string} options.profile - Profile name (demo|lab|full_day).
    * @param {string} [options.startDate] - Start date string (YYYY-MM-DD). Defaults to today.
-   * @param {string} [options.apiBase='http://localhost:8080'] - API base URL.
+   * @param {string} [options.apiBase='http://n1:8080'] - API base URL.
    * @param {string} [options.mode='http'] - Worker mode (http|playwright|kafka).
-   * @param {string} [options.kafkaBrokers='kafka-svc:9092'] - Kafka bootstrap servers (kafka mode).
+   * @param {string} [options.kafkaBrokers='n2:9092'] - Kafka bootstrap servers (kafka mode).
    * @param {string} [options.kafkaTopic='track-raw'] - Kafka topic (kafka mode).
    * @param {boolean} [options.writeMysql=true] - Also write events to MySQL t_track_event (kafka mode).
-   * @param {string} [options.mysqlHost='mysql-svc'] - MySQL host for event insertion.
+   * @param {string} [options.mysqlHost='n1'] - MySQL host for event insertion.
    * @param {string} [options.mysqlUser='root'] - MySQL user.
    * @param {string} [options.mysqlPassword='dbcourse123'] - MySQL password.
    * @param {boolean} [options.dryRun=false] - If true, only compute stats, don't send.
-   * @param {string} [options.studentId=''] - X-Student-Id header for batch replay (which student's traffic).
    */
   constructor(options) {
     this.profileName = options.profile || 'demo';
     this.startDate = options.startDate ? new Date(options.startDate) : new Date();
-    this.apiBase = options.apiBase || 'http://localhost:8080';
+    this.apiBase = options.apiBase || 'http://n1:8080';
     this.mode = options.mode || 'http';
     this.dryRun = options.dryRun || false;
-    this.kafkaBrokers = options.kafkaBrokers || 'kafka-svc:9092';
+    this.kafkaBrokers = options.kafkaBrokers || 'n2:9092';
     this.kafkaTopic = options.kafkaTopic || 'track-raw';
     this.writeMysql = options.writeMysql !== false;
-    this.mysqlHost = options.mysqlHost || 'mysql-svc';
+    this.mysqlHost = options.mysqlHost || 'n1';
     this.mysqlUser = options.mysqlUser || 'root';
     this.mysqlPassword = options.mysqlPassword || 'dbcourse123';
-    this.studentId = options.studentId || '';
 
     this.config = null;
     this.seedData = null;
@@ -717,8 +715,7 @@ class MasterCoordinator {
             apiBase: this.apiBase,
             workerId: w,
             city,
-            batchSize: this.config.batch_size || 50,
-            studentId: this.studentId
+            batchSize: this.config.batch_size || 50
           });
           if (this.mode === 'playwright') {
             await worker.initialize();
@@ -899,16 +896,15 @@ function main() {
     .description('Generate and replay user behavior events for db-course')
     .requiredOption('--profile <name>', 'Profile name: demo, lab, or full_day')
     .option('--start-date <date>', 'Start date (YYYY-MM-DD)', '')
-    .option('--api-base <url>', 'API base URL', 'http://localhost:8080')
+    .option('--api-base <url>', 'API base URL', 'http://n1:8080')
     .option('--mode <mode>', 'Worker mode: http, playwright, or kafka', 'http')
-    .option('--kafka-brokers <brokers>', 'Kafka bootstrap servers (kafka mode)', 'kafka-svc:9092')
+    .option('--kafka-brokers <brokers>', 'Kafka bootstrap servers (kafka mode)', 'n2:9092')
     .option('--kafka-topic <topic>', 'Kafka topic (kafka mode)', 'track-raw')
     .option('--no-mysql', 'Skip MySQL event insertion (kafka mode)', false)
-    .option('--mysql-host <host>', 'MySQL host', 'mysql-svc')
+    .option('--mysql-host <host>', 'MySQL host', 'n1')
     .option('--mysql-user <user>', 'MySQL user', 'root')
     .option('--mysql-password <pass>', 'MySQL password', 'dbcourse123')
     .option('--dry-run', 'Compute stats without sending events', false)
-    .option('--student-id <id>', 'X-Student-Id header for batch replay (which student to attribute traffic to)', '')
     .parse(process.argv);
 
   const opts = program.opts();
@@ -925,7 +921,6 @@ function main() {
     mysqlHost: opts.mysqlHost,
     mysqlUser: opts.mysqlUser,
     mysqlPassword: opts.mysqlPassword,
-    studentId: opts.studentId,
   });
 
   coordinator.run()

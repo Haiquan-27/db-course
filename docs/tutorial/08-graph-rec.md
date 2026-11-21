@@ -7,7 +7,7 @@
 - 任务一（图）：`GraphBuildJob`（从 MySQL 维表 + DWS 标签建 Neo4j 图）+ `CrowdExpandProcedure`（N 度扩展）。
 - 任务二（推荐）：`ALSRecJob`（行为伪评分 → ALS → 推荐落库）。
 
-全程不部署、不打包：jar 由 CI 自动构建并上传 DolphinScheduler。在 fork 里按 I/O spec 写代码，仓库里的真实 job 是参考答案。完整数据流见 [`architecture/data-flow.md`](../architecture/data-flow.md)。
+全程不部署、不打包：jar 由 `deploy/native/build.sh` 构建。在 fork 里按 I/O spec 写代码，仓库里的真实 job 是参考答案。完整数据流见 [`architecture/data-flow.md`](../architecture/data-flow.md)。
 
 ---
 
@@ -42,11 +42,11 @@ graph LR
   B3 --> C5
 ```
 
-| 任务 | 作业 | 语言/运行方式 | DS workflow | 调度 |
+| 任务 | 作业 | 语言/运行方式 | DS 作业脚本 | 调度 |
 |------|------|--------------|------------|------|
 | 图构建 | `GraphBuildJob`（9 阶段） | Java，本地 `java -jar`（不经 YARN） | `neo4j-graph-build` | 每日 03:00 |
 | 图扩展 | `CrowdExpandProcedure`（独立 main，非 `@Procedure` 插件） | Java | `crowd-expand` | 每日 04:00 |
-| 推荐 | `ALSRecJob` | Scala，提交到 YARN（`10.100.1.114:8032`） | `als-rec` | 每日 04:00 |
+| 推荐 | `ALSRecJob` | Scala，提交到 YARN（`n1:8032`） | `als-rec` | 每日 04:00 |
 
 ---
 
@@ -70,7 +70,7 @@ graph LR
 restaurant_id=r_001  cuisine_type=火锅  price_level=3  city=上海  tags=family,late-night
 ```
 
-**HBase 种子人群**（`CrowdExpandProcedure` 的输入，标准部署表 `default:<id>_packet`，CF=`cf`）：
+**HBase 种子人群**（`CrowdExpandProcedure` 的输入，标准部署表 `default:_packet`，CF=`cf`）：
 
 - RowKey 格式：`reverse(crowd_id) + 0x00 + user_id`（分隔符是 **NUL 字节 0x00**，不是空格；早期文档写的 `' '` 是错的）。前缀扫描时反转 `crowd_id` 做范围。
 - `CrowdExpandProcedure` 按 `reverseCrowdId(crowdId)` 算前缀，开 `Scan` 读出种子 `user_id` 列表。
@@ -81,7 +81,7 @@ restaurant_id=r_001  cuisine_type=火锅  price_level=3  city=上海  tags=famil
 **Hive ODS 行为事件**（`ALSRecJob.readBehaviorRatings`，回看窗口 `--rec-window`，默认 30 天）：
 
 ```sql
--- <id>_ods.ods_track_event 的事件类型 → 伪评分（CASE 映射）
+-- _ods.ods_track_event 的事件类型 → 伪评分（CASE 映射）
 SELECT COALESCE(user_id, device_id) AS user_key, restaurant_id,
   CASE event_type
     WHEN 'order'     THEN 5.0
@@ -90,13 +90,13 @@ SELECT COALESCE(user_id, device_id) AS user_key, restaurant_id,
     WHEN 'page_view' THEN LEAST(1.0 + COALESCE(duration_ms,0)/60000.0*0.5, 2.0)
     ELSE 0.0
   END AS rating
-FROM <id>_ods.ods_track_event
+FROM _ods.ods_track_event
 WHERE restaurant_id IS NOT NULL AND dt BETWEEN startDt AND dt
   AND event_type IN ('order','click','search','page_view');
--- <id>_ods.t_order 完成订单补一条 rating=5.0 的强正样本
+-- _ods.t_order 完成订单补一条 rating=5.0 的强正样本
 ```
 
-**HBase 人群成员**（`ALSRecJob.generateCrowdRatings` 读 `default:<id>_packet`，解析 RowKey 反推出 `(user_id, crowd_category)`），与 `t_restaurant`/`t_menu_item` 做 crossJoin 生成 `source='crowd_aug'`、rating=2.0 的伪评分。
+**HBase 人群成员**（`ALSRecJob.generateCrowdRatings` 读 `default:_packet`，解析 RowKey 反推出 `(user_id, crowd_category)`），与 `t_restaurant`/`t_menu_item` 做 crossJoin 生成 `source='crowd_aug'`、rating=2.0 的伪评分。
 
 ---
 
@@ -126,7 +126,7 @@ CREATE TABLE t_user_graph_edge (
 );
 ```
 
-**HBase 扩展后人群**（`CrowdExpandProcedure` 写回 `default:<id>_packet`，CF=`cf`）：新 `crowd_id`（如 `crowd_expand_co_visit_20260605_b7e1`），RowKey = `reverse(outputCrowdId) + 0x00 + userId`，列 `tags=["graph_expanded"]`、`add_time=<now>`。
+**HBase 扩展后人群**（`CrowdExpandProcedure` 写回 `default:_packet`，CF=`cf`）：新 `crowd_id`（如 `crowd_expand_co_visit_20260605_b7e1`），RowKey = `reverse(outputCrowdId) + 0x00 + userId`，列 `tags=["graph_expanded"]`、`add_time=<now>`。
 
 > **RowKey 读写不一致（当前代码的真实 bug）**：`CrowdExpandProcedure` 写的是 `reverse(outputCrowdId) + 0x00 + 原始 userId`；而 `CrowdComputeJob` 写的是 `reverse(crowdId) + 0x00 + reverse(userId)`。两个 job 对同一张表用了不同的 user_id 编码，导致扩展出来的人群和原始人群的 RowKey 不能互相匹配。`ALSRecJob.generateCrowdRatings` 按 `CrowdComputeJob` 的约定把 user_id 反转回来，所以它扫到 `CrowdExpandProcedure` 写的扩展人群行时也会解错。实验里可以用 `hbase shell` 的 `scan` 观察两种行键的差异。
 
@@ -134,9 +134,9 @@ CREATE TABLE t_user_graph_edge (
 
 | 目标 | 表/CF | 写入方式 |
 |------|-------|---------|
-| Hive ADS | `<id>_ads.ads_als_rec`（分区 `dt`） | `INSERT OVERWRITE`，列 `user_id, device_id, restaurant_id, predicted_score, rank` |
-| HBase | `default:<id>_als_rec`，CF=`rec` | `foreachPartition` 批量 Put，列 `restaurant_ids/scores/data_sources/gen_date/model_version/num_recs`（JSON 数组） |
-| MySQL | `db_course_crowd_<id>.ads_als_rec` | JDBC 批量 INSERT（best-effort，失败不致命） |
+| Hive ADS | `_ads.ads_als_rec`（分区 `dt`） | `INSERT OVERWRITE`，列 `user_id, device_id, restaurant_id, predicted_score, rank` |
+| HBase | `default:_als_rec`，CF=`rec` | `foreachPartition` 批量 Put，列 `restaurant_ids/scores/data_sources/gen_date/model_version/num_recs`（JSON 数组） |
+| MySQL | `db_course_crowd.ads_als_rec` | JDBC 批量 INSERT（best-effort，失败不致命） |
 
 > **表结构差异**：`init-hive-tables` 内嵌的 `ads_als_rec` 是 **5 列**（`user_id, device_id, restaurant_id, predicted_score, rank`），和 `ALSRecJob` 的 `INSERT` 一致，直接跑没问题。但 `config/hive-ddl.sql` 里的参考 DDL 是 **7 列**且列名不同（`predicted_rating` / `data_source` / `model_version` / `rec_gen_date`，没有 `device_id`）；拿它建 Hive 表会与 job 列数/列名不匹配。以 init DDL 为准，或同步改 job 与 DDL。MySQL 侧 `ads_als_rec` 走的是另一套 7 列 schema（`predicted_rating` 等），由 job 自己 `CREATE TABLE IF NOT EXISTS`。
 
@@ -197,7 +197,7 @@ RETURN DISTINCT similar.user_id AS userId LIMIT $limit
 
 #### 已知限制：HTTP `POST /api/crowd/graph/expand` 返回空
 
-crowd-api 的 `GraphQueryServiceNeo4jImpl` 用 `(:User)-[:IN_CROWD]->(:Crowd)` 定位种子，但 `GraphBuildJob` 没建 `:IN_CROWD` / `:Crowd` 这两类节点/关系 → 该端点必然返回空集。图扩展计时请用 DS 的 `crowd-expand` workflow（跑的就是上面这个 `CrowdExpandProcedure`）。所有层都用默认 `neo4j` 库。
+crowd-api 的 `GraphQueryServiceNeo4jImpl` 用 `(:User)-[:IN_CROWD]->(:Crowd)` 定位种子，但 `GraphBuildJob` 没建 `:IN_CROWD` / `:Crowd` 这两类节点/关系 → 该端点必然返回空集。图扩展计时请用 DS 的 `crowd-expand` 作业脚本（跑的就是上面这个 `CrowdExpandProcedure`）。所有层都用默认 `neo4j` 库。
 
 参考实现路径：`db-course-neo4j/src/main/java/com/db/course/neo4j/job/GraphBuildJob.java`、`CrowdExpandProcedure.java`。
 
@@ -208,7 +208,7 @@ crowd-api 的 `GraphQueryServiceNeo4jImpl` 用 `(:User)-[:IN_CROWD]->(:Crowd)` �
 1. **伪评分 CASE**（隐式反馈口径，相对值有意义）：`order≈5.0`（含 `t_order` completed 补 5.0）、`click≈3.0`、`search≈2.0`、`page_view≈1.0-2.0`（按 `duration_ms` 放大）。可改成 `order≈1.0、click≈0.3-0.5` 等口径——ALS 隐式反馈对相对值敏感，整体放缩不影响排序。
 2. **ALS 参数**（`trainALS`）：`rank=10, maxIter=10, regParam=0.1, alpha=40.0, implicitPrefs=true, coldStartStrategy="drop"`。`StringIndexer` 把 `user_key`/`restaurant_id` 转索引，`IndexToString` 还原原 ID。
 3. **每用户最多 200 伪评分**：`--max-pseudo-per-user=200`，用 `Window.partitionBy("user_key").orderBy($"rating".desc)` + `row_number() <= 200` 截断。
-4. **写 `default:<id>_als_rec`**：HBase CF=`rec`，列 `restaurant_ids`/`scores`/`data_sources`/`gen_date`/`model_version`/`num_recs`（`to_json(collect_list(...))` 预计算），`foreachPartition` 批量 Put，RowKey = `0x02 + reverse(userId)`。
+4. **写 `default:_als_rec`**：HBase CF=`rec`，列 `restaurant_ids`/`scores`/`data_sources`/`gen_date`/`model_version`/`num_recs`（`to_json(collect_list(...))` 预计算），`foreachPartition` 批量 Put，RowKey = `0x02 + reverse(userId)`。
 5. **MySQL 回填**：`backfillAlsRecToMysql` 是 best-effort（失败不致命），目的是让 `@StorageBackend("mysql")` 的 `RecQueryServiceMysqlImpl` 有数据可查——否则 HBase-vs-MySQL 对比没意义。请求时用 `X-Crowd-Backend: mysql` 切到 MySQL 后端。
 
 参考实现路径：`db-course-spark/src/main/scala/com/db/course/spark/ALSRecJob.scala`。
@@ -217,9 +217,9 @@ crowd-api 的 `GraphQueryServiceNeo4jImpl` 用 `(:User)-[:IN_CROWD]->(:Crowd)` �
 
 ## 运行验证
 
-全部在 DolphinScheduler 上跑（项目 `db-course-<id>`，jar 已由 CI 打包上传）。`neo4j-graph-build` 每天 03:00、`als-rec` / `crowd-expand` 每天 04:00；实验里手动触发即可。
+全部在 N1 上通过 `scripts/jobs/*.sh` 串行运行（jar 已由 `deploy/native/build.sh` 构建到 `/opt/db-course/jars/`）。`neo4j-graph-build` 每天 03:00、`als-rec` / `crowd-expand` 每天 04:00；实验里手动触发即可。
 
-| Workflow | 关键参数 |
+| 作业脚本 | 关键参数 |
 |----------|---------|
 | `neo4j-graph-build` | `--dt 20260605 --neo4j-uri bolt://... --neo4j-user ... --neo4j-password ... --mysql-url jdbc:mysql://...` |
 | `crowd-expand` | `<crowdId> <depth> <expandType> <limit> <outputCrowdId>` |
@@ -234,7 +234,7 @@ DS 任务日志的关注点：
 
 端点 `GET /api/rec/{userId}?limit=` 由 crowd-api 暴露，`RecQueryServiceHBaseImpl`（`@StorageBackend("hbase")`，单 RowKey 点查 JSON 数组）与 `RecQueryServiceMysqlImpl`（`@StorageBackend("mysql")`，`WHERE user_id=? AND dt=? ORDER BY rank LIMIT ?` 走索引）两后端返回同一份 Top-N。默认后端由 Redis 的 `storage:default:{id}:crowd` 决定，可用 `-H "X-Crowd-Backend: mysql"` 覆盖。
 
-图扩展的 `POST /api/crowd/graph/expand` 因上面那个已知限制返回空，N 度扩展计时请用 DS `crowd-expand` workflow，看它日志里的耗时和 `Expansion ratio`。
+图扩展的 `POST /api/crowd/graph/expand` 因上面那个已知限制返回空，N 度扩展计时请用 DS `crowd-expand` 作业脚本，看它日志里的耗时和 `Expansion ratio`。
 
 验证通过的标志：
 

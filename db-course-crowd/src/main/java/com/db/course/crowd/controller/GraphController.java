@@ -67,7 +67,7 @@ public class GraphController {
     }
 
     /**
-     * Batch expand multiple crowd IDs. This endpoint is called by DolphinScheduler
+     * Batch expand multiple crowd IDs. This endpoint is called by the batch pipeline
      * after the daily batch computation completes (see spec section 8.2).
      *
      * @param request map containing list of crowd_ids and depth

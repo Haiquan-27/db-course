@@ -1,0 +1,31 @@
+#!/bin/bash
+# Keep MySQL only on N1; stop and disable it on N2/N3 to free ~500 MiB each.
+set -euo pipefail
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck disable=SC1091
+source "$HERE/lib.sh"
+
+TMP="$(mktemp -d /tmp/opencode/mysql-init.XXXXXX)"
+trap 'rm -rf "$TMP"' EXIT
+
+cat > "$TMP/init.sql" <<'SQL'
+CREATE DATABASE IF NOT EXISTS db_course_dining DEFAULT CHARACTER SET utf8mb4;
+CREATE DATABASE IF NOT EXISTS db_course_crowd DEFAULT CHARACTER SET utf8mb4;
+CREATE DATABASE IF NOT EXISTS hive_metastore DEFAULT CHARACTER SET utf8mb4;
+CREATE USER IF NOT EXISTS 'dbcourse'@'%' IDENTIFIED BY 'dbcourse123';
+GRANT ALL PRIVILEGES ON *.* TO 'dbcourse'@'%' WITH GRANT OPTION;
+CREATE USER IF NOT EXISTS 'hive'@'%' IDENTIFIED BY 'hive123';
+GRANT ALL PRIVILEGES ON hive_metastore.* TO 'hive'@'%';
+FLUSH PRIVILEGES;
+SQL
+
+log "stopping MySQL on N2/N3"
+for node in n2 n3; do
+  remote "$node" 'echo admin | sudo -S -p "" bash -c "systemctl stop mysql 2>/dev/null || true; systemctl disable mysql 2>/dev/null || true"'
+done
+
+log "opening MySQL on N1 and creating schemas/users"
+put "$TMP/init.sql" n1 /tmp/db-course-mysql-init.sql
+remote n1 'echo admin | sudo -S -p "" bash -c "sed -i \"s/^bind-address.*/bind-address = 0.0.0.0/\" /etc/mysql/mysql.conf.d/mysqld.cnf && systemctl restart mysql && mysql < /tmp/db-course-mysql-init.sql"'
+
+log "MySQL ready on N1 (schemas: db_course_dining, db_course_crowd, hive_metastore)"

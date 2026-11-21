@@ -38,8 +38,8 @@ public class AdController {
     private final AdCreativeReadService adCreativeReadService;
     private final AdvertiserService advertiserService;
     private final CampaignService campaignService;
-    private final TargetedAdService targetedAdService;   // @Primary → TargetedAdRouter
-    private final AdBillingService adBillingService;      // @Primary → AdBillingRouter
+    private final TargetedAdService targetedAdService;
+    private final AdBillingService adBillingService;
 
     /**
      * Get a single ad creative by its ad ID.
@@ -143,7 +143,7 @@ public class AdController {
 
     /**
      * 给指定用户挑一条定向广告(人群命中 + 图扩展 lookalike + 计费)。
-     * 通过 X-Targeting-Backend 头选策略:polyglot(HBase+Neo4j+Mongo)/ mysql(全 MySQL)。
+     * 使用固定策略:polyglot(HBase+Neo4j+Mongo)。
      * 这是 dining-api /homepage/ads?userId=X 真闭环调的端点,也是压测的核心负载。
      */
     @GetMapping("/serve/{userId}")
@@ -157,7 +157,7 @@ public class AdController {
 
     /**
      * 记一次广告点击(计费:clicks +1、spend += bid_price、budget/balance 扣减)。
-     * bid_price 从创意 targeting 读;计费后端随 X-Targeting-Backend 走。
+     * bid_price 从创意 targeting 读;计费固定走 MongoDB。
      */
     @PostMapping("/click")
     public ApiResponse<Map<String, Object>> recordClick(@RequestBody Map<String, String> body) {

@@ -1,7 +1,5 @@
 import axios from 'axios'
 import { ElMessage } from 'element-plus'
-import { useStorageConfigStore } from '@/stores/storageConfig'
-import { useStudentIdStore } from '@/stores/studentId'
 
 const request = axios.create({
   baseURL: '/api/v1',
@@ -11,26 +9,13 @@ const request = axios.create({
   }
 })
 
-// 请求拦截器：注入 token + 本次会话的 4 个后端维度 header
+// 请求拦截器：注入 token
 request.interceptors.request.use(
   config => {
     const token = localStorage.getItem('dine_token')
     if (token) {
       config.headers['Authorization'] = `Bearer ${token}`
     }
-    try {
-      const s = useStorageConfigStore().session
-      if (s) {
-        config.headers['X-Dining-Cache']  = s.dining
-        config.headers['X-Crowd-Backend'] = s.crowd
-        config.headers['X-Graph-Backend'] = s.graph
-        config.headers['X-Ad-Backend']    = s.ad
-      }
-    } catch (e) { /* store 未初始化：不注入，后端走公共默认 */ }
-    try {
-      const sid = useStudentIdStore().id
-      if (sid) config.headers['X-Student-Id'] = sid
-    } catch (e) { /* store 未初始化：不注入 X-Student-Id */ }
     return config
   },
   error => Promise.reject(error)

@@ -12,15 +12,15 @@
 
 - 看懂 `CrowdComputeJob` 的 6 步：从 DWS 读标签宽表 → 用 38 种 `CrowdDef` 过滤 → 写 Hive ADS → 写 HBase 人群包 → 更新 MySQL `t_crowd_meta` / `t_crowd_user`。
 - 按 I/O spec 从零写 `CrowdComputeJob.scala`：实现 38 人群定义 + 三处落库。仓库里真实的 `CrowdComputeJob.scala` 是参考答案。
-- 在 DolphinScheduler 上运行 `crowd-compute` workflow，验证 HBase / Hive ADS / MySQL 三处产出一致。
+- 运行 `scripts/jobs/crowd-compute-crowd_compute.sh`，验证 HBase / Hive ADS / MySQL 三处产出一致。
 
 这一层在整个管道的位置（完整架构见 [架构 · 数据流](../architecture/data-flow.md)）：
 
 ```
 DWS 标签宽表                 Spark ADS 选人               三处落库
 ─────────────────            ────────────────────         ─────────────────────────────
-<id>_dws.dws_user_tag  ──→   CrowdComputeJob   ──→  ┌─→ <id>_ads.ads_crowd_packet (Hive ADS)
-                             (38 种 CrowdDef)   │   ├─→ default:<id>_packet       (HBase Put)
+_dws.dws_user_tag  ──→   CrowdComputeJob   ──→  ┌─→ _ads.ads_crowd_packet (Hive ADS)
+                             (38 种 CrowdDef)   │   ├─→ default:_packet       (HBase Put)
                              filterExpr 筛人    │   └─→ t_crowd_meta / t_crowd_user (MySQL)
                                                 │
                                                 └── 同一份 (crowd_id, user_id) 写 3 份
@@ -30,7 +30,7 @@ DWS 标签宽表                 Spark ADS 选人               三处落库
 
 ## 输入 Spec
 
-唯一输入：`<id>_dws.dws_user_tag`（[实验 6](06-spark-dws.md) 的产物），按 `dt` 分区，job 当天只读 `dt='<dt>'` 的快照。
+唯一输入：`_dws.dws_user_tag`（[实验 6](06-spark-dws.md) 的产物），按 `dt` 分区，job 当天只读 `dt='<dt>'` 的快照。
 
 `CrowdComputeJob.readUserTags` SELECT 出来做 filter 需要的列（节选）：
 
@@ -68,7 +68,7 @@ DWS 标签宽表                 Spark ADS 选人               三处落库
 
 `CrowdComputeJob` 把同一份 `(crowd_id, user_id, ...)` 写到三个存储，分别服务不同的查询模式。
 
-### Hive ADS：`<id>_ads.ads_crowd_packet`（按 dt 分区）
+### Hive ADS：`_ads.ads_crowd_packet`（按 dt 分区）
 
 ```sql
 -- config/hive-ddl.sql
@@ -88,19 +88,19 @@ CREATE EXTERNAL TABLE ads_crowd_packet (
 > - 7 列 config 表虽然列数够，但 `freshness_score` 和 `tags` 的位置与 job 相反，会写错列；
 > - 仅 `ALTER TABLE ... ADD COLUMNS (freshness_score DOUBLE)` 会把新列追加到末尾，位置仍然不对。
 >
-> 要跑通，按 job `INSERT` 的 7 列顺序重建 `<id>_ads.ads_crowd_packet`（或同时调整 job 与 DDL）。
+> 要跑通，按 job `INSERT` 的 7 列顺序重建 `_ads.ads_crowd_packet`（或同时调整 job 与 DDL）。
 
 OLAP 扫描型存储——适合"这个人群包总共多少人、按 crowd_id 聚合统计"这类全表扫查询。
 
-### HBase：`default:<id>_packet`（人群包宽表）
+### HBase：`default:_packet`（人群包宽表）
 
-标准部署（`scripts/dolphinscheduler-orchestrate.py`）给 `CrowdComputeJob` 传的是 `--hbase-namespace default --hbase-table <id>_packet`，所以实际表名是 **`default:<id>_packet`**，列族 `cf`：
+标准部署（`scripts/scripts/jobs-orchestrate.py`）给 `CrowdComputeJob` 传的是 `--hbase-namespace default --hbase-table _packet`，所以实际表名是 **`default:_packet`**，列族 `cf`：
 
 | RowKey | 列（cf:） | 语义 |
 |--------|----------|------|
 | `reversed(crowd_id) + 0x00 + reversed(user_id)` | `device_id` / `tags` / `add_time` / `expire_time` / `freshness_score` | 一行 = 一个 (人群, 用户) 隶属关系 |
 
-> **命名/读取差异**：`CrowdComputeJob` 自己的默认参数是 `--hbase-namespace crowd --hbase-table crowd_packet`（即 `crowd:crowd_packet`），DS 部署时被覆盖成 `default:<id>_packet`。而 crowd-api 的 `CrowdQueryServiceHBaseImpl` 读的是固定配置：`application-prod.yml` 默认 `namespace=crowd` + `table=crowd_packet`，Helm 部署又把 `HBASE_NAMESPACE` 覆盖成 `default`，所以线上实际读 `default:crowd_packet`。**两种配置都不会按 `X-Student-Id` 路由到 `default:<id>_packet`**。所以“job 写入 → API 查询”要在同一张表上，需要显式改 API 配置（或后续补动态路由），否则会查不到。
+> **命名一致性**：`CrowdComputeJob` 与 crowd-api 都使用 `crowd:crowd_packet`。原生作业脚本 `scripts/jobs/crowd-compute-crowd_compute.sh` 显式传入 `--hbase-namespace crowd --hbase-table crowd_packet`，API 的 `application-prod.yml` 配置 `namespace=crowd` + `table=crowd_packet`。不要设置 `HBASE_NAMESPACE=default`，否则作业与 API 会指向不同的表。
 >
 > 另外，reader 与 writer 的 RowKey 约定并不完全一致：writer 反转 user_id，`isMember` 却用原始 user_id 拼 RowKey；`extractUserIdFromRowKey` 也只去掉前缀、没有把 user_id 反转回来。结果就是 `isMember` 基本查不到、API 返回的 user_id 是反转字符串。这是当前代码的真实 bug，实验里要能观察到。
 
@@ -120,7 +120,7 @@ KV 随机读型存储——适合"给我某个 crowd_id 的下 N 个 user_id"这
    - `rfm_segment = 'champions'` → RFM 冠军
    - `rfm_segment IN ('champions','loyal') AND lifecycle_stage = 'active' AND temporal_pattern = 'weekend_oriented'` → 高价值活跃周末用户（复合）
 2. **filter DWS 得每人群用户集**。`userTags.filter(crowd.filterExpr)` 一行搞定；每个 crowd 算 `count()` + SELECT 出 `(crowd_id, user_id, device_id, crowd_name, tags, freshness_score, add_time)` 七列，包装成 `CrowdResult`。
-3. **写 Hive ADS：`INSERT OVERWRITE TABLE <id>_ads.ads_crowd_packet PARTITION(dt)`**。把 38 个 crowd 的 DataFrame `reduce(_.unionAll(_))` 后 `withColumn("dt", lit(dt))`，再 `createOrReplaceTempView` + `INSERT OVERWRITE ... PARTITION(dt) SELECT ...`。`SELECT` 显式列出列，但 Spark 对 Hive 表仍按**位置**匹配，所以列顺序必须和表一致（同 [实验 6](06-spark-dws.md) 的列对齐坑）。
+3. **写 Hive ADS：`INSERT OVERWRITE TABLE _ads.ads_crowd_packet PARTITION(dt)`**。把 38 个 crowd 的 DataFrame `reduce(_.unionAll(_))` 后 `withColumn("dt", lit(dt))`，再 `createOrReplaceTempView` + `INSERT OVERWRITE ... PARTITION(dt) SELECT ...`。`SELECT` 显式列出列，但 Spark 对 Hive 表仍按**位置**匹配，所以列顺序必须和表一致（同 [实验 6](06-spark-dws.md) 的列对齐坑）。
 4. **写 HBase 用 Put（BulkLoad 已弃用降级），RowKey = reversed(crowd_id) + 0x00 + reversed(user_id)**。driver `allCrowds.collect()` 后逐行 `table.put(new Put(buildRowKey(...)))`，列 `cf:device_id` / `cf:tags` / `cf:add_time` / `cf:expire_time` / `cf:freshness_score`。`writeToHBaseBulkLoad` 这个名字是历史遗留——它实际打印降级日志后调用 Put-based 的 `writeToHBase`。
 5. **更新 MySQL：`t_crowd_meta` 用 `ON DUPLICATE KEY UPDATE`，`t_crowd_user` 用 `INSERT IGNORE` + 每人群先 `DELETE`**。两步都 non-fatal（MySQL 挂了不影响 Hive/HBase 主链路），但 `t_crowd_user` 必须把每人群 N 行镜像写进去——否则 MySQL 后端无数据可分页，对比就没意义。
 
@@ -132,7 +132,7 @@ KV 随机读型存储——适合"给我某个 crowd_id 的下 N 个 user_id"这
 
 **为什么 RowKey 要双向反转？**
 
-- 前半 `reversed(crowd_id)` 在前：同一个人群包的所有用户在 HBase 物理上连续——`scan 'default:<id>_packet', {STARTROW => reversed(crowd_id)}` 一把就能拉出整包，前缀扫描高效。
+- 前半 `reversed(crowd_id)` 在前：同一个人群包的所有用户在 HBase 物理上连续——`scan 'default:_packet', {STARTROW => reversed(crowd_id)}` 一把就能拉出整包，前缀扫描高效。
 - 后半 `reversed(user_id)` 在后：同一人群包内用户均匀散布到不同 Region，避免按 user_id 字典序集中写到一个 Region 造成热点。
 
 如果不做反转：`crowd_id` 字典序会让人群写热点；`user_id` 字典序会让同人群内新用户都堆在尾部 Region。反转是最简单的反热点手法。
@@ -147,18 +147,18 @@ KV 随机读型存储——适合"给我某个 crowd_id 的下 N 个 user_id"这
 
 ## 运行验证
 
-环境已预部署，jar 由 CI 自动打包上传 DolphinScheduler。不部署、不打包，直接在 DS UI 跑 workflow。
+环境已部署，jar 由 `deploy/native/build.sh` 构建到 `/opt/db-course/jars/`，在 N1 上运行对应脚本即可。
 
 ### 在 DS 运行
 
-1. 登录 DolphinScheduler：`http://dolphinscheduler.bbt.sspu.edu.cn/dolphinscheduler`，进入你的 project `db-course-<id>`。
-2. 必须先跑完 `tag-extraction`（实验 6）——`CrowdComputeJob` 从 `<id>_dws.dws_user_tag` 读，没有 DWS 数据会直接 abort。
-3. 找到 `crowd-compute` workflow（cron 每日 `03:00`），点运行；补历史日期在参数里改 `dt`。
+1. 在 N1 上运行 `bash ~/db-course/scripts/jobs/<对应作业>.sh`。
+2. 必须先跑完 `tag-extraction`（实验 6）——`CrowdComputeJob` 从 `_dws.dws_user_tag` 读，没有 DWS 数据会直接 abort。
+3. 找到 `crowd-compute` 作业脚本（cron 每日 `03:00`），点运行；补历史日期在参数里改 `dt`。
 4. 在"任务实例"页看日志，应能看到 `[CrowdComputeJob] Defined 38 crowd types` 和每个 crowd 的人数行：`[CrowdComputeJob] crowd_<category>_<dt>_<hex>: N users (...)`。
 
 ### 验证产出（三处对得上）
 
-① HBase 人群包（在公用层 HBase 上，标准部署的表名是 `default:<id>_packet`）：
+① HBase 人群包（在公用层 HBase 上，标准部署的表名是 `default:_packet`）：
 
 ```bash
 # 进 HBase shell
@@ -168,7 +168,7 @@ kubectl -n bigdata-infra-mxk exec -it deploy/hbase -- hbase shell -n
 hbase:001:0> list '^default:.*_packet$'
 
 # 按 RowKey 前缀 scan（crowd_id 反转后作 STARTROW），看头 5 行
-hbase:002:0> scan 'default:<id>_packet', { LIMIT => 5 }
+hbase:002:0> scan 'default:_packet', { LIMIT => 5 }
 ```
 
 ② Hive ADS 人群包（按 crowd_id 聚合，看哪些人群命中人数最多）：
@@ -176,7 +176,7 @@ hbase:002:0> scan 'default:<id>_packet', { LIMIT => 5 }
 ```bash
 kubectl -n bigdata-infra-mxk exec deploy/spark-history -- spark-sql -e \
   "SELECT crowd_id, crowd_name, COUNT(*) AS cnt
-   FROM <id>_ads.ads_crowd_packet
+   FROM _ads.ads_crowd_packet
    WHERE dt='<dt>' GROUP BY crowd_id, crowd_name
    ORDER BY cnt DESC LIMIT 10;"
 ```
@@ -185,7 +185,7 @@ kubectl -n bigdata-infra-mxk exec deploy/spark-history -- spark-sql -e \
 
 ```bash
 kubectl -n bigdata-infra-mxk exec deploy/mysql -- \
-  mysql -uroot -proot "db_course_crowd_<id>" -e \
+  mysql -uroot -proot "db_course_crowd" -e \
   "SELECT crowd_id, name, user_count, storage_type
    FROM t_crowd_meta ORDER BY gen_time DESC LIMIT 10;"
 ```
@@ -198,8 +198,8 @@ kubectl -n bigdata-infra-mxk exec deploy/mysql -- \
 
 产物：
 
-- `<id>_ads.ads_crowd_packet`：38 种人群 × 命中用户数，按 `(crowd_id, user_id)` 一行。
-- `default:<id>_packet`（HBase）：与 ADS 同样数据，RowKey 反转分布。
+- `_ads.ads_crowd_packet`：38 种人群 × 命中用户数，按 `(crowd_id, user_id)` 一行。
+- `default:_packet`（HBase）：与 ADS 同样数据，RowKey 反转分布。
 - `t_crowd_meta` + `t_crowd_user`（MySQL）：38 条元数据 + 镜像明细。
 
 **同一人群包在 HBase vs MySQL 的查询性能差异**
@@ -219,4 +219,4 @@ kubectl -n bigdata-infra-mxk exec deploy/mysql -- \
 
 ---
 
-下一步：本实验产出的 HBase `default:<id>_packet` + Hive ADS 数据，会在 [实验 8 · 图扩展与推荐](08-graph-rec.md) 继续加工：Neo4j 共访图给 DWS 回填 `graph_segment` 让图增强人群真正命中；ALS 协同过滤从 DWS 行为数据算出个性化推荐，落到 `<id>_ads.ads_als_rec` 和 HBase `default:<id>_als_rec` 表。
+下一步：本实验产出的 HBase `default:_packet` + Hive ADS 数据，会在 [实验 8 · 图扩展与推荐](08-graph-rec.md) 继续加工：Neo4j 共访图给 DWS 回填 `graph_segment` 让图增强人群真正命中；ALS 协同过滤从 DWS 行为数据算出个性化推荐，落到 `_ads.ads_als_rec` 和 HBase `default:_als_rec` 表。

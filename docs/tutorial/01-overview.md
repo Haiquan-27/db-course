@@ -1,6 +1,6 @@
 # 实验 1 · 系统全貌与环境上手
 
-这个实验不写代码，只做两件事：跑一个 workflow，然后打开广告后台看自己的数据。
+这个实验不写代码，只做两件事：跑一个 作业脚本，然后打开广告后台看自己的数据。
 
 ---
 
@@ -30,44 +30,39 @@
 
 ---
 
-## 你的数据在哪
+## 数据在哪里
 
-环境已由教师预部署，所有中间件共享；HDFS/HBase/MySQL crowd/Hive 按你的学号命名隔离，Kafka/MongoDB/Neo4j 为共享资源。把 `<id>` 换成你的学号：
+所有服务固定部署在 3 台 VM 上（N1/N2/N3），单实例、无学号隔离。
 
-| 存储 | 你的资源 |
-|------|---------|
-| MySQL | `db_course_dining`（**共享**，所有人读同一份业务数据） / `db_course_crowd_<id>`（你的计算结果） |
-| HBase | namespace `default`：`<id>_packet` / `<id>_tag` / `<id>_als_rec` |
-| HDFS | `/db-course/<id>/` |
-| Hive | `<id>_ods` / `<id>_dwd` / `<id>_dws` / `<id>_ads` |
-| Kafka | topic **共享**（`track-raw` / `track-clean`），用消费组 `flink-track-etl-<id>` 隔离 |
-| DolphinScheduler | 项目 `db-course-<id>` |
+| 存储 | 位置 |
+|------|------|
+| MySQL | `db_course_dining`（业务数据）、`db_course_crowd`（计算结果）、`hive_metastore`（元数据） |
+| HBase | namespace `crowd`：`crowd:crowd_packet` / `crowd:user_tag` / `crowd:als_rec` |
+| HDFS | `/user/hive/warehouse`（Hive 表）、`/db-course/jars`（作业 JAR） |
+| Hive | `ods` / `dwd` / `dws` / `ads` |
+| Kafka | `track-raw` / `track-clean`（2 分区，固定消费组 `flink-track-etl`） |
+| 作业脚本 | N1 上的 `~/db-course/scripts/jobs/` |
 
-> 注意：当前 `init-hive-tables` 工作流只创建 ODS/DWS/ADS，**没有创建 `<id>_dwd`**；跑实验 5 前需要按 `config/hive-ddl.sql` 手工建 DWD 库表（见实验 5 的“已知差异”）。另外 onboarding 脚本还会创建一套 `db_course_dining_<id>` / `track-raw-<id>` / `crowd:<id>_*` 资源，但实际作业不读它们，以本表为准。
+> `init-hive-tables` 作业创建 ODS/DWS/ADS；DWD 库表按 `config/hive-ddl.sql` 创建（见实验 5）。
 
-你不需要部署任何东西，jar 由 CI 打包上传。
-
----
-
-## 动手：跑一个 workflow
-
-1. 打开 DolphinScheduler：`http://dolphinscheduler.bbt.sspu.edu.cn/dolphinscheduler`，用学生账号 `student-<id>` 登录。
-2. 左上角切到项目 `db-course-<id>`。
-3. 工作流定义页找到 `crowd-compute`，点运行。
-4. 等 2~5 分钟，状态变成功。
-5. 这个 job 会从 Hive `<id>_dws` 读数据，算出人群包，写到 MySQL `t_crowd_meta` 和 HBase `<id>_packet`。
+你不需要在 VM 上部署任何东西：本地改完代码后运行 `bash deploy/native/sync.sh`，再在 N1 上运行 `bash ~/db-course/deploy/native/build.sh`。
 
 ---
 
-## 动手：看数据、切后端
+## 动手：跑一个作业脚本
 
-1. 打开广告后台：`http://test3.bbt.sspu.edu.cn`
-2. 顶栏「我的ID」填你的学号，回车。
-3. 进「广告管理」或「数据看板」，看到的人群包就是你的数据。
-4. 顶栏右上角有个后端切换器（默认显示 `HBase ⚡`），点一下，换成 `MySQL`，刷新页面。
-5. 看延迟数字变了——同一个查询，换一个数据库后端，延迟差了一个量级。后续实验就是在不同场景下反复做这件事。
+1. 在 N1 上运行：`bash ~/db-course/scripts/jobs/crowd-compute-crowd_compute.sh`
+2. 或者运行全链路：`bash ~/db-course/scripts/run-all.sh`
+3. 等 2~5 分钟，作业完成。
+4. 该作业从 Hive `dws` 读数据，算出人群包，写到 MySQL `t_crowd_meta` 和 HBase `crowd:crowd_packet`。
 
 ---
+
+## 动手：看数据
+
+1. 打开广告后台：`http://192.168.122.31:8083`
+2. 进「广告管理」或「数据看板」，看到的人群包就是 pipeline 产出的固定数据。
+3. 本版本固定使用 HBase + Neo4j + MongoDB，没有后端切换器。
 
 ## 思考
 

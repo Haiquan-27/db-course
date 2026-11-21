@@ -37,7 +37,6 @@ object DwdJob {
     val mysqlUrl = parsedArgs.getOrElse("--mysql-url", "")
     val mysqlUser = parsedArgs.getOrElse("--mysql-user", "root")
     val mysqlPass = parsedArgs.getOrElse("--mysql-password", "root")
-    val studentId = parsedArgs.getOrElse("--student-id", "")
     val jobStartMs = System.currentTimeMillis()
 
     val spark = SparkSession.builder()
@@ -86,7 +85,6 @@ object DwdJob {
       // Step 5: 记录运行统计（失败不致命）
       val durationMs = System.currentTimeMillis() - jobStartMs
       val summary = JobRunStatsWriter.summaryJson(
-        "student_id" -> studentId,
         "ods_table" -> s"$odsDb.$odsTable",
         "dwd_table" -> s"$dwdDb.$dwdTable",
         "input_rows" -> inputCount.toString,

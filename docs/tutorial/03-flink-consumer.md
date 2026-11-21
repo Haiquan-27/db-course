@@ -2,9 +2,9 @@
 
 这个实验从零写一条 Flink 流式 ETL job。给你一份 I/O 规格（输入是什么、输出写到哪里、字段长什么样），你在一个 fork 里照着规格写出反序列化、富化、落盘几个核心算子。仓库里的真实作业（`db-course-flink`）是参考答案，先自己写，写完再对照。
 
-写完后在 DolphinScheduler 运行 `flink-streaming-etl` workflow，看实时层怎么把埋点事件秒级落到 HDFS。
+写完后在 N1 上运行 `scripts/jobs/flink-streaming-etl-submit_flink_etl_job.sh`，看实时层怎么把埋点事件秒级落到 HDFS。
 
-埋点事件从共享 Kafka `track-raw`（JSON 文本）流入 → 你的 Flink job 清洗 + 富化 → 同时落到 HDFS 的独立 JSON 目录（**不是** `init-hive-tables` 建的 ORC ODS 表 LOCATION）、共享 Kafka `track-clean`、Redis、MySQL（共享 `db_course_dining`）。完整链路见 [数据流全景](../architecture/data-flow.md)。
+埋点事件从Kafka `track-raw`（JSON 文本）流入 → 你的 Flink job 清洗 + 富化 → 同时落到 HDFS 的独立 JSON 目录（**不是** `init-hive-tables` 建的 ORC ODS 表 LOCATION）、Kafka `track-clean`、Redis、MySQL（`db_course_dining`）。完整链路见 [数据流全景](../architecture/data-flow.md)。
 
 ---
 
@@ -13,14 +13,14 @@
 你要做的事：
 
 - 按规格从零写一个 Flink 流式 job 的核心骨架：Kafka Source、富化 map、JSON 流式 Sink。
-- 把作业交给 DolphinScheduler（CI 已自动打包），在公用 YARN 上跑起来。
+- 运行 `scripts/jobs/flink-streaming-etl-submit_flink_etl_job.sh`，作业提交到本集群 Flink（N2:8081）。
 - 用 Hive 和 `kafka-console-consumer` 验证四路输出都对。
 
 不需要你做的：
 
-- 不部署 Flink 集群（跑在公用 YARN `10.100.1.114:8032`，没有常驻 8081）。
+- 不部署 Flink 集群（跑在公用 YARN `n1:8032`，没有常驻 8081）。
 - 不打 jar（CI 自动打包上传到 DS，你只写代码 + push）。
-- 不写 `flink run` 命令（DS workflow 已配好提交参数）。
+- 不写 `flink run` 命令（DS 作业脚本 已配好提交参数）。
 
 这是 Lambda 架构的实时层：数据来一条处理一条、秒级落盘，给下游低延迟查询。实验 4（Spark ODS）是批层，凌晨一次性读 ODS 全天数据做重计算。两层都写 HDFS，但延迟、语义、复杂度完全不同——后面会直观对比。
 
@@ -28,7 +28,7 @@
 
 ## 输入 spec
 
-Kafka topic `track-raw`（**共享**，16 分区）。所有学生消费同一条流，用消费组 `flink-track-etl-<id>` 隔离进度。消息由 System A 的点餐前端经 Logback 日志 → Flume 推入。每条消息是一行 JSON 文本。
+Kafka topic `track-raw`（2 分区）。单实例使用固定消费组 `flink-track-etl`。消息由 System A 的点餐前端经 Logback 日志 → Flume 推入。每条消息是一行 JSON 文本。
 
 TrackEvent 字段（21 个）：
 
@@ -73,11 +73,11 @@ TrackEvent 字段（21 个）：
 
 | # | 输出方向 | 目标 | 格式 / 语义 |
 |---|----------|------|-------------|
-| 1 | HDFS | `/db-course/<id>/warehouse/ods/track_event/` | JSON 文本流式文件，按 `yyyyMMdd/HH` 两级目录分桶（如 `20260629/14/`，目录名不带 `dt=`/`hour=` 前缀）。这是 Flink 自己的落盘目录，**不是** `init-hive-tables` 里 `<id>_ods.ods_track_event` 的 LOCATION（那张表是 ORC，位于 `/user/hive/warehouse/<id>_ods.db/...`）；若要让 Hive 直接读这里，需要另建 TEXTFILE/JSON SerDe 外部表，见文末“已知差异”。 |
-| 2 | Kafka | 共享 topic `track-clean`（8 分区） | 清洗富化后的 TrackEvent JSON，供下游（风控、推荐实时召回）订阅消费。 |
-| 3 | Redis | key `track:counter:total:<id>:<dt>` 等 | 实时计数器（日 PV/UV、事件类型计数）。key 带 `<id>` 前缀避免多学生共用 Redis 互相覆盖。 |
-| 4 | MySQL | 共享 `db_course_dining.t_heatmap_grid`、`t_heatmap_element` | 5 分钟窗口聚合的点击热力图（按 `dt|page_url|grid_x|grid_y` keyBy + timeWindow）。 |
-| 5 | MySQL | 共享 `db_course_dining.t_track_stats_daily` | 5 分钟窗口聚合的日维统计（按 `dt|page_url|event_type` keyBy + timeWindow）。 |
+| 1 | HDFS | `/db-course//warehouse/ods/track_event/` | JSON 文本流式文件，按 `yyyyMMdd/HH` 两级目录分桶（如 `20260629/14/`，目录名不带 `dt=`/`hour=` 前缀）。这是 Flink 自己的落盘目录，**不是** `init-hive-tables` 里 `_ods.ods_track_event` 的 LOCATION（那张表是 ORC，位于 `/user/hive/warehouse/_ods.db/...`）；若要让 Hive 直接读这里，需要另建 TEXTFILE/JSON SerDe 外部表，见文末“已知差异”。 |
+| 2 | Kafka | topic `track-clean`（2 分区） | 清洗富化后的 TrackEvent JSON，供下游（风控、推荐实时召回）订阅消费。 |
+| 3 | Redis | key `track:counter:total:<dt>` 等 | 实时计数器（日 PV/UV、事件类型计数）。 |
+| 4 | MySQL | `db_course_dining.t_heatmap_grid`、`t_heatmap_element` | 5 分钟窗口聚合的点击热力图（按 `dt|page_url|grid_x|grid_y` keyBy + timeWindow）。 |
+| 5 | MySQL | `db_course_dining.t_track_stats_daily` | 5 分钟窗口聚合的日维统计（按 `dt|page_url|event_type` keyBy + timeWindow）。 |
 
 HDFS 那路用于流式落盘和排查（JSON 文本、按 checkpoint 提交文件）；它**不是**批处理链路的 ODS 输入——实验 4 的 `KafkaToOdsJob` 会从 Kafka 重新消费并写 16 列 ORC 表，两条路并列而不是上下游。其他四路是实时副产物，给实时看板/风控用。
 
@@ -92,7 +92,7 @@ HDFS 那路用于流式落盘和排查（JSON 文本、按 checkpoint 提交文�
 - 用老式 `FlinkKafkaConsumer<TrackEvent>`，不是新版 `KafkaSource` builder API。
 - 自定义 `TrackEventDeserializationSchema implements KafkaDeserializationSchema<TrackEvent>`：把 Kafka 的 `byte[]` 用 Jackson `ObjectMapper`（注册 `JavaTimeModule` 处理 `LocalDateTime`、关闭 `FAIL_ON_UNKNOWN_PROPERTIES`）反序列化成 `TrackEvent`。
 - JSON 解析失败时返回 `null` 静默跳过，不要让作业崩溃——流式作业一崩，整条管道的实时性就断了。
-- Kafka 参数：`bootstrap.servers` 用公用集群 FQDN `kafka-svc.bigdata-infra-mxk.svc.sspu.local:9092`；`group.id` 用 `flink-track-etl-<id>`；`auto.offset.reset=latest`。
+- Kafka 参数：`bootstrap.servers` 用公用集群 FQDN `n2:9092`；`group.id` 用 `flink-track-etl`；`auto.offset.reset=latest`。
 
 ### 2. 富化 map：补齐缺失字段
 
@@ -123,12 +123,11 @@ env.getCheckpointConfig().enableExternalizedCheckpoints(
 
 ### 5. 其他三路 Sink（思路）
 
-- Kafka 共享 `track-clean`：`FlinkKafkaProducer<TrackEvent>` + `TrackEventSerializationSchema`（把 `TrackEvent` 序列化为 JSON `byte[]`）。
-- Redis 计数器：自定义 `RedisCounterSink extends RichSinkFunction`，`invoke` 里 `INCR` 对应 key。学生 ID 通过 `--student-id` 参数注入到 key 前缀。
+- Kafka `track-clean`：`FlinkKafkaProducer<TrackEvent>` + `TrackEventSerializationSchema`（把 `TrackEvent` 序列化为 JSON `byte[]`）。
+- Redis 计数器：自定义 `RedisCounterSink extends RichSinkFunction`，`invoke` 里 `INCR` 对应固定 key。
 - MySQL 两张表：5 分钟 `timeWindow` 聚合后用自定义 `MysqlHeatmapSink` / `MysqlStatsSink`（JDBC `upsert`）。
 
-版本说明：`db-course-flink/pom.xml` 的 `<flink.version>` 和 `deploy/k8s/infra/Dockerfile.flink-hadoop` 的 `FROM flink:1.13.6-...` 都是 1.13.6，`deploy/k8s/infra/flink-deploy.yaml` 用的镜像也是 `1.13.6-p3`。老式 `FlinkKafkaConsumer` 在 1.13.x 仍可用。
-> 已知差异：根 `pom.xml` 的 `<flink.version>` 和 `deploy/helm/db-course/values.yaml` 的 `image.flink` 仍写 1.12.7，是未同步的旧值；实际 Flink 模块编译以 `db-course-flink/pom.xml` 的 1.13.6 为准。
+版本说明：`db-course-flink/pom.xml` 的 `<flink.version>` 是 1.13.6，N2 上直接安装的 Flink 运行时也是 1.13.6。老式 `FlinkKafkaConsumer` 在 1.13.x 仍可用。
 
 ### 思考题
 
@@ -147,7 +146,7 @@ env.getCheckpointConfig().enableExternalizedCheckpoints(
 - `db-course-flink/src/main/java/com/db/course/flink/EnrichmentFunction.java`（富化）
 - `db-course-flink/src/main/java/com/db/course/flink/utils/Ip2CityResolver.java`、`UserAgentParser.java`（富化依赖）
 
-提交作业的 main class 是 `com.db.course.flink.TrackEventEtlJob`（pom 的 `shade` 插件已配）。运行参数：`--topic track-raw`、`--sink-topic track-clean`、`--output-path hdfs://10.100.1.114:9000/db-course/<id>/warehouse/ods/track_event`、`--student-id <id>`、`--mysql-url jdbc:mysql://mysql-svc.bigdata-infra-mxk.svc.sspu.local:3306/db_course_dining...`。
+提交作业的 main class 是 `com.db.course.flink.TrackEventEtlJob`（pom 的 `shade` 插件已配）。运行参数：`--topic track-raw`、`--sink-topic track-clean`、`--output-path hdfs://n1:9000/db-course//warehouse/ods/track_event`、`--request-id `、`--mysql-url jdbc:mysql://n1:3306/db_course_dining...`。
 
 ---
 
@@ -159,7 +158,7 @@ env.getCheckpointConfig().enableExternalizedCheckpoints(
 
 - Flink WebUI：job 状态在 `RUNNING → RESTARTING → RUNNING` 之间抖，`numRestarts` 持续涨。
 - JM 日志：`java.sql.BatchUpdateException: Deadlock found when trying to get lock; try restarting transaction`，紧接着 `RestartPipelinedRegionFailoverStrategy: 48 tasks should be restarted`。
-- HDFS：`/db-course/<id>/warehouse/ods/track_event/<yyyymmdd>/<HH>/` 下几百上千个 `.part-{subtask}-{attempt}.inprogress.*` 隐藏文件，**0 个正式 `part-` 文件**（下游 Hive/Spark 读不到）。
+- HDFS：`/db-course//warehouse/ods/track_event/<yyyymmdd>/<HH>/` 下几百上千个 `.part-{subtask}-{attempt}.inprogress.*` 隐藏文件，**0 个正式 `part-` 文件**（下游 Hive/Spark 读不到）。
 - MySQL：`t_heatmap_grid` / `t_track_stats_daily` 不增长；Flink 两个 window 算子持续 `write=0`。
 
 ### 根因：一个 sink 抛异常 = 整图重启
@@ -206,15 +205,15 @@ if (batch.size() >= BATCH_SIZE) {
 
 ## 运行与验证
 
-### 在 DolphinScheduler 运行
+### 在 原生脚本 运行
 
-1. 打开 DS：`http://dolphinscheduler.bbt.sspu.edu.cn/dolphinscheduler`
-2. 进入你的项目 `db-course-<id>`，找 workflow `flink-streaming-etl`。
-3. 点运行。DS 通过公用 YARN 提交作业，`topic` / `sink-topic` / `output-path` / `student-id` 参数已自动配好。
+1. 在 N1 上运行 `bash ~/db-course/scripts/jobs/flink-streaming-etl-submit_flink_etl_job.sh`
+2. 进入你的原生部署 `~/db-course`，找 作业脚本 `flink-streaming-etl`。
+3. 脚本通过 N2 的 Flink REST（`:8081`）提交作业，`topic` / `sink-topic` / `output-path` 等参数已配好。
 
 ### 观察 Flink WebUI
 
-Flink 跑在公用 YARN，没有常驻 8081。在 YARN RM WebUI（`http://10.100.1.114:8088`）的 Applications 列表里找到本作业的 `application_<ts>_<seq>`，点 Tracking URL 进 ApplicationMaster，重点看：
+Flink 跑在公用 YARN，没有常驻 8081。在 YARN RM WebUI（`http://192.168.122.31:8088`）的 Applications 列表里找到本作业的 `application_<ts>_<seq>`，点 Tracking URL 进 ApplicationMaster，重点看：
 
 - `Kafka Source` 算子的 Records/sec（实时吞吐）。
 - Checkpoints tab：每 2 分钟一次，成功率与耗时。
@@ -224,17 +223,17 @@ Flink 跑在公用 YARN，没有常驻 8081。在 YARN RM WebUI（`http://10.100
 
 ```bash
 # 路 1：HDFS 落盘（每行是一条 JSON 文本）
-hdfs dfs -ls /db-course/<id>/warehouse/ods/track_event/
-hdfs dfs -cat /db-course/<id>/warehouse/ods/track_event/20260629/14/.part-* | head -3
+hdfs dfs -ls /db-course//warehouse/ods/track_event/
+hdfs dfs -cat /db-course//warehouse/ods/track_event/20260629/14/.part-* | head -3
 
-# 路 2：Kafka track-clean（共享）
-kafka-console-consumer.sh --bootstrap-server kafka-svc.bigdata-infra-mxk.svc.sspu.local:9092 \
+# 路 2：Kafka track-clean
+kafka-console-consumer.sh --bootstrap-server n2:9092 \
   --topic track-clean --from-beginning --max-messages 5
 
 # 路 3：Redis 计数
-redis-cli -h <redis-host> GET track:counter:total:<id>:20260629
+redis-cli -h <redis-host> GET track:counter:total::20260629
 
-# 路 4+5：MySQL 两张表（共享 db_course_dining）
+# 路 4+5：MySQL 两张表（db_course_dining）
 mysql -h <mysql-host> -u <user> -p db_course_dining \
   -e "SELECT dt, page_url, click_count FROM t_heatmap_grid ORDER BY click_count DESC LIMIT 5;
       SELECT dt, event_type, cnt FROM t_track_stats_daily WHERE dt='20260629' LIMIT 10;"
@@ -270,7 +269,7 @@ hive -e "
 
 | 指标 | 看哪里 | 期待现象 |
 |------|--------|----------|
-| 实时吞吐 | Flink WebUI Kafka Source Records/sec | 单分区数千 QPS，并行度 = 16 分区 |
+| 实时吞吐 | Flink WebUI Kafka Source Records/sec | 单分区数千 QPS，并行度 = 2 |
 | 端到端延迟 | Kafka 新消息 → HDFS part 文件出现 | 秒级（流式 vs 批处理本质差异） |
 | checkpoint | Flink WebUI Checkpoints tab | 每 120s 成功一次，取消作业后 checkpoint 保留 |
 | 4 路一致性 | 上面验证命令 | 同一段时间窗口内，4 路的记录数应该相等 |

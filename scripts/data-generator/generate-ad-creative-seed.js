@@ -8,7 +8,7 @@
  *
  * Usage:
  *   node generate-ad-creative-seed.js --output ./seed_sql/ad_creatives.jsonl
- *   # Then load: mongoimport --host mongodb-svc --db db_course_crowd --collection ad_creatives --file ad_creatives.jsonl
+ *   # Then load: mongoimport --host n3 --db db_course_crowd --collection ad_creatives --file ad_creatives.jsonl
  */
 
 import fs from 'node:fs';

@@ -1,0 +1,16 @@
+[Unit]
+Description=DB Course crowd-api
+After=network-online.target mysql.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=admin1
+Environment=JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64
+Environment=SPRING_PROFILES_ACTIVE=prod
+ExecStart=/usr/lib/jvm/java-17-openjdk-amd64/bin/java -Xmx384m -Xms384m -jar /opt/db-course/jars/db-course-crowd-1.0.0.jar
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

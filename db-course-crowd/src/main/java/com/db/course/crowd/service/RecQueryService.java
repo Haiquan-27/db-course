@@ -26,6 +26,6 @@ public interface RecQueryService {
      */
     List<RecommendationVO> getRecommendations(String userId, int limit, String city, String mealTime);
 
-    /** Get the backend name for benchmarking/metrics. */
+    /** Get the storage backend name for metrics. */
     String getBackendName();
 }

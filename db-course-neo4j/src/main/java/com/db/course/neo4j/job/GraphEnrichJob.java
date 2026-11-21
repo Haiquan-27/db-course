@@ -51,11 +51,11 @@ public class GraphEnrichJob {
     public static void main(String[] args) {
         Map<String, String> params = parseArgs(args);
 
-        String neo4jUri = params.getOrDefault("--neo4j-uri", "bolt://graphdb-svc:7687");
+        String neo4jUri = params.getOrDefault("--neo4j-uri", "bolt://n3:7687");
         String neo4jUser = params.getOrDefault("--neo4j-user", "neo4j");
         String neo4jPassword = params.getOrDefault("--neo4j-password", "password");
         String mysqlUrl = params.getOrDefault("--mysql-url",
-                "jdbc:mysql://mysql-svc:3306/db_course?useSSL=false&serverTimezone=Asia/Shanghai");
+                "jdbc:mysql://n1:3306/db_course_dining?useSSL=false&serverTimezone=Asia/Shanghai");
         String mysqlUser = params.getOrDefault("--mysql-user", "root");
         String mysqlPassword = params.getOrDefault("--mysql-password", "root");
 

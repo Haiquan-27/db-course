@@ -8,7 +8,7 @@
  *   API call → events.log → Flume → Kafka → Flink
  *
  * Usage:
- *   node realtime-generator.js --api-base http://localhost:8080
+ *   node realtime-generator.js --api-base http://n1:8080
  *   node realtime-generator.js --api-base http://dining-api:8080 --concurrency 20 --qps 30
  *   node realtime-generator.js --api-base http://dining-api:8080 --sim-users 200 --anonymous-ratio 0.4
  */
@@ -198,18 +198,9 @@ class UserSession {
 // ─────────────────────────────────────────────────────────────────────────────
 
 class ApiClient {
-  constructor(baseURL, logger, studentId = '') {
+  constructor(baseURL, logger) {
     this.logger = logger;
-    // NOTE: do NOT pass X-Student-Id via axios.create({headers}) — that value is
-    // frozen into the create-time config and shadows later defaults.headers.common
-    // mutations, breaking setStudentId(). Set it on defaults.headers.common right
-    // after create so runtime changes propagate. Per-request `headers` (e.g.
-    // session.authHeaders) merge without clobbering common keys.
     this.http = axios.create({ baseURL, timeout: 15000 });
-    this.http.defaults.headers.common['X-Student-Id'] = studentId || '';
-  }
-  setStudentId(sid) {
-    this.http.defaults.headers.common['X-Student-Id'] = sid || '';
   }
 
   async _get(path, params, session) {
@@ -756,21 +747,20 @@ class TokenBucket {
 
 class RealtimeSimulator {
   constructor(opts) {
-    this.apiBase = opts.apiBase || 'http://localhost:8080';
+    this.apiBase = opts.apiBase || 'http://n1:8080';
     this.concurrency = opts.concurrency || 10;
     this.qps = opts.qps || 20;
     this.simUsers = opts.simUsers || 100;
     this.anonymousRatio = opts.anonymousRatio ?? 0.99;
-    this.studentId = opts.studentId || '';
     this.adminPort = opts.adminPort || 0;
     // 保底流量下限（凌晨等冷门时段的有效权重地板）
     this.minWeight = Math.max(0, Math.min(1, opts.minWeight != null ? opts.minWeight : MIN_HOURLY_WEIGHT_DEFAULT));
-    this.mysqlHost = opts.mysqlHost || 'mysql-svc';
+    this.mysqlHost = opts.mysqlHost || 'n1';
     this.mysqlPort = opts.mysqlPort || 3306;
     this.mysqlUser = opts.mysqlUser || 'root';
     this.mysqlPassword = opts.mysqlPassword || 'dbcourse123';
 
-    this.api = new ApiClient(this.apiBase, console, this.studentId);
+    this.api = new ApiClient(this.apiBase, console);
     this.bucket = new TokenBucket(this.qps);
     this.sessions = [];
     this.restaurants = [];
@@ -792,7 +782,6 @@ class RealtimeSimulator {
     console.log(`  Max QPS:      ${chalk.cyan(this.qps)}`);
     console.log(`  Sim users:    ${chalk.cyan(this.simUsers)}`);
     console.log(`  Anon ratio:   ${chalk.cyan(`${(this.anonymousRatio * 100).toFixed(0)}%`)}`);
-    console.log(`  Student-Id:   ${chalk.cyan(this.studentId || '(none)')}`);
     console.log(`  Min weight:   ${chalk.cyan(this.minWeight)} ${chalk.gray('(凌晨保底有效权重地板)')}`);
     if (this.adminPort > 0) console.log(`  Admin port:   ${chalk.cyan(this.adminPort)}\n`);
 
@@ -851,7 +840,6 @@ class RealtimeSimulator {
   /** Admin /stop: workerLoop checks this.running and exits. */
   stop() { this.running = false; }
 
-  setStudentId(sid) { this.studentId = sid; this.api.setStudentId(sid); }
 
   setQps(q) { this.qps = q; this.bucket = new TokenBucket(q); }
 
@@ -866,7 +854,6 @@ class RealtimeSimulator {
       apiCalls: eng.apiCalls ?? 0,
       orders: eng.orders ?? 0,
       errors: eng.errors ?? this.stats.errors,
-      studentId: this.studentId,
       remainingSec: remainingSec(this.stopAt),
       minWeight: this.minWeight,
       hourWeight: Math.max(HOURLY_WEIGHTS[new Date().getHours()] ?? 0, this.minWeight),
@@ -1115,16 +1102,15 @@ function main() {
   program
     .name('realtime-generator')
     .description('Continuous real-user behavior simulator for db-course dining platform')
-    .option('--api-base <url>', 'Dining API base URL', 'http://localhost:8080')
+    .option('--api-base <url>', 'Dining API base URL', 'http://n1:8080')
     .option('--concurrency <n>', 'Max concurrent user sessions', '10')
     .option('--qps <n>', 'Max requests per second', '20')
     .option('--sim-users <n>', 'Number of simulator users to register', '100')
     .option('--anonymous-ratio <r>', 'Ratio of anonymous sessions (0-1)', '0.3')
-    .option('--mysql-host <host>', 'MySQL host for restaurant data', 'mysql-svc')
+    .option('--mysql-host <host>', 'MySQL host for restaurant data', 'n1')
     .option('--mysql-port <port>', 'MySQL port', '3306')
     .option('--mysql-user <user>', 'MySQL user', 'root')
     .option('--mysql-password <pwd>', 'MySQL password', 'dbcourse123')
-    .option('--student-id <id>', 'X-Student-Id header value (which student to stress)', '')
     .option('--min-weight <f>', '保底流量：每小时有效权重下限（凌晨冷门时段地板，0-1）', '0.15')
     .option('--admin-port <port>', 'Enable admin API server on this port (0=off)', '0')
     .parse(process.argv);
@@ -1142,7 +1128,6 @@ function main() {
     mysqlPort: parseInt(opts.mysqlPort),
     mysqlUser: opts.mysqlUser,
     mysqlPassword: opts.mysqlPassword,
-    studentId: opts.studentId,
     minWeight: parseFloat(opts.minWeight),
     adminPort,
   });

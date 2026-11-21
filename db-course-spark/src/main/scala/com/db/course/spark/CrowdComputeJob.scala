@@ -61,9 +61,6 @@ object CrowdComputeJob {
       "jdbc:mysql://localhost:3306/db_course?useSSL=false&serverTimezone=Asia/Shanghai")
     val mysqlUser = parsedArgs.getOrElse("--mysql-user", "root")
     val mysqlPass = parsedArgs.getOrElse("--mysql-password", "root")
-    // student id is carried for logging/identification only; database isolation
-    // is by db name in --mysql-url (db_course_crowd_<id>). No student_id column.
-    val studentId = parsedArgs.getOrElse("--student-id", "")
     val jobStartMs = System.currentTimeMillis()
 
     // derandomize: 4 hex chars for crowd ID
@@ -316,7 +313,6 @@ object CrowdComputeJob {
       // =====================================================================
       val durationMs = System.currentTimeMillis() - jobStartMs
       val summary = JobRunStatsWriter.summaryJson(
-        "student_id" -> studentId,
         "crowd_types" -> crowdResults.size,
         "hive_db" -> adsDb,
         "hbase_table" -> hbaseNsTable,
@@ -497,8 +493,8 @@ object CrowdComputeJob {
     // Write to Hive ads_crowd_packet using SQL INSERT OVERWRITE (column NAME matching,
     // not positional like insertInto). The allCrowds DataFrame carries a
     // freshness_score column that the deployed t01_ads.ads_crowd_packet table (see
-    // scripts/dolphinscheduler-orchestrate.py init DDL) does NOT have (the shared
-    // `ads` database table does, but per-student tables do not). Positional
+    // scripts/jobs/init-hive-tables) does NOT have (the shared
+    // `ads` database table does, but target tables may not). Positional
     // insertInto would therefore raise INSERT_COLUMN_ARITY_MISMATCH.TOO_MANY_DATA_COLUMNS.
     // SELECT projects exactly the 6 table non-partition columns (in table order) + dt.
     println(s"[CrowdComputeJob] Writing to ${adsDb}.ads_crowd_packet via INSERT OVERWRITE for dt=$dt")
@@ -712,7 +708,7 @@ object CrowdComputeJob {
    * empty table the query returns in milliseconds and the "MySQL vs HBase"
    * comparison has no teaching value. By backfilling one row per matched user
    * (mirroring what HBase/Hive received), large crowds produce real big-table
-   * pagination latency -- the slow path students are meant to observe.
+   * pagination latency -- the slow path to observe.
    *
    * Strategy:
    *   - INSERT IGNORE INTO t_crowd_user (crowd_id, user_id, device_id, tags, add_time)

@@ -14,7 +14,7 @@ import java.util.concurrent.TimeUnit;
  * Cache service for crowd packet exports.
  * <p>
  * Compresses crowd user lists with Gzip and stores them in Redis with a 30-minute TTL.
- * The warmup method is called by the CrowdController or by the DolphinScheduler
+ * The warmup method is called by the CrowdController or the batch pipeline
  * scheduled task after batch computation completes.
  */
 @Slf4j

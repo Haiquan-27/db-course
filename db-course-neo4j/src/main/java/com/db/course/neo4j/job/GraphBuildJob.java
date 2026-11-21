@@ -31,7 +31,7 @@ import java.util.stream.Collectors;
  * GraphBuildJob — Full Neo4j graph construction from MySQL source data.
  *
  * <p>This is the main class for the {@code neo4j-graph-build.jar} invoked by
- * DolphinScheduler in the daily batch pipeline. It reads business data from
+ * the daily batch pipeline. It reads business data from
  * MySQL and constructs the complete Neo4j graph model defined in the design
  * spec (section 4.4).
  *
@@ -849,7 +849,7 @@ public class GraphBuildJob {
      * </pre>
      *
      * <p>Failures here are non-fatal — Neo4j remains the source of truth. We
-     * only emit a {@code warn} so the daily DolphinScheduler run keeps going.
+     * only emit a {@code warn} so the daily batch run keeps going.
      */
     private void phase9MirrorEdgesToMysqlGraph() {
         log.info("=== Phase 9: Mirroring graph edges into MySQL t_user_graph_edge ===");
