@@ -15,6 +15,8 @@ public class WebMvcConfig implements WebMvcConfigurer {
         registry.addMapping("/api/**")
                 .allowedOriginPatterns(
                         "http://localhost:*",
+                        "http://192.168.122.*",
+                        "https://192.168.122.*",
                         "http://ad.cdp.bbt.sspu.edu.cn",
                         "https://ad.cdp.bbt.sspu.edu.cn",
                         "http://dine.cdp.bbt.sspu.edu.cn",
