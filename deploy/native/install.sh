@@ -54,7 +54,7 @@ remote n2 'cd ~ && [ -d kafka ] || (tar -xzf downloads/kafka_2.13-3.6.1.tgz && m
 remote n2 'cd ~ && [ -d hbase ] || (tar -xzf downloads/hbase-2.5.5-bin.tar.gz && mv hbase-2.5.5 hbase)'
 remote n2 'cd ~ && [ -d flink ] || (tar -xzf downloads/flink-1.13.6-bin-scala_2.12.tgz && mv flink-1.13.6 flink)'
 remote n3 'cd ~ && [ -d hbase ] || (tar -xzf downloads/hbase-2.5.5-bin.tar.gz && mv hbase-2.5.5 hbase)'
-if remote n3 '[ -s ~/downloads/neo4j-community-5.26.0-unix.tar.gz ]'; then
+if remote n3 '[ "$(stat -c %s ~/downloads/neo4j-community-5.26.0-unix.tar.gz 2>/dev/null || echo 0)" = 158822080 ]'; then
   remote n3 'cd ~ && [ -d neo4j ] || (tar -xzf downloads/neo4j-community-5.26.0-unix.tar.gz && mv neo4j-community-5.26.0 neo4j)'
 fi
 remote n3 'cd ~ && [ -d mongodb ] || (tar -xzf downloads/mongodb-linux-x86_64-ubuntu2004-6.0.14.tgz && mv mongodb-linux-x86_64-ubuntu2004-6.0.14 mongodb)'
