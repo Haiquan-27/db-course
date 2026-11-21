@@ -15,7 +15,7 @@
  */
 
 import { Kafka, CompressionTypes } from 'kafkajs';
-import net from 'node:net';
+import mysql from 'mysql2/promise';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Constants
@@ -63,8 +63,8 @@ export class KafkaWorker {
     /** @type {import('kafkajs').Producer|null} */
     this.producer = null;
 
-    /** @type {import('net').Socket|null} MySQL connection via TCP */
-    this.mysqlConn = null;
+    /** @type {import('mysql2/promise').Pool|null} MySQL connection pool */
+    this.mysqlPool = null;
 
     /** Buffered Kafka messages */
     this.kafkaBuffer = [];
@@ -114,9 +114,9 @@ export class KafkaWorker {
       await this.producer.disconnect();
       this.logger.info(`[Worker ${this.workerId}] Kafka producer disconnected`);
     }
-    if (this.mysqlConn) {
-      this.mysqlConn.destroy();
-      this.logger.info(`[Worker ${this.workerId}] MySQL connection closed`);
+    if (this.mysqlPool) {
+      await this.mysqlPool.end();
+      this.logger.info(`[Worker ${this.workerId}] MySQL pool closed`);
     }
   }
 
@@ -224,9 +224,20 @@ export class KafkaWorker {
   // ─── MySQL ───────────────────────────────────────────────────────────────
 
   async _initMysql() {
-    // Use a simple TCP socket to send MySQL protocol directly.
-    // For bulk inserts, we'll use the mysql CLI via child_process for reliability.
-    // This avoids needing a mysql client library.
+    // mysql2 is already a dependency of the data generator (used by inject-data.js).
+    // Insert events into t_track_event so the realtime event-trend dashboard has
+    // a real source; Kafka remains the primary path for the batch pipeline.
+    this.mysqlPool = mysql.createPool({
+      host: this.mysqlHost,
+      port: Number(this.mysqlPort) || 3306,
+      user: this.mysqlUser,
+      password: this.mysqlPassword,
+      database: this.mysqlDatabase,
+      waitForConnections: true,
+      connectionLimit: 3,
+      queueLimit: 0
+    });
+    await this.mysqlPool.query('SELECT 1');
     this._mysqlReady = true;
   }
 
@@ -243,22 +254,18 @@ export class KafkaWorker {
   }
 
   async _flushMysql() {
-    if (!this.mysqlBuffer.length || !this.writeMysql) return;
+    if (!this.mysqlBuffer.length || !this.writeMysql || !this.mysqlPool) return;
 
     const rows = this.mysqlBuffer.splice(0);
-    // Write to a temp file and use mysql CLI for bulk load
-    // This is more reliable than trying to implement MySQL protocol
-    const mysqlCmd = `mysql -h${this.mysqlHost} -P${this.mysqlPort} -u${this.mysqlUser} -p${this.mysqlPassword} ${this.mysqlDatabase}`;
-
-    // For now, accumulate SQL and write at the end
-    // In production, we'd pipe to mysql CLI, but for simplicity we buffer
-    if (!this._mysqlSqlChunks) this._mysqlSqlChunks = [];
-    this._mysqlSqlChunks.push(
+    const sql =
       'INSERT IGNORE INTO t_track_event (event_id,device_id,user_id,event_type,page_url,element_id,restaurant_id,duration_ms,city,district,device_type,os_type,extra_data,event_time) VALUES\n' +
-      rows.join(',\n') + ';\n'
-    );
-
-    this.totalSent += 0; // Already counted in Kafka
+      rows.join(',\n');
+    try {
+      await this.mysqlPool.query(sql);
+    } catch (err) {
+      this.logger.error(`[Worker ${this.workerId}] MySQL insert failed (${rows.length} rows): ${err.message}`);
+      throw err;
+    }
   }
 
   /**

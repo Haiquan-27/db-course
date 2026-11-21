@@ -155,13 +155,27 @@ const statsLoading = ref(false)
 const pageStats = ref([])
 const overviewStats = ref({})
 
-// Init default date range: last 30 days (covers typical data availability)
-const now = new Date()
-const endDate = new Date(now)
-endDate.setDate(endDate.getDate() + 1)
-const startDate = new Date(now)
-startDate.setDate(startDate.getDate() - 30)
-dateRange.value = [startDate.toISOString().slice(0, 10), endDate.toISOString().slice(0, 10)]
+// Format a Date as YYYY-MM-DD in LOCAL time. toISOString() converts to UTC first,
+// which shifts the day backwards in UTC+8 timezones (e.g. 01:00 CST -> previous day).
+function localDate(d) {
+  const y = d.getFullYear()
+  const m = String(d.getMonth() + 1).padStart(2, '0')
+  const day = String(d.getDate()).padStart(2, '0')
+  return `${y}-${m}-${day}`
+}
+
+// Default range: last 30 days through a few days ahead. The demo generator
+// injects 3 days of data starting today, so ending at "today" hides it.
+function defaultRange() {
+  const now = new Date()
+  const startDate = new Date(now)
+  startDate.setDate(startDate.getDate() - 30)
+  const endDate = new Date(now)
+  endDate.setDate(endDate.getDate() + 7)
+  return [localDate(startDate), localDate(endDate)]
+}
+
+dateRange.value = defaultRange()
 
 const statCards = computed(() => {
   const o = overviewStats.value
@@ -263,12 +277,7 @@ function formatNumber(n) {
 }
 
 function getParams() {
-  const now = new Date()
-  const fallbackEnd = new Date(now)
-  fallbackEnd.setDate(fallbackEnd.getDate() + 1)
-  const fallbackStart = new Date(now)
-  fallbackStart.setDate(fallbackStart.getDate() - 30)
-  const [start, end] = dateRange.value.length === 2 ? dateRange.value : [fallbackStart.toISOString().slice(0, 10), fallbackEnd.toISOString().slice(0, 10)]
+  const [start, end] = dateRange.value.length === 2 ? dateRange.value : defaultRange()
   return { startDate: start, endDate: end }
 }
 

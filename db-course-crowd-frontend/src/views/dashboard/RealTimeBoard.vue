@@ -64,9 +64,18 @@
     <el-row :gutter="16" class="bottom-row">
       <el-col :span="24">
         <el-card shadow="never" class="dash-card">
-          <template #header><span>Top 10 人群包</span></template>
+          <template #header>
+            <div class="card-header">
+              <span>Top 10 人群包</span>
+              <el-select v-model="crowdUnit" size="small" style="width: 110px">
+                <el-option label="自动" value="auto" />
+                <el-option label="人" value="person" />
+                <el-option label="万" value="wan" />
+              </el-select>
+            </div>
+          </template>
           <div class="chart-area-sm">
-            <CrowdDistChart :data="topCrowds" />
+            <CrowdDistChart :data="topCrowds" :unit="crowdUnit" />
           </div>
         </el-card>
       </el-col>
@@ -120,6 +129,9 @@ const dashboardStore = useDashboardStore()
 function openGrafana() {
   window.open(getGrafanaDashboardUrl(GRAFANA_DASHBOARDS.realtimeOverview), '_blank')
 }
+
+// Unit selector for the crowd-size chart: auto / person / wan
+const crowdUnit = ref('auto')
 
 // Auto-refresh
 const autoRefresh = ref(30)

@@ -910,7 +910,7 @@ function main() {
     .option('--mode <mode>', 'Worker mode: http, playwright, or kafka', 'http')
     .option('--kafka-brokers <brokers>', 'Kafka bootstrap servers (kafka mode)', 'n2:9092')
     .option('--kafka-topic <topic>', 'Kafka topic (kafka mode)', 'track-raw')
-    .option('--no-mysql', 'Skip MySQL event insertion (kafka mode)', false)
+    .option('--no-mysql', 'Skip MySQL event insertion (kafka mode)', true)
     .option('--mysql-host <host>', 'MySQL host', 'n1')
     .option('--mysql-user <user>', 'MySQL user', 'root')
     .option('--mysql-password <pass>', 'MySQL password', process.env.MYSQL_PASSWORD || '')
