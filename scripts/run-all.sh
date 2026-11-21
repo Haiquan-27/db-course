@@ -8,6 +8,7 @@ JOBS_DIR="$(cd "$(dirname "$0")/jobs" && pwd)"
 steps=(
   data-generator-inject_business_data.sh
   init-hive-tables-init_hive.sh
+  init-hbase-tables-init_hbase.sh
   mysql-to-ods-dim-migrate_menu_item_schema.sh
   mysql-to-ods-dim-mysql_to_ods_dim.sh
   flink-streaming-etl-cancel_existing_flink_job.sh
