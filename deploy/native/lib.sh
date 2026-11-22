@@ -9,8 +9,18 @@ source "$HERE/hosts.env"
 # shellcheck disable=SC1091
 source "$REPO_ROOT/.env"
 
-ssh_cmd=(sshpass -p "$VM_PASSWORD" ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=15)
-scp_cmd=(sshpass -p "$VM_PASSWORD" scp -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null)
+# From the local machine use sshpass (password auth). From N1 there is no
+# sshpass, but N1 -> N2/N3 passwordless SSH is already configured, so fall
+# back to plain ssh/scp.
+# -n keeps ssh from consuming the caller's stdin (important when these helpers
+# are used inside a piped/heredoc script, and for parallel remote_all).
+if command -v sshpass >/dev/null 2>&1; then
+  ssh_cmd=(sshpass -p "$VM_PASSWORD" ssh -n -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=15)
+  scp_cmd=(sshpass -p "$VM_PASSWORD" scp -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null)
+else
+  ssh_cmd=(ssh -n -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=15)
+  scp_cmd=(scp -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null)
+fi
 
 # Run a command on one node: remote <n1|n2|n3> 'bash -c ...'
 # The token __SUDO_PW__ in the command is replaced with the sudo password from
