@@ -1,0 +1,134 @@
+# =============================================================================
+# Flink 月度回算提交（把一个月的事件重新"流"一遍，补上 MySQL 侧的两个聚合表）
+# =============================================================================
+# 为什么需要它：
+#   回灌的一个月数据在 Kafka 里是"存量"，而 Flink 这条流作业启动后是从 group-offsets
+#   续读的 —— 它只会算到**新**事件。于是 MySQL 里这两个由**窗口聚合**产出的表一直是空的：
+#     - db_course_dining.t_track_stats_daily（→ dining 看板 /stats/overview、/stats/pages，
+#       crowd 看板的 today_events / active_devices / event-trend）
+#     - db_course_dining.t_heatmap_grid / t_heatmap_element（→ 点击热力图页面）
+#   注意这两个 sink 是 EventTime 窗口的，所以只要让它把一个月的事件重读一遍，
+#   聚合结果会按事件的 event_time 落到**各自的 dt**上 —— 不需要改代码就能得到
+#   跨 30 天的聚合（TrackStatsAggregator/HeatmapAggregator 都是用 event_time 算 dt）。
+#
+# 两个关键参数：
+#   --start-position earliest + 新的 --group-id：忽略已提交位点，从 topic 开头重读，
+#     否则续读只会算到存量的尾部。（单独一个 group-id 也让"常规 ETL 作业"的位点
+#     不受影响，两个作业各读各的互不干扰。）
+#   -p 4：常规那份是 -p 1（单任务扛 source + 4 个 sink，实测被背压拖住）。
+#     回算要吞掉 8900 万条存量，用满 TM 的 4 个 slot。要更高就先把
+#     deploy/k8s/infra/flink-deploy.yaml 里 flink-taskmanager 的 replicas 调上去。
+#
+# 代价：track-clean 会被追加一遍（重复消息，演示用 topic，无下游依赖）；
+#       S3 上 Flink 那份非 Hive 形态的 ODS 文件会再写一份（Hive 看不见，不影响
+#       数仓 —— 真正给 Hive 用的是 Spark 的 spark-ods-load 作业）。
+#
+# 用法：
+#   kubectl apply -f deploy/k8s/flink/flink-track-etl-month.yaml
+#   kubectl -n advisor-bbt logs -f job/flink-track-etl-month
+# 提交后看进度：JM UI :8081 → Running Jobs，或 MySQL：
+#   select dt, sum(event_count) from db_course_dining.t_track_stats_daily group by dt order by dt;
+# 跑完后这个 Job 会自动 Completed（客户端 -d 提交完即退出，作业留在 Flink 集群里跑）。
+# =============================================================================
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: flink-track-etl-month
+  namespace: advisor-bbt
+  labels:
+    app: flink-submit
+    job: track-etl-month
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 600
+  template:
+    metadata:
+      labels:
+        app: flink-submit
+        job: track-etl-month
+    spec:
+      restartPolicy: Never
+      initContainers:
+        - name: fetch-app-jar
+          image: apache/hadoop:3.3.6
+          env:
+            - name: S3_ACCESS_KEY
+              valueFrom: { secretKeyRef: { name: db-course-secrets, key: s3-access-key } }
+            - name: S3_SECRET_KEY
+              valueFrom: { secretKeyRef: { name: db-course-secrets, key: s3-secret-key } }
+          command:
+            - sh
+            - -c
+            - |
+              cat > /tmp/core-site.xml <<EOF
+              <?xml version="1.0"?>
+              <configuration>
+                <property><name>fs.s3a.endpoint</name><value>http://s3.bbt.sspu.edu.cn</value></property>
+                <property><name>fs.s3a.path.style.access</name><value>true</value></property>
+                <property><name>fs.s3a.connection.ssl.enabled</name><value>false</value></property>
+                <property><name>fs.s3a.access.key</name><value>${S3_ACCESS_KEY}</value></property>
+                <property><name>fs.s3a.secret.key</name><value>${S3_SECRET_KEY}</value></property>
+              </configuration>
+              EOF
+              export HADOOP_CLASSPATH=/opt/hadoop/share/hadoop/tools/lib/*
+              hadoop --config /tmp fs -copyToLocal -f \
+                s3a://db-course/jars/db-course-flink-1.0.0.jar /app/job.jar
+          volumeMounts:
+            - name: app
+              mountPath: /app
+        - name: ensure-sink-topic
+          image: confluentinc/cp-kafka:7.5.0
+          command:
+            - bash
+            - -c
+            - /usr/bin/kafka-topics --bootstrap-server kafka-svc:9092 --create
+              --if-not-exists --topic track-clean --partitions 1 --replication-factor 1
+      containers:
+        - name: flink-submit
+          image: harbor.bbt.sspu.edu.cn/sspu/flink-hadoop:1.13.6-p3
+          command:
+            - /opt/flink/bin/flink
+            - run
+            - -d
+            - -m
+            - flink-jobmanager:8081
+            - -c
+            - com.db.course.flink.TrackEventEtlJob
+            # 用满 TM 的 slot（session 集群 taskmanager.numberOfSlots=4）
+            - -p
+            - "4"
+            - /app/job.jar
+            - --bootstrap-servers
+            - kafka-svc:9092
+            - --topic
+            - track-raw
+            - --sink-topic
+            - track-clean
+            - --output-path
+            - s3a://db-course/warehouse/ods/track_event
+            - --start-position
+            # earliest：忽略已提交位点，从 topic 开头重读整个月的存量
+            - earliest
+            - --group-id
+            # 独立的 group-id：不影响常规 flink-track-etl 作业的位点
+            - flink-track-etl-month
+            - --redis-host
+            - redis-svc
+            - --mysql-url
+            - jdbc:mysql://mysql-svc:3306/db_course_dining?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Shanghai
+            - --mysql-user
+            - root
+            - --mysql-password
+            - root
+          env:
+            - name: FLINK_HOME
+              value: /opt/flink
+          volumeMounts:
+            - name: app
+              mountPath: /app
+          resources:
+            requests: { cpu: "250m", memory: 512Mi }
+            limits: { cpu: "1", memory: 1Gi }
+      volumes:
+        - name: app
+          emptyDir: {}
