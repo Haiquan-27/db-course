@@ -1,0 +1,43 @@
+{{- if .Values.ingress.enabled }}
+{{- /*
+  Traefik IngressRoute：集群的对外入口已从 ingress-nginx 迁到 Traefik
+  （rke2-ingress-nginx-controller DaemonSet 已缩到 0，prd-traefik-live 11/11 在跑）。
+  Traefik 只吃 ingressClass=traefik 的 Ingress 和 IngressRoute CRD，不会接管
+  下面那份 networking.k8s.io/v1 Ingress（class=nginx），所以另发一份 CRD。
+  旧部署遗留的 cdp-ingress-native-* 路由（→ strategy-nginx-svc，Deployment 已不存在）
+  仍占着 test2 / api.dine.cdp / ad.cdp，这里用显式 priority 盖过它。
+*/}}
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: {{ include "db-course.release" . }}-ingressroute
+  namespace: {{ include "db-course.namespace" . }}
+  labels:
+    {{- include "db-course.labels" . | nindent 4 }}
+spec:
+  # Traefik 启动带了 --providers.kubernetescrd.ingressClass=traefik，
+  # 不写这一行 CRD 会被整个忽略（口味跟 kubernetesingress provider 一样）。
+  ingressClassName: traefik
+  entryPoints:
+    - web
+  routes:
+    {{- range $r := (list
+          (dict "host" .Values.ingress.diningHost "service" "dining-frontend-svc" "port" 80)
+          (dict "host" .Values.ingress.crowdHost  "service" "crowd-frontend-svc"  "port" 80)
+          (dict "host" (printf "api.dine.%s" .Values.ingress.baseDomain) "service" "dining-api-svc"  "port" 8080)
+          (dict "host" (printf "ad.%s" .Values.ingress.baseDomain)       "service" "crowd-api-svc"   "port" 8081)
+          (dict "host" (printf "assets.%s" .Values.ingress.baseDomain)   "service" "assets-svc"      "port" 80)) }}
+    - kind: Rule
+      match: Host(`{{ $r.host }}`) && PathPrefix(`/`)
+      priority: 1000
+      services:
+        - kind: Service
+          name: {{ $r.service }}
+          port: {{ $r.port }}
+          scheme: http
+          passHostHeader: true
+          responseForwarding:
+            flushInterval: 100ms
+          strategy: wrr
+    {{- end }}
+{{- end }}
