@@ -1,0 +1,87 @@
+# =============================================================================
+# 一个月历史回灌 —— 走**真实 HTTP**打到生产端点
+# =============================================================================
+# 为什么是"真采集"而不是造数直写 Kafka：
+#   生成器把每个用户那一天的旅程真发成 POST /api/v1/track/batch 请求，打到
+#   http://test1.bbt.sspu.edu.cn（Traefik→Ingress→dining-api），而 dining-api 的
+#   TrackServiceImpl 会**原样保留客户端给的 event_time**（只有为 null 时才用 now）。
+#   所以落下来的埋点既有"真用户真请求"的性质，时间又真跨一个月：
+#     生产端点 → API → events.log → Flume(TAILDIR sidecar) → Kafka track-raw → Flink → S3
+#   这也正是 demo 档已经验证过的链路。
+#
+# 规模与耗时（实测换算）：
+#   demo 档实测 2954 事件 / 1000 用户 / 天 ≈ 2.95 事件/用户/天
+#   → month30 档 50 万用户 × 30 天 ≈ 4400 万事件
+#   --qps 的单位是**事件/秒**（不是 HTTP 请求/秒：事件按 ≤50 条一包 POST，
+#   所以实际 HTTP 约 qps/50 请求/秒）→ 4000 ev/s ≈ 3 小时。
+#   跑起来后看进度行的 "N ev/s" 实际值；真被 API 延迟卡住（低于设定值）就临时
+#   扩 dining-api 副本数，别急着改这个 Job（Job 的 env 不可变，改要删了重建）。
+#
+# 命令示例（--start-date 用今天-29，让窗口正好是"过去一个月"）：
+#   DT=$(date -u -d "-29 day" +%F)     # 2026-10-25
+#   kubectl apply -f data-generator-month.yaml
+#   kubectl logs -f job/data-generator-month -n advisor-bbt
+# =============================================================================
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: data-generator-month
+  namespace: advisor-bbt
+  labels:
+    app: data-generator
+    job: month-replay
+spec:
+  backoffLimit: 0
+  # 安全网：正常 ~3 小时，给到 8 小时防止"半路被 kill"变成谜案
+  activeDeadlineSeconds: 28800
+  template:
+    metadata:
+      labels:
+        app: data-generator
+        job: month-replay
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: generator
+          image: harbor.bbt.sspu.edu.cn/sspu/data-generator:latest
+          imagePullPolicy: Always
+          workingDir: /app
+          command: ["node", "master-coordinator.js"]
+          args:
+            - "--profile"
+            - "month30"
+            # "过去一个月" = 今天减 29 天 → 2026-10-25..2026-11-23 含两端共 30 天
+            - "--start-date"
+            - "2026-10-25"
+            - "--days"
+            - "30"
+            - "--users"
+            - "500000"
+            # 事件/秒。想更快就调大（Job env 不可变，要删了重建）；
+            # 真瓶颈一般是 API 并发，先看进度行的实际 ev/s。
+            - "--qps"
+            - "4000"
+            - "--mode"
+            - "http"
+            # 生产入口，不是直连 dining-api-svc
+            - "--api-base"
+            - "http://test1.bbt.sspu.edu.cn"
+            # http 模式不需要 MySQL；留着只是让脚本不必做分支
+            - "--mysql-host"
+            - "mysql-svc"
+            - "--mysql-user"
+            - "root"
+            - "--mysql-password"
+            - "root"
+          env:
+            # 一天的 1.5M 条事件会先在内存里攒成 dayEvents 数组再派发，
+            # 堆给足（4G 会 OOM）
+            - name: NODE_OPTIONS
+              value: "--max-old-space-size=6144"
+          resources:
+            requests:
+              cpu: "1"
+              memory: 2Gi
+            limits:
+              cpu: "2"
+              memory: 8Gi
