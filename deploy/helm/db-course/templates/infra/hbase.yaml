@@ -57,13 +57,12 @@ data:
         <name>zookeeper.znode.parent</name>
         <value>{{ .Values.hbase.znodeParent }}</value>
       </property>
-      <!-- 应用（crowd-api 等）从 ZK 里读到的就是下面这两个 FQDN，必须能被其他 pod 解析 -->
+      <!-- 应用（crowd-api 等）从 ZK 里读到 master 的地址；standalone 模式下
+           regionserver 与 master 同 JVM，不要显式设置 regionserver.hostname
+           （HBase 2.6 会报 “regionserver.hostname 与
+           regionserver.hostname.disable.master.reversedns 互斥” 而启动失败）。 -->
       <property>
         <name>hbase.master.hostname</name>
-        <value>hbase-master-0.hbase-master-headless-svc.{{ include "db-course.namespace" . }}.svc.{{ .Values.clusterDomain }}</value>
-      </property>
-      <property>
-        <name>hbase.regionserver.hostname</name>
         <value>hbase-master-0.hbase-master-headless-svc.{{ include "db-course.namespace" . }}.svc.{{ .Values.clusterDomain }}</value>
       </property>
       <property>
@@ -73,10 +72,6 @@ data:
       <property>
         <name>hbase.regionserver.ipc.address</name>
         <value>0.0.0.0</value>
-      </property>
-      <property>
-        <name>hbase.regionserver.hostname.disable.master.reversedns</name>
-        <value>true</value>
       </property>
       <property>
         <name>hbase.master.info.port</name>
