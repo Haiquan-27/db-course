@@ -10,9 +10,8 @@ RUN npm config set registry http://mirrors.bbt.sspu.edu.cn/repository/npm && \
     npm install --omit=dev && \
     npm cache clean --force
 
-# Install mysql client for debugging
-RUN apt-get update -qq && apt-get install -y -qq default-mysql-client > /dev/null 2>&1 && rm -rf /var/lib/apt/lists/*
-
+# 注：内网构建机没有公网，deb.debian.org 不可达；mysql client 只是调试用，
+# 数据生成器实际用 mysql2（npm）连库，这里不再装 apt 包。
 # Copy app code
 COPY scripts/data-generator/*.js scripts/data-generator/*.cjs ./
 
