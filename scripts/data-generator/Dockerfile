@@ -4,7 +4,7 @@ WORKDIR /app
 
 # Install deps first (layer caching)
 COPY package.json package-lock.json ./
-RUN npm config set registry https://repo.bbt.sspu.edu.cn/repository/npm && \
+RUN npm config set registry http://mirrors.bbt.sspu.edu.cn/repository/npm && \
     npm install --omit=dev && \
     npm cache clean --force
 

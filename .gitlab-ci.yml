@@ -3,8 +3,8 @@
 # =============================================================================
 #
 # 国内源:
-#   Maven:  内部 Nexus https://repo.bbt.sspu.edu.cn/repository/maven-public
-#   npm:    内部 Nexus https://repo.bbt.sspu.edu.cn/repository/npm
+#   Maven:  内部 Nexus http://mirrors.bbt.sspu.edu.cn/repository/maven-public
+#   npm:    内部 Nexus http://mirrors.bbt.sspu.edu.cn/repository/npm
 #   Docker: 集群有代理, 直接用 Docker Hub
 #
 # 流水线阶段:
@@ -85,7 +85,7 @@ backend-build:
             <id>nexus</id>
             <mirrorOf>*</mirrorOf>
             <name>BBT Nexus</name>
-            <url>https://repo.bbt.sspu.edu.cn/repository/maven-public</url>
+            <url>http://mirrors.bbt.sspu.edu.cn/repository/maven-public</url>
           </mirror>
         </mirrors>
       </settings>
@@ -123,7 +123,7 @@ backend-test:
             <id>nexus</id>
             <mirrorOf>*</mirrorOf>
             <name>BBT Nexus</name>
-            <url>https://repo.bbt.sspu.edu.cn/repository/maven-public</url>
+            <url>http://mirrors.bbt.sspu.edu.cn/repository/maven-public</url>
           </mirror>
         </mirrors>
       </settings>
@@ -148,8 +148,8 @@ net-probe:
     - echo "=== reachability ==="
     - |
       for u in \
-        https://repo.bbt.sspu.edu.cn/repository/maven-public/org/springframework/boot/spring-boot-dependencies/3.2.0/spring-boot-dependencies-3.2.0.pom \
-        https://repo.bbt.sspu.edu.cn/repository/npm/vue \
+        http://mirrors.bbt.sspu.edu.cn/repository/maven-public/org/springframework/boot/spring-boot-dependencies/3.2.0/spring-boot-dependencies-3.2.0.pom \
+        http://mirrors.bbt.sspu.edu.cn/repository/npm/vue \
         https://harbor.bbt.sspu.edu.cn/v2/ \
         http://s3.bbt.sspu.edu.cn ; do
         printf '%-70s ' "${u:0:70}"
@@ -170,7 +170,7 @@ dining-frontend-build:
     paths:
       - db-course-dining-frontend/node_modules/
   before_script:
-    - npm config set registry https://repo.bbt.sspu.edu.cn/repository/npm
+    - npm config set registry http://mirrors.bbt.sspu.edu.cn/repository/npm
   script:
     - cd db-course-dining-frontend
     - npm ci --legacy-peer-deps
@@ -196,7 +196,7 @@ crowd-frontend-build:
     paths:
       - db-course-crowd-frontend/node_modules/
   before_script:
-    - npm config set registry https://repo.bbt.sspu.edu.cn/repository/npm
+    - npm config set registry http://mirrors.bbt.sspu.edu.cn/repository/npm
   script:
     - cd db-course-crowd-frontend
     - npm ci --legacy-peer-deps
