@@ -16,6 +16,11 @@ data:
       <property><name>javax.jdo.option.ConnectionUserName</name><value>dbcourse</value></property>
       <property><name>javax.jdo.option.ConnectionPassword</name><value>__PASSWORD_PLACEHOLDER__</value></property>
       <property><name>datanucleus.autoCreateSchema</name><value>true</value></property>
+      <!-- Hive 3 里 datanucleus.autoCreateSchema 已不生效，缺了这两个属性 HMS 会直接
+           以 "Version information not found in metastore" 退出；schema 由下面
+           schematool -initSchema 建，这里只是放宽启动期校验。 -->
+      <property><name>datanucleus.schema.autoCreateAll</name><value>true</value></property>
+      <property><name>hive.metastore.schema.verification</name><value>false</value></property>
       <property><name>hive.metastore.uris</name><value>thrift://0.0.0.0:9083</value></property>
       <property><name>hive.metastore.warehouse.dir</name><value>{{ include "db-course.warehouseRoot" . }}/hive-warehouse</value></property>
     </configuration>
@@ -85,6 +90,12 @@ spec:
               export HADOOP_CLASSPATH=/opt/hadoop/share/hadoop/tools/lib/*
               export HADOOP_CLIENT_OPTS="-Xmx1G"
               export SERVICE_NAME=metastore
+              # 首次启动时建 metastore 表结构（幂等：-info 成功就跳过）。
+              # 不做这一步 HMS 3.1 不会自己建 VERSION 表。
+              if ! /opt/hive/bin/schematool -dbType mysql -info >/dev/null 2>&1; then
+                echo "=== initializing hive metastore schema ==="
+                /opt/hive/bin/schematool -dbType mysql -initSchema
+              fi
               exec /opt/hive/bin/hive --skiphadoopversion --skiphbasecp --service metastore
           ports:
             - containerPort: 9083

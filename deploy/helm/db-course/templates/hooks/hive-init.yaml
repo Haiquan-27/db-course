@@ -46,8 +46,14 @@ spec:
                 sleep 5
               done
               echo "=== applying hive-ddl.sql ==="
-              grep -c "CREATE TABLE" /tmp/conf/hive-ddl.sql
+              # DDL 里全是 CREATE EXTERNAL TABLE，只数 "CREATE TABLE" 会得 0，
+              # 而 grep -c 无匹配时退出码是 1，配合 set -e 会直接把脚本打死。
+              grep -cE "CREATE (EXTERNAL )?TABLE" /tmp/conf/hive-ddl.sql || true
+              # hive.execution.engine 默认是 tez，SessionState.start() 会去加载
+              # TezConfiguration；镜像里没有 Tez，直接 NoClassDefFoundError。
+              # 这里只跑 DDL，用 mr 即可。
               /opt/hive/bin/hive --skiphadoopversion --skiphbasecp \
+                --hiveconf hive.execution.engine=mr \
                 --hiveconf hive.metastore.uris=thrift://hive-metastore-svc:9083 \
                 --hiveconf hive.metastore.warehouse.dir={{ include "db-course.warehouseRoot" . }}/hive-warehouse \
                 -f /tmp/conf/hive-ddl.sql

@@ -40,7 +40,11 @@ data:
         <name>hbase.wal.provider</name>
         <value>filesystem</value>
       </property>
-      <!-- 自带 ZooKeeper（绑 0.0.0.0:2181，通过 hbase-master-svc 暴露给应用） -->
+      <!-- 自带 ZooKeeper。必须显式绑 0.0.0.0：HBase 的 ZKConfig 在
+           hbase.zookeeper.quorum=localhost 时会把 clientPortAddress 也设成
+           localhost，结果 ZK 只监听 127.0.0.1（日志里是 "binding to port
+           localhost/127.0.0.1:2181"），别的 pod 连 hbase-master-svc:2181 直接
+           Connection refused。 -->
       <property>
         <name>hbase.zookeeper.quorum</name>
         <value>localhost</value>
@@ -48,6 +52,10 @@ data:
       <property>
         <name>hbase.zookeeper.property.clientPort</name>
         <value>2181</value>
+      </property>
+      <property>
+        <name>hbase.zookeeper.property.clientPortAddress</name>
+        <value>0.0.0.0</value>
       </property>
       <property>
         <name>hbase.zookeeper.property.dataDir</name>

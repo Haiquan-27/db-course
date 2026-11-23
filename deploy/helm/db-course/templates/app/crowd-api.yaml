@@ -84,11 +84,10 @@ spec:
                 configMapKeyRef:
                   name: db-course-config
                   key: hbase-zk-quorum
-            - name: HBASE_NAMESPACE
-              value: default
-            - name: MONGODB_URI
-              value: mongodb://admin:mongodb123@mongodb-svc:27017/db_course_crowd?authSource=admin
-
+            # 不设 HBASE_NAMESPACE：Spring 的 relaxed binding 会把 HBASE_NAMESPACE
+            # 绑到 hbase.namespace，原值 default 会让 API 去找 crowd_packet 而不是
+            # crowd:crowd_packet（application-prod.yml 里默认就是 crowd，见
+            # deploy/native/README.md 的同一条叮嘱）。
             - name: NEO4J_URI
               valueFrom:
                 configMapKeyRef:
