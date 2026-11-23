@@ -11,10 +11,20 @@ import org.apache.spark.sql.types._
  * Fallback mode: if Kafka is empty, uses bundled seed data to populate the table
  * so downstream TagExtractionJob and CrowdComputeJob can still run.
  *
+ * 分区列 dt 由 event_time **派生**（不再一律取 --dt 字面量）：
+ *   回灌历史数据时，一次读 Kafka 就会跨很多天，若整批打同一个 dt，Hive 里只有
+ *   一个分区、下游 WHERE dt=… 全部落空。派生之后一次 INSERT 就把各天落到
+ *   各自的 dt=/hour= 分区，并把分区注册进 metastore（这是 Flink StreamingFileSink
+ *   那条路做不到的：它按处理时间落 20261123/10/part-0-*，既不是 Hive 分区形态，
+ *   也没有任何地方注册分区）。
+ *   event_time 缺失或无法解析时回退到 --dt 字面量，不丢数据。
+ *   可选 --start-dt/--end-dt（yyyyMMdd）限定只装载某个窗口，避免重算全部历史。
+ *
  * Usage:
  *   spark-submit --class com.db.course.spark.KafkaToOdsJob \
  *     --packages org.apache.spark:spark-sql-kafka-0-10_2.12:3.5.0 \
  *     db-course-spark.jar --dt 20260611 --bootstrap-servers kafka-svc:9092
+ *   限定窗口：… --start-dt 20261025 --end-dt 20261123
  */
 object KafkaToOdsJob {
 
@@ -50,6 +60,9 @@ object KafkaToOdsJob {
     val odsDb = parsedArgs.getOrElse("--ods-db", "ods")
     val odsTable = parsedArgs.getOrElse("--ods-table", "ods_track_event")
     val maxOffsets = parsedArgs.getOrElse("--max-offsets-per-trigger", "500000").toLong
+    // 可选装载窗口（yyyyMMdd）。留空 = 不限制（Kafka 里全部历史都装）。
+    val startDt = parsedArgs.getOrElse("--start-dt", "").trim
+    val endDt = parsedArgs.getOrElse("--end-dt", "").trim
     // Target MySQL for t_job_run_stats write (db_course_crowd_<id>). Optional:
     // if absent, the stats write is skipped (job still runs normally).
     val mysqlUrl = parsedArgs.getOrElse("--mysql-url", "")
@@ -62,6 +75,10 @@ object KafkaToOdsJob {
       .enableHiveSupport()
       .config("spark.sql.adaptive.enabled", "true")
       .config("spark.sql.adaptive.coalescePartitions.enabled", "true")
+      // 全动态分区（dt/hour 都来自数据）。Hive 默认 strict 模式要求至少一个静态分区，
+      // 这里显式放开，免得依赖 Spark HiveSessionState 的默认值。
+      .config("hive.exec.dynamic.partition", "true")
+      .config("hive.exec.dynamic.partition.mode", "nonstrict")
       .getOrCreate()
 
     try {
@@ -84,17 +101,30 @@ object KafkaToOdsJob {
       // Step 2: Validate
       val cleaned = trackEvents.filter(col("event_id").isNotNull)
 
-      // Step 3: Add partition columns
+      // Step 3: Add partition columns.
+      // dt 从 event_time 派生；to_timestamp 解析不出来时返回 null，coalesce 回退到 --dt。
+      val eventTs = to_timestamp(col("event_time"))
       val withPartition = cleaned
-        .withColumn("dt", lit(dt))
-        .withColumn("hour", when(col("event_time").isNotNull,
-          date_format(to_timestamp(col("event_time")), "HH")).otherwise(lit("00")))
+        .withColumn("dt", coalesce(date_format(eventTs, "yyyyMMdd"), lit(dt)))
+        .withColumn("hour", coalesce(date_format(eventTs, "HH"), lit("00")))
+
+      // Step 3b: 可选窗口过滤。yyyyMMdd 定长十进制，字符串比较即时间比较。
+      val windowed = {
+        val conds = Seq(
+          if (startDt.nonEmpty) Some(col("dt") >= lit(startDt)) else None,
+          if (endDt.nonEmpty) Some(col("dt") <= lit(endDt)) else None
+        ).flatten
+        if (conds.isEmpty) withPartition else withPartition.filter(conds.reduce(_ && _))
+      }
+      if (startDt.nonEmpty || endDt.nonEmpty) {
+        println(s"[KafkaToOdsJob] Window filter: ${if (startDt.nonEmpty) startDt else "(earliest)"} .. ${if (endDt.nonEmpty) endDt else "(latest)"}")
+      }
 
       // Step 4: Write to Hive ODS using SQL INSERT OVERWRITE (POSITIONAL order).
       // ODS 表与 Kafka payload 同为 21 列完整埋点 schema，因此按表顺序选出全部数据列，
       // 再补分区列 dt/hour。
-      println(s"[KafkaToOdsJob] Writing to ${odsDb}.${odsTable} via INSERT OVERWRITE")
-      withPartition.createOrReplaceTempView("kafka_events_temp")
+      println(s"[KafkaToOdsJob] Writing to ${odsDb}.${odsTable} via INSERT OVERWRITE (dynamic dt/hour)")
+      windowed.createOrReplaceTempView("kafka_events_temp")
       spark.sql(s"""
         INSERT OVERWRITE TABLE ${odsDb}.${odsTable} PARTITION (dt, hour)
         SELECT event_id, device_id, user_id, session_id, event_type, page_url,
@@ -105,11 +135,17 @@ object KafkaToOdsJob {
         FROM kafka_events_temp
       """)
 
-      // Step 5: Verify
-      val finalCount = spark.sql(
-        s"SELECT COUNT(*) FROM ${odsDb}.${odsTable} WHERE dt = '$dt'"
-      ).collect()(0).getLong(0)
-      println(s"[KafkaToOdsJob] Success: $finalCount rows in ${odsDb}.${odsTable} for dt=$dt")
+      // Step 5: Verify —— dt 现在是动态分区，逐日打印才是"落出多少个 dt 分区"的判据。
+      val finalCount = spark.sql(s"SELECT COUNT(*) FROM ${odsDb}.${odsTable}").collect()(0).getLong(0)
+      println(s"[KafkaToOdsJob] Success: $finalCount rows in ${odsDb}.${odsTable}")
+
+      val dtCounts = spark.sql(
+        s"SELECT dt, COUNT(*) AS c FROM ${odsDb}.${odsTable} GROUP BY dt ORDER BY dt"
+      ).collect()
+      println(s"[KafkaToOdsJob] dt partitions written: ${dtCounts.length}")
+      dtCounts.foreach { r =>
+        println(s"[KafkaToOdsJob]   dt=${r.getString(0)} rows=${r.getLong(1)}")
+      }
 
       // Step 6: Record one row in t_job_run_stats (non-fatal on failure)
       val durationMs = System.currentTimeMillis() - jobStartMs

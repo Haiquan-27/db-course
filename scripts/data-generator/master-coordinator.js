@@ -610,6 +610,9 @@ class MasterCoordinator {
    * @param {string} [options.mysqlHost='mysql-svc'] - MySQL host for event insertion.
    * @param {string} [options.mysqlUser='root'] - MySQL user.
    * @param {string} [options.mysqlPassword='dbcourse123'] - MySQL password.
+   * @param {number} [options.qps] - Override profiles.yml max_qps (0 = 不限速).
+   * @param {number} [options.days] - Override profiles.yml days.
+   * @param {number} [options.users] - Override profiles.yml total_users.
    * @param {boolean} [options.dryRun=false] - If true, only compute stats, don't send.
    */
   constructor(options) {
@@ -624,6 +627,10 @@ class MasterCoordinator {
     this.mysqlHost = options.mysqlHost || 'mysql-svc';
     this.mysqlUser = options.mysqlUser || 'root';
     this.mysqlPassword = options.mysqlPassword || 'dbcourse123';
+    // 覆盖项：undefined = 用 profiles.yml 的值；给了数就覆盖（qps 允许 0 = 不限速）
+    this.qpsOverride = options.qps === undefined || options.qps === null ? null : Number(options.qps);
+    this.daysOverride = options.days === undefined || options.days === null ? null : Number(options.days);
+    this.usersOverride = options.users === undefined || options.users === null ? null : Number(options.users);
 
     this.config = null;
     this.seedData = null;
@@ -847,6 +854,28 @@ class MasterCoordinator {
     this.config = parsed.profiles[this.profileName];
     this.config.max_qps = this.config.max_qps || 5;
     this.config.batch_size = this.config.batch_size || 50;
+
+    // CLI 覆盖：不必为了换个速率/天数重建镜像。
+    // 注意 max_qps 的单位是**事件/秒**（_dispatchWorkerBatch 里每个事件 consume 一个
+    // token），事件按 ≤50 条一批 POST，所以实际 HTTP QPS ≈ max_qps / 50。
+    // 必须是正数：TokenBucket 在 rate<=0 时 tryConsume 永远为 false，会无限空转。
+    if (this.qpsOverride !== null && !Number.isNaN(this.qpsOverride)) {
+      if (!(this.qpsOverride > 0)) {
+        throw new Error(`--qps must be > 0 (got ${this.qpsOverride})`);
+      }
+      this.config.max_qps = this.qpsOverride;
+    }
+    if (this.daysOverride !== null && !Number.isNaN(this.daysOverride)) {
+      this.config.days = this.daysOverride;
+    }
+    if (this.usersOverride !== null && !Number.isNaN(this.usersOverride)) {
+      this.config.total_users = this.usersOverride;
+    }
+
+    console.log(
+      `  Effective config: users=${this.config.total_users} days=${this.config.days} ` +
+      `max_qps=${this.config.max_qps} (profile=${this.profileName})`
+    );
   }
 
   /**
@@ -907,6 +936,11 @@ function main() {
     .option('--mysql-host <host>', 'MySQL host', 'mysql-svc')
     .option('--mysql-user <user>', 'MySQL user', 'root')
     .option('--mysql-password <pass>', 'MySQL password', 'dbcourse123')
+    // 覆盖 profiles.yml 的三个关键量。commander 12 对未声明选项直接报错，
+    // 所以 VM 脚本里那句 --qps 500 以前是跑挂的 —— 声明之后才真正可用。
+    .option('--qps <n>', 'Override max events/sec (profiles.yml max_qps)', parseFloat)
+    .option('--days <n>', 'Override number of days (profiles.yml days)', parseInt)
+    .option('--users <n>', 'Override active user count (profiles.yml total_users)', parseInt)
     .option('--dry-run', 'Compute stats without sending events', false)
     .parse(process.argv);
 
@@ -924,6 +958,9 @@ function main() {
     mysqlHost: opts.mysqlHost,
     mysqlUser: opts.mysqlUser,
     mysqlPassword: opts.mysqlPassword,
+    qps: opts.qps,
+    days: opts.days,
+    users: opts.users,
   });
 
   coordinator.run()

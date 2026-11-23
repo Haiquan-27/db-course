@@ -1112,6 +1112,10 @@ function main() {
     .option('--mysql-password <pwd>', 'MySQL password', 'dbcourse123')
     .option('--min-weight <f>', '保底流量：每小时有效权重下限（凌晨冷门时段地板，0-1）', '0.15')
     .option('--admin-port <port>', 'Enable admin API server on this port (0=off)', '0')
+    // 长驻部署用：有 admin-port 时默认是"prepare 完待命，等 /start"，Pod 一重启
+    // 就停摆，必须有人手工打一次 /start。--auto-start 让它 prepare 完立即开跑，
+    // 同时仍保留管理口（/config 调速率、/stop 停）。
+    .option('--auto-start', 'With --admin-port: start simulating immediately instead of waiting for POST /start', false)
     .parse(process.argv);
 
   const opts = program.opts();
@@ -1132,10 +1136,17 @@ function main() {
   });
 
   if (adminPort > 0) {
-    // 生产/admin 模式：prepare 后待命，admin /start 触发
+    // 生产/admin 模式：prepare 后待命，admin /start 触发（--auto-start 则立即开跑）
     sim.prepare().then(() => {
       import('./admin-server.js').then(({ startAdminServer }) => {
         startAdminServer(sim, adminPort);
+        if (opts.autoStart) {
+          console.log(chalk.green('  --auto-start: 模拟立即开始（仍可用 /stop /config 控制）\n'));
+          sim.runLoop(0).catch(err => {
+            console.error(chalk.red(`\n  Fatal: ${err.message}`));
+            process.exit(1);
+          });
+        }
       });
     }).catch(err => {
       console.error(chalk.red(`\n  Fatal: ${err.message}`));

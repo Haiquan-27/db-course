@@ -27,6 +27,19 @@ profiles:
     max_qps: 5000
     batch_size: 500
 
+  # 回灌"过去一个月"用这个档：50 万用户 × 30 天，边走真实 HTTP 打到生产端点
+  # （--mode http --api-base http://test1.bbt.sspu.edu.cn），API 会原样收下客户端
+  # 给的 event_time，所以落库的 dt 真跨 30 天。
+  # 事件量按实测 ≈3 事件/用户/天 → 500000×30×3 ≈ 4500 万事件；
+  # max_qps 是**事件/秒**，5000/s ≈ 2.5 小时。（要调速率用 --qps 覆盖，别改这个文件。）
+  month30:
+    description: "Replay the last 30 days through the real API (500K users, 30 days)"
+    total_users: 500000
+    days: 30
+    workers: 8
+    max_qps: 5000
+    batch_size: 500
+
   production:
     description: "Production-scale dataset (10M users, 30 days, high throughput)"
     total_users: 10000000
