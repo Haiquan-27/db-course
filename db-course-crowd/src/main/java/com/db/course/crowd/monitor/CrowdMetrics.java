@@ -223,48 +223,6 @@ public class CrowdMetrics {
     // ========== Benchmark Metrics ==========
 
     /**
-     * Record a benchmark comparison between backends.
-     */
-    public void recordBenchmark(String crowdId, String backend, long millis, int resultCount) {
-        Timer.builder("benchmark_query_duration_seconds")
-                .description("Benchmark query duration per backend")
-                .tag("component", "crowd-api")
-                .tag("backend", backend)
-                .tag("crowd_id", crowdId)
-                .publishPercentileHistogram(true)
-                .register(meterRegistry)
-                .record(millis, TimeUnit.MILLISECONDS);
-    }
-
-    /**
-     * Record a stress test iteration's latency. backend 是固定 8 种枚举值，
-     * 不会引发 cardinality 爆炸（呼应既有审计 P0#5 的教训：不要把 crowdId/userId 当 tag）。
-     *
-     * @param backend    storage backend under stress
-     * @param latencyMs  iteration latency in milliseconds
-     */
-    public void recordStressTest(String backend, long latencyMs) {
-        try {
-            Timer.builder("benchmark.stress.latency")  // Micrometer appends _seconds for Prometheus
-                    .description("Stress test iteration latency")
-                    .tag("component", "crowd-api")
-                .tag("backend", backend)
-                    .publishPercentileHistogram(true)
-                    .publishPercentiles(0.5, 0.95, 0.99)
-                    .register(meterRegistry)
-                    .record(latencyMs, TimeUnit.MILLISECONDS);
-            Counter.builder("benchmark.stress.total")
-                    .description("Stress test iterations executed")
-                    .tag("component", "crowd-api")
-                .tag("backend", backend)
-                    .register(meterRegistry)
-                    .increment();
-        } catch (Exception e) {
-            log.debug("Failed to record stress metric: {}", e.getMessage());
-        }
-    }
-
-    /**
      * 记一次广告计费事件(impression / click)。tag: type(impression|click) + backend(creative stats 落哪)。
      * 用于定向投放压测时的计费速率面板。
      */

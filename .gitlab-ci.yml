@@ -94,7 +94,6 @@ backend-build:
       - db-course-spark/target/db-course-spark-1.0.0.jar
       - db-course-neo4j/target/db-course-neo4j-1.0.0.jar
       - db-course-flink/target/db-course-flink-1.0.0.jar
-      - db-course-my-data/target/db-course-my-data.jar
     exclude:
       - "**/original-*.jar"
       - "**/*.original"
@@ -284,24 +283,6 @@ crowd-api-image:
         --dockerfile=Dockerfile.ci.crowd-api
         --destination=${REGISTRY}/crowd-api:${CI_COMMIT_TAG:-$CI_COMMIT_SHORT_SHA}
         --destination=${REGISTRY}/crowd-api:latest
-  rules: *package-rules
-
-# ---------- data-volume-api 镜像 (我的数据量服务) ----------
-data-volume-api-image:
-  stage: package
-  image:
-    name: $KANIKO_IMAGE
-    entrypoint: [""]
-  extends: .kaniko_harbor_auth
-  dependencies:
-    - backend-build
-  script:
-    - /kaniko/executor
-        --skip-tls-verify
-        --context=${CI_PROJECT_DIR}
-        --dockerfile=Dockerfile.ci.data-volume-api
-        --destination=${REGISTRY}/data-volume-api:${CI_COMMIT_TAG:-$CI_COMMIT_SHORT_SHA}
-        --destination=${REGISTRY}/data-volume-api:latest
   rules: *package-rules
 
 # ---------- dining-frontend 镜像 ----------

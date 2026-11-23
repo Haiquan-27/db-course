@@ -20,8 +20,6 @@ namespace: 学生层=db-course-<id>; 公用层=.Release.Namespace
 
 {{- define "db-course.neo4jDb" -}}{{ .Values.tenant.id }}-graph{{- end -}}
 
-{{- define "db-course.dsProject" -}}{{ .Values.dolphinscheduler.projectNamePrefix }}-{{ .Values.tenant.id }}{{- end -}}
-
 {{/* 公用 FQDN: <svc>.<infraNs>.svc.<domain>
    调用(必须传 Values): include "db-course.fqdn" (dict "svc" "kafka-svc" "Values" $.Values) */}}
 {{- define "db-course.fqdn" -}}{{ .svc }}.{{ .Values.infraNamespace }}.svc.{{ .Values.clusterDomain }}{{- end -}}

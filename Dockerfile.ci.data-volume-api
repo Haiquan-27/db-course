@@ -1,7 +1,0 @@
-# CI-only Dockerfile: directly copy pre-built JAR from GitLab artifact.
-# For local builds, use Dockerfile.data-volume-api (multi-stage) instead.
-FROM eclipse-temurin:17-jre-alpine
-WORKDIR /app
-COPY db-course-my-data/target/db-course-my-data.jar app.jar
-EXPOSE 8085
-ENTRYPOINT ["java", "-jar", "app.jar"]

@@ -60,21 +60,22 @@
       </el-col>
     </el-row>
 
-    <!-- Bottom Row: Crowd Distribution + Storage Benchmark -->
+    <!-- Bottom Row: Crowd Distribution -->
     <el-row :gutter="16" class="bottom-row">
-      <el-col :xs="24" :md="14">
+      <el-col :span="24">
         <el-card shadow="never" class="dash-card">
-          <template #header><span>Top 10 人群包</span></template>
+          <template #header>
+            <div class="card-header">
+              <span>Top 10 人群包</span>
+              <el-select v-model="crowdUnit" size="small" style="width: 110px">
+                <el-option label="自动" value="auto" />
+                <el-option label="人" value="person" />
+                <el-option label="万" value="wan" />
+              </el-select>
+            </div>
+          </template>
           <div class="chart-area-sm">
-            <CrowdDistChart :data="topCrowds" />
-          </div>
-        </el-card>
-      </el-col>
-      <el-col :xs="24" :md="10">
-        <el-card shadow="never" class="dash-card">
-          <template #header><span>存储性能对比</span></template>
-          <div class="storage-area">
-            <StorageBenchmarkPanel :data="storageData" :refresh-interval="30000" />
+            <CrowdDistChart :data="topCrowds" :unit="crowdUnit" />
           </div>
         </el-card>
       </el-col>
@@ -118,7 +119,6 @@ import { Refresh, Monitor } from '@element-plus/icons-vue'
 import StatCard from '../../components/StatCard.vue'
 import EventTrendChart from '../../components/EventTrendChart.vue'
 import CrowdDistChart from '../../components/CrowdDistChart.vue'
-import StorageBenchmarkPanel from '../../components/StorageBenchmarkPanel.vue'
 import { useCampaignStore } from '../../stores/campaign'
 import { useDashboardStore } from '../../stores/dashboard'
 import { GRAFANA_DASHBOARDS, getGrafanaDashboardUrl } from '../../config/grafana'
@@ -129,6 +129,9 @@ const dashboardStore = useDashboardStore()
 function openGrafana() {
   window.open(getGrafanaDashboardUrl(GRAFANA_DASHBOARDS.realtimeOverview), '_blank')
 }
+
+// Unit selector for the crowd-size chart: auto / person / wan
+const crowdUnit = ref('auto')
 
 // Auto-refresh
 const autoRefresh = ref(30)
@@ -188,11 +191,6 @@ const topCrowds = computed(() => {
     name: c.name || c.crowd_id,
     count: c.user_count || 0
   }))
-})
-
-// Storage benchmark from API
-const storageData = computed(() => {
-  return dashboardStore.storageBenchmark || []
 })
 
 onMounted(() => {
@@ -303,10 +301,6 @@ onUnmounted(() => {
 }
 .chart-area-sm {
   height: 350px;
-}
-.storage-area {
-  padding: 4px 8px;
-  min-height: 300px;
 }
 .ctr-highlight {
   color: #67C23A;

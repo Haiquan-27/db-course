@@ -47,7 +47,6 @@ export class Worker {
    * @param {number} [options.workerId=0] - Worker index for logging.
    * @param {string} [options.city] - City shard this worker is responsible for.
    * @param {number} [options.batchSize=50] - Number of events per batch request.
-   * @param {string} [options.studentId=''] - X-Student-Id header value (which student's traffic to attribute batch replay to).
    * @param {object} [options.logger] - Optional logger object with .info/.warn/.error methods.
    */
   constructor(options = {}) {
@@ -56,7 +55,6 @@ export class Worker {
     this.workerId = options.workerId || 0;
     this.city = options.city || null;
     this.batchSize = options.batchSize || 50;
-    this.studentId = options.studentId || '';
     this.logger = options.logger || console;
 
     /** @type {import('playwright').Browser|null} Initialized lazily in playwright mode. */
@@ -188,7 +186,7 @@ export class Worker {
         const url = `${this.apiBase}/api/v1/track/batch`;
         await axios.post(url, chunk, {
           timeout: REQUEST_TIMEOUT_MS,
-          headers: { 'Content-Type': 'application/json', 'X-Student-Id': this.studentId }
+          headers: { 'Content-Type': 'application/json' }
         });
         return; // success
       } catch (err) {

@@ -19,7 +19,10 @@ public class HeatmapAggregator implements FlatMapFunction<TrackEvent, HeatmapGri
 
     private static final long serialVersionUID = 1L;
     private static final int GRID_SIZE = 20;
-    private static final DateTimeFormatter DT_FORMATTER = DateTimeFormatter.ofPattern("yyyyMMdd");
+    // MySQL 目标列 t_heatmap_grid.dt / t_heatmap_element.dt 是 DATE 类型。
+    // 必须输出 ISO 的 yyyy-MM-dd，sink 的 setString() 才会被 MySQL 接受；
+    // yyyyMMdd 会被判为非法 DATE 字面量并静默丢弃，热力图因此永远为空。
+    private static final DateTimeFormatter DT_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd");
     private static final ObjectMapper JSON_MAPPER = new ObjectMapper();
 
     @Override

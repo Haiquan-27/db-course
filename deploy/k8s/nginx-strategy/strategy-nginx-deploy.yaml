@@ -66,8 +66,7 @@ data:
     proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
     proxy_set_header X-Forwarded-Proto $scheme;
 
-    # 注意：crowd-api 路由已下沉到应用层 (helm 单实例 prod profile，按 X-Student-Id
-    # 在进程内路由到默认实现)，nginx 不再做 X-DB-Backend header 分流，已撤多实例 map。
+    # 注意：crowd-api 已收成单实例 (helm prod profile)，nginx 不做后端分流。
 
     # ===== 点餐平台 API =====
     server {
@@ -98,24 +97,15 @@ data:
         # resolver 必须有：proxy_pass 用变量时 nginx 不会在启动时解析 DNS
         resolver 10.45.0.10 valid=30s;
 
-        # crowd-api 单实例 (helm prod profile，按 X-Student-Id 在应用层路由)
+        # crowd-api 单实例 (helm prod profile)
         set $crowd_api crowd-api-svc.bigdata-infra-mxk.svc.sspu.local:8081;
 
-        # ===== 我的数据量看板 (data-volume-api 独立服务) =====
-        set $my_data_api data-volume-api-svc.bigdata-infra-mxk.svc.sspu.local:8085;
-        location /api/my-data/ {
-            proxy_pass http://$my_data_api;
-            proxy_set_header Host $host;
-            proxy_set_header X-Real-IP $remote_addr;
-            proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-            proxy_read_timeout 15s;
-        }
 
         location /api/benchmark {
             proxy_pass http://$crowd_api;
             proxy_read_timeout 120s;
         }
-        # crowd-api 路由在应用层 (按 X-Student-Id)，nginx 全走单实例
+        # crowd-api 单实例，nginx 全走同一个后端
         location /api/crowd/export {
             proxy_pass http://$crowd_api;
             proxy_read_timeout 300s;
@@ -190,7 +180,7 @@ data:
         server_name ad.cdp.bbt.sspu.edu.cn dashboard.cdp.bbt.sspu.edu.cn test3.bbt.sspu.edu.cn;
 
         set $crowd_fe crowd-frontend-svc.bigdata-infra-mxk.svc.sspu.local:80;
-        # crowd-api 单实例 (helm prod profile，按 X-Student-Id 在应用层路由)
+        # crowd-api 单实例 (helm prod profile)
         set $crowd_api crowd-api-svc.bigdata-infra-mxk.svc.sspu.local:8081;
         resolver 10.45.0.10 valid=30s;
 
@@ -206,7 +196,7 @@ data:
             proxy_pass http://$crowd_api;
             proxy_read_timeout 120s;
         }
-        # /api/ 全走单实例 (crowd-api 应用层按 X-Student-Id 路由到默认实现)
+        # /api/ 全走单实例 crowd-api
         location /api/ {
             proxy_pass http://$crowd_api;
             proxy_set_header Host $host;

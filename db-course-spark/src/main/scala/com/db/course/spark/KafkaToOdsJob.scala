@@ -55,7 +55,6 @@ object KafkaToOdsJob {
     val mysqlUrl = parsedArgs.getOrElse("--mysql-url", "")
     val mysqlUser = parsedArgs.getOrElse("--mysql-user", "root")
     val mysqlPass = parsedArgs.getOrElse("--mysql-password", "root")
-    val studentId = parsedArgs.getOrElse("--student-id", "")
     val jobStartMs = System.currentTimeMillis()
 
     val spark = SparkSession.builder()
@@ -91,17 +90,17 @@ object KafkaToOdsJob {
         .withColumn("hour", when(col("event_time").isNotNull,
           date_format(to_timestamp(col("event_time")), "HH")).otherwise(lit("00")))
 
-      // Step 4: Write to Hive ODS using SQL INSERT OVERWRITE (column NAME matching,
-      // not positional like insertInto). The Kafka schema has extra fields (session_id,
-      // referrer, utm_*) that the Hive table does not have, so we explicitly select
-      // only the table columns by name.
+      // Step 4: Write to Hive ODS using SQL INSERT OVERWRITE (POSITIONAL order).
+      // ODS 表与 Kafka payload 同为 21 列完整埋点 schema，因此按表顺序选出全部数据列，
+      // 再补分区列 dt/hour。
       println(s"[KafkaToOdsJob] Writing to ${odsDb}.${odsTable} via INSERT OVERWRITE")
       withPartition.createOrReplaceTempView("kafka_events_temp")
       spark.sql(s"""
         INSERT OVERWRITE TABLE ${odsDb}.${odsTable} PARTITION (dt, hour)
-        SELECT event_id, device_id, user_id, event_type, page_url,
+        SELECT event_id, device_id, user_id, session_id, event_type, page_url,
                element_id, restaurant_id, duration_ms, city, district,
                device_type, os_type, extra_data, event_time, ip, user_agent,
+               referrer, utm_source, utm_medium, utm_campaign,
                dt, hour
         FROM kafka_events_temp
       """)
@@ -115,7 +114,6 @@ object KafkaToOdsJob {
       // Step 6: Record one row in t_job_run_stats (non-fatal on failure)
       val durationMs = System.currentTimeMillis() - jobStartMs
       val summary = JobRunStatsWriter.summaryJson(
-        "student_id" -> studentId,
         "bootstrap_servers" -> bootstrapServers,
         "topic" -> topic,
         "ods_table" -> s"$odsDb.$odsTable",
@@ -153,9 +151,20 @@ object KafkaToOdsJob {
 
   private def parseKafkaMessages(spark: SparkSession, kafkaDf: DataFrame): DataFrame = {
     import spark.implicits._
-    kafkaDf
+    val parsed = kafkaDf
       .select(from_json($"value".cast("string"), TRACK_EVENT_SCHEMA).as("data"))
       .select("data.*")
+
+    // 早期生成的埋点消息没有 event_id。下游 ODS/DWD 有 event_id IS NOT NULL 过滤，
+    // 这些行会被整批丢掉（ODS 空 → DWD 空 → 标签作业失败）。这里用 payload 字段
+    // 派生出确定性的 id 回填，保证同样的 payload 永远映射到同一个 id，
+    // DwdJob 的去重仍然幂等。
+    parsed.withColumn("event_id",
+      when(col("event_id").isNull || col("event_id") === "",
+        sha2(concat_ws("|", col("device_id"), col("user_id"), col("session_id"),
+          col("event_type"), col("page_url"), col("element_id"), col("restaurant_id"),
+          col("event_time")), 256))
+        .otherwise(col("event_id")))
   }
 
   private def createFallbackSeedData(spark: SparkSession): DataFrame = {

@@ -31,6 +31,7 @@ import { Command } from 'commander';
 import chalk from 'chalk';
 import yaml from 'yaml';
 import { parse } from 'csv-parse/sync';
+import axios from 'axios';
 
 import { UserJourneyGenerator, buildUserProfile } from './user-journey-generator.js';
 import { Worker } from './worker.js';
@@ -321,11 +322,10 @@ async function loadSeedData(apiBase = null) {
     dishes: {}
   };
 
-  // In HTTP mode, pull real restaurants from dining-api so generated events
-  // carry restaurant_ids that match the ods.t_restaurant dimension table.
+  // Pull real restaurants from dining-api so generated events carry
+  // restaurant_ids that match the ods.t_restaurant dimension table.
   if (apiBase) {
     try {
-      const axios = require('axios');
       console.log(`    Fetching restaurants from ${apiBase} ...`);
       let page = 1;
       const size = 500;
@@ -611,7 +611,6 @@ class MasterCoordinator {
    * @param {string} [options.mysqlUser='root'] - MySQL user.
    * @param {string} [options.mysqlPassword='dbcourse123'] - MySQL password.
    * @param {boolean} [options.dryRun=false] - If true, only compute stats, don't send.
-   * @param {string} [options.studentId=''] - X-Student-Id header for batch replay (which student's traffic).
    */
   constructor(options) {
     this.profileName = options.profile || 'demo';
@@ -625,7 +624,6 @@ class MasterCoordinator {
     this.mysqlHost = options.mysqlHost || 'mysql-svc';
     this.mysqlUser = options.mysqlUser || 'root';
     this.mysqlPassword = options.mysqlPassword || 'dbcourse123';
-    this.studentId = options.studentId || '';
 
     this.config = null;
     this.seedData = null;
@@ -659,7 +657,10 @@ class MasterCoordinator {
 
     // 2. Load seed data
     console.log(chalk.gray('  Loading seed data...'));
-    this.seedData = await loadSeedData(this.mode === 'http' ? this.apiBase : null);
+    // 所有模式（含 kafka/direct）都从 dining-api 拉真实餐厅，这样生成的事件带的
+    // restaurant_id 能 join 上 ods.t_restaurant 维表。否则 seed 兜底会编出
+    // r_139300 这类 id，维表 join 不上，下游 dws_user_tag 直接为空。
+    this.seedData = await loadSeedData(this.apiBase);
     console.log(chalk.gray(`    Restaurants: ${this.seedData.restaurants.length}`));
     console.log(chalk.gray(`    Cities:      ${this.seedData.cities.length}`));
 
@@ -717,8 +718,7 @@ class MasterCoordinator {
             apiBase: this.apiBase,
             workerId: w,
             city,
-            batchSize: this.config.batch_size || 50,
-            studentId: this.studentId
+            batchSize: this.config.batch_size || 50
           });
           if (this.mode === 'playwright') {
             await worker.initialize();
@@ -908,7 +908,6 @@ function main() {
     .option('--mysql-user <user>', 'MySQL user', 'root')
     .option('--mysql-password <pass>', 'MySQL password', 'dbcourse123')
     .option('--dry-run', 'Compute stats without sending events', false)
-    .option('--student-id <id>', 'X-Student-Id header for batch replay (which student to attribute traffic to)', '')
     .parse(process.argv);
 
   const opts = program.opts();
@@ -925,7 +924,6 @@ function main() {
     mysqlHost: opts.mysqlHost,
     mysqlUser: opts.mysqlUser,
     mysqlPassword: opts.mysqlPassword,
-    studentId: opts.studentId,
   });
 
   coordinator.run()

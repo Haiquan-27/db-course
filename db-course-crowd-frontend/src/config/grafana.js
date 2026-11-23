@@ -6,11 +6,6 @@ export const GRAFANA_DASHBOARDS = {
     title: '实时数据概览',
     url: '/d/cdp-realtime-overview'
   },
-  storageBenchmark: {
-    uid: 'cdp-storage-benchmark',
-    title: '存储性能对比',
-    url: '/d/cdp-storage-benchmark'
-  },
   pipelineMonitor: {
     uid: 'cdp-pipeline-monitor',
     title: '大数据管道监控',

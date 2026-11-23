@@ -15,7 +15,10 @@ import java.util.Map;
 public class MysqlHeatmapSink extends RichSinkFunction<HeatmapGridPoint> {
 
     private static final long serialVersionUID = 1L;
-    private static final int BATCH_SIZE = 100;
+    // 窗口化热力图每 5 分钟每个 (dt,page,gridx,gridy) 键只产出一行，运行期永远
+    // 攒不满 100 行；原来只在 close/cancel（连接已被拆掉）时才刷出，等于不落库。
+    // 改成每来一条立即刷。
+    private static final int BATCH_SIZE = 1;
     private static final int MAX_RETRIES = 3;
     private static final long RETRY_DELAY_MS = 500;
     private static final Logger LOG = LoggerFactory.getLogger(MysqlHeatmapSink.class);

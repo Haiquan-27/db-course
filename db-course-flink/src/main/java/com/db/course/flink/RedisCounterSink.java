@@ -28,26 +28,6 @@ public class RedisCounterSink extends RichSinkFunction<TrackEventCounter> {
     private static final int EXPIRY_TRACKER_MAX_SIZE = 500_000;
     private static final long EXPIRY_TRACKER_TTL_MS = 86_400_000L; // 24 hours
 
-    /**
-     * Per-student id injected from the job's {@code --student-id} parameter.
-     * When non-empty, every Redis key this sink writes carries the id as a
-     * segment so that students sharing one Redis instance cannot clobber each
-     * other's counters (e.g. {@code track:counter:total:<studentId>:<dt>}).
-     * Empty falls back to the legacy keys ({@code track:counter:total:<dt>})
-     * for backward compatibility.
-     */
-    private final String studentId;
-
-    /** Backward-compatible default constructor: legacy key layout, no student prefix. */
-    public RedisCounterSink() {
-        this("");
-    }
-
-    public RedisCounterSink(String studentId) {
-        // Normalize null → "" so the prefix branch is skipped uniformly.
-        this.studentId = studentId == null ? "" : studentId.trim();
-    }
-
     private transient JedisPool jedisPool;
     private transient LinkedHashMap<String, Long> expiryTracker;
 
@@ -75,21 +55,9 @@ public class RedisCounterSink extends RichSinkFunction<TrackEventCounter> {
         String dt = counter.getDt() != null ? counter.getDt() : "unknown";
         String hour = counter.getHour() != null ? counter.getHour() : "00";
 
-        // Per-student isolation. When studentId is empty we keep the legacy
-        // key shape (track:counter:total:<dt>) so existing deployments keep
-        // working without a --student-id argument.
-        String totalKey;
-        String typeKey;
-        String onlineKey;
-        if (studentId.isEmpty()) {
-            totalKey = "track:counter:total:" + dt;
-            typeKey = "track:counter:" + counter.getEventType() + ":" + dt;
-            onlineKey = "track:online:" + dt + hour;
-        } else {
-            totalKey = "track:counter:total:" + studentId + ":" + dt;
-            typeKey = "track:counter:" + studentId + ":" + counter.getEventType() + ":" + dt;
-            onlineKey = "track:online:" + studentId + ":" + dt + hour;
-        }
+        String totalKey = "track:counter:total:" + dt;
+        String typeKey = "track:counter:" + counter.getEventType() + ":" + dt;
+        String onlineKey = "track:online:" + dt + hour;
 
         try (Jedis jedis = jedisPool.getResource()) {
             // Total event counter (simple INCR)

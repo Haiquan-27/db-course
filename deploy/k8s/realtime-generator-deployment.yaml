@@ -4,11 +4,8 @@
 # through actual HTTP calls to dining-api. Track events flow through the
 # real pipeline: API → events.log → Flume → Kafka → Flink
 #
-# 每个请求带 X-Student-Id (由 --student-id 默认空，admin /start 设置)，
-# crowd-api 在应用层按该 header 路由到默认实现。
-#
-# Admin API (端口 9099)：crowd-frontend benchmark 页经 nginx /generator/ 反代调用，
-# 端点 POST /start {studentId,qps?}、POST /stop、GET /status、POST /config。
+# Admin API (端口 9099) 供运维手工启停压测：
+# 端点 POST /start {qps?,concurrency?,durationSec?}、POST /stop、GET /status、POST /config。
 #
 # 镜像：harbor.bbt.sspu.edu.cn/sspu/data-generator:latest (CI build，
 # Dockerfile.ci.data-generator 已内置 realtime-generator.js 等脚本，无需 initContainer/emptyDir)。

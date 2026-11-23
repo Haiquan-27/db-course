@@ -35,11 +35,11 @@
 
 ## 参考
 
-- [数据流全景（架构）](architecture/data-flow.md)：技术栈 / 部署拓扑 / 后端切换机制 / 多后端延迟对比
-- [定向广告投放与存储策略对比](architecture/targeted-ad.md)：polyglot(HBase+Neo4j+Mongo) vs mysql-only 全链路投放 + 计费 + 压测
-- [后端切换（前端入口）](architecture/frontend-backend-switch.md)：四个 UI 入口各管什么、怎么用
-- [中间件连接串](deployment/connection-strings.md)：公用 FQDN / 单实例 crowd-api / 三维后端选择
+- [数据流全景（架构）](architecture/data-flow.md)：技术栈 / 部署拓扑 / 数据分层
+- [定向广告投放与存储策略对比](architecture/targeted-ad.md)：polyglot(HBase+Neo4j+Mongo) vs mysql-only 全链路投放 + 计费
+- [中间件连接串](deployment/connection-strings.md)：公用 FQDN / 中间件地址
 - [自行部署与打包（进阶 · 可选）](deployment/handbook.md)
+- [教学指南（入门必读）](TEACHING_GUIDE.md)：本地 3 台 VM 从零跑通全链路
 
 ---
 

@@ -14,12 +14,6 @@ export default defineConfig({
       '/api': {
         target: 'http://localhost:8081',
         changeOrigin: true
-      },
-      '/generator': {
-        // 数据生成器 admin API（Plan 3 部署）。
-        // 生产经 nginx /generator/ 反代到 generator-svc:adminPort；dev 直连本机 :9099。
-        target: 'http://localhost:9099',
-        changeOrigin: true
       }
     }
   }

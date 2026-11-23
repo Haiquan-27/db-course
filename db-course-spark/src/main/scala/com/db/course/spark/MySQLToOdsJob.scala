@@ -39,7 +39,6 @@ object MySQLToOdsJob {
     val statsMysqlUrl = parsedArgs.getOrElse("--stats-mysql-url", "")
     val statsMysqlUser = parsedArgs.getOrElse("--stats-mysql-user", mysqlUser)
     val statsMysqlPass = parsedArgs.getOrElse("--stats-mysql-password", mysqlPass)
-    val studentId = parsedArgs.getOrElse("--student-id", "")
     val jobStartMs = System.currentTimeMillis()
 
     val spark = SparkSession.builder()
@@ -72,7 +71,6 @@ object MySQLToOdsJob {
       val totalRead = restaurantRows + menuItemRows + orderRows
       val durationMs = System.currentTimeMillis() - jobStartMs
       val summary = JobRunStatsWriter.summaryJson(
-        "student_id" -> studentId,
         "source_mysql" -> mysqlUrl,
         "hive_db" -> hiveDb,
         "t_restaurant" -> restaurantRows,

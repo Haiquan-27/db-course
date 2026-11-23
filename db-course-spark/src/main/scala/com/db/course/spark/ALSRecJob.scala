@@ -58,7 +58,6 @@ object ALSRecJob {
     val mysqlUrl = parsedArgs.getOrElse("--mysql-url", "")
     val mysqlUser = parsedArgs.getOrElse("--mysql-user", "root")
     val mysqlPass = parsedArgs.getOrElse("--mysql-password", "root")
-    val studentId = parsedArgs.getOrElse("--student-id", "")
     val jobStartMs = System.currentTimeMillis()
 
     // --- Build SparkSession ---
@@ -178,7 +177,6 @@ object ALSRecJob {
       val durationMs = System.currentTimeMillis() - jobStartMs
       val totalInput = behaviorCount + crowdCount
       val summary = JobRunStatsWriter.summaryJson(
-        "student_id" -> studentId,
         "behavior_ratings" -> behaviorCount,
         "crowd_ratings" -> crowdCount,
         "als_rank" -> alsRank,

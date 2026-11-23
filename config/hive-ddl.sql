@@ -162,6 +162,7 @@ CREATE EXTERNAL TABLE IF NOT EXISTS dws_user_tag (
     device_type         STRING,   -- "mobile|desktop|tablet"
     os_type             STRING,   -- "ios|android|windows|mac"
     -- 统计指标 (Aggregated metrics)
+    total_events_30d    BIGINT,   -- Track events in the 30d window (TagExtractionJob)
     total_orders_30d    INT,
     total_spend_30d     DECIMAL(10,2),
     avg_order_value     DECIMAL(8,2),

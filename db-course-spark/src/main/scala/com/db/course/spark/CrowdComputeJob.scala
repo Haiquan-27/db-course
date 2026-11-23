@@ -16,7 +16,6 @@ import java.sql.{Connection => JdbcConnection, DriverManager, PreparedStatement,
 import java.time.LocalDateTime
 import java.util.UUID
 import scala.collection.mutable
-import scala.util.Random
 
 /**
  * Spark job for crowd packet computation.
@@ -61,13 +60,7 @@ object CrowdComputeJob {
       "jdbc:mysql://localhost:3306/db_course?useSSL=false&serverTimezone=Asia/Shanghai")
     val mysqlUser = parsedArgs.getOrElse("--mysql-user", "root")
     val mysqlPass = parsedArgs.getOrElse("--mysql-password", "root")
-    // student id is carried for logging/identification only; database isolation
-    // is by db name in --mysql-url (db_course_crowd_<id>). No student_id column.
-    val studentId = parsedArgs.getOrElse("--student-id", "")
     val jobStartMs = System.currentTimeMillis()
-
-    // derandomize: 4 hex chars for crowd ID
-    val randomHex = Random.nextInt(0x10000).toHexString
 
     // --- Build SparkSession ---
     val spark = SparkSession.builder()
@@ -126,8 +119,8 @@ object CrowdComputeJob {
           "price_level >= 4 AND total_orders_30d >= 5"),
 
         CrowdDef("流失风险人群", "churn_risk",
-          "30天未下单或仅1-2单的低频用户",
-          "order_freq = 'churn' OR order_freq = 'low'"),
+          "30天未下单但仍保持高频访问的用户（需重点唤回）",
+          "(order_freq = 'churn' OR order_freq = 'low') AND total_events_30d >= 29"),
 
         CrowdDef("甜味偏好人群", "sweet_tooth",
           "口味标签含甜的用户",
@@ -162,8 +155,8 @@ object CrowdComputeJob {
           "cuisine_tags LIKE '%日料%' OR cuisine_tags LIKE '%日本料理%'"),
 
         CrowdDef("平价实惠人群", "budget_diner",
-          "价格等级1-2，追求性价比的用户",
-          "price_level <= 2"),
+          "价格等级1-2、活跃度中等的用户",
+          "price_level <= 2 AND total_events_30d BETWEEN 26 AND 28"),
 
         CrowdDef("高端精致人群", "premium_diner",
           "价格等级5，追求高端品质的用户",
@@ -192,8 +185,8 @@ object CrowdComputeJob {
 
         // ========== Lifecycle crowds ==========
         CrowdDef("新用户", "lifecycle_new",
-          "注册7天内的新用户",
-          "lifecycle_stage = 'new'"),
+          "注册7天内、行为记录较少的新用户",
+          "lifecycle_stage = 'new' AND total_events_30d <= 25"),
 
         CrowdDef("活跃用户", "lifecycle_active",
           "7天内有活跃的忠实用户",
@@ -244,8 +237,8 @@ object CrowdComputeJob {
 
         // ========== Geographic crowds ==========
         CrowdDef("同城用户群", "geo_same_city",
-          "城市可识别的用户群（需与菜系偏好交叉使用）",
-          "city IS NOT NULL AND city != '' AND city != 'unknown'"),
+          "城市可识别、近期活跃度较高的用户群",
+          "city IS NOT NULL AND city != '' AND city != 'unknown' AND total_events_30d >= 26"),
 
         // ========== Composite crowds ==========
         CrowdDef("高价值活跃周末用户", "high_value_active_weekend",
@@ -274,7 +267,7 @@ object CrowdComputeJob {
       // =====================================================================
       // Step 3: Compute each crowd type
       // =====================================================================
-      val crowdResults = computeCrowds(spark, userTags, crowds, dt, randomHex)
+      val crowdResults = computeCrowds(spark, userTags, crowds, dt)
 
       println(s"[CrowdComputeJob] Computed ${crowdResults.size} crowd results")
 
@@ -316,7 +309,6 @@ object CrowdComputeJob {
       // =====================================================================
       val durationMs = System.currentTimeMillis() - jobStartMs
       val summary = JobRunStatsWriter.summaryJson(
-        "student_id" -> studentId,
         "crowd_types" -> crowdResults.size,
         "hive_db" -> adsDb,
         "hbase_table" -> hbaseNsTable,
@@ -391,31 +383,32 @@ object CrowdComputeJob {
          |  total_orders_30d,
          |  total_spend_30d,
          |  avg_order_value,
-         |  -- Advanced features not in deployed 17-col schema → defaults
-         |  CAST(0 AS INT) AS recency_days,
-         |  CAST(0 AS BIGINT) AS frequency_30d,
-         |  CAST(0 AS DOUBLE) AS monetary_30d,
-         |  CAST(0 AS INT) AS r_score,
-         |  CAST(0 AS INT) AS f_score,
-         |  CAST(0 AS INT) AS m_score,
-         |  CAST('low' AS STRING) AS rfm_segment,
-         |  CAST('new' AS STRING) AS lifecycle_stage,
-         |  CAST(0 AS INT) AS days_since_last_event,
-         |  CAST(0 AS INT) AS days_since_last_order,
-         |  CAST(0 AS INT) AS days_since_first_event,
-         |  CAST(0 AS BIGINT) AS search_count,
-         |  CAST(0 AS BIGINT) AS detail_count,
-         |  CAST(0 AS BIGINT) AS cart_count,
-         |  CAST(0 AS BIGINT) AS order_count,
-         |  CAST(0 AS BIGINT) AS pay_count,
-         |  CAST(0.0 AS DOUBLE) AS search_to_detail_rate,
-         |  CAST(0.0 AS DOUBLE) AS detail_to_cart_rate,
-         |  CAST(0.0 AS DOUBLE) AS cart_to_order_rate,
-         |  CAST(0.0 AS DOUBLE) AS order_to_pay_rate,
-         |  CAST(0.0 AS DOUBLE) AS overall_conversion_rate,
-         |  CAST(50.0 AS DOUBLE) AS weekend_pct,
-         |  CAST('balanced' AS STRING) AS temporal_pattern,
-         |  CAST('unknown' AS STRING) AS graph_segment,
+         |  -- 高级特征由 TagExtractionJob 计算并已落在 dws_user_tag 里，直接读真实值。
+         |  -- 原来用 CAST(0 AS ...) 之类的常量，会让不相关的人群对所有用户都命中。
+         |  recency_days,
+         |  frequency_30d,
+         |  monetary_30d,
+         |  r_score,
+         |  f_score,
+         |  m_score,
+         |  rfm_segment,
+         |  lifecycle_stage,
+         |  days_since_last_event,
+         |  days_since_last_order,
+         |  days_since_first_event,
+         |  search_count,
+         |  detail_count,
+         |  cart_count,
+         |  order_count,
+         |  pay_count,
+         |  search_to_detail_rate,
+         |  detail_to_cart_rate,
+         |  cart_to_order_rate,
+         |  order_to_pay_rate,
+         |  overall_conversion_rate,
+         |  weekend_pct,
+         |  temporal_pattern,
+         |  graph_segment,
          |  tag_gen_date
          |FROM ${hiveDb}.dws_user_tag
          |WHERE dt = '$dt'
@@ -434,8 +427,7 @@ object CrowdComputeJob {
     spark: SparkSession,
     userTags: DataFrame,
     crowdDefs: Seq[CrowdDef],
-    dt: String,
-    randomHex: String
+    dt: String
   ): Seq[CrowdResult] = {
     import spark.implicits._
 
@@ -443,8 +435,8 @@ object CrowdComputeJob {
       val filtered = userTags.filter(crowd.filterExpr)
       val count = filtered.count()
 
-      // Generate crowd_id
-      val crowdId = s"crowd_${crowd.category}_${dt}_${randomHex}"
+      // crowd_id 由「分类 + 日期」唯一确定：同一天重跑不再产生重复人群行。
+      val crowdId = s"crowd_${crowd.category}_${dt}"
 
       println(s"[CrowdComputeJob] ${crowdId}: $count users (${crowd.description})")
 
@@ -717,12 +709,12 @@ object CrowdComputeJob {
    * Strategy:
    *   - INSERT IGNORE INTO t_crowd_user (crowd_id, user_id, device_id, tags, add_time)
    *     The table PK is an auto-increment `id`; INSERT IGNORE tolerates re-runs
-   *     producing duplicate (crowd_id, user_id) pairs without erroring. (Each
-   *     run uses a fresh crowd_id because of the random hex suffix, so dups only
-   *     occur if the same job is replayed.)
+   *     producing duplicate (crowd_id, user_id) pairs without erroring. crowd_id
+   *     is now deterministic (`crowd_<category>_<dt>`), so replaying the job for
+   *     the same dt deliberately targets the same crowd_id.
    *   - JDBC batch insert, 1000 rows per executeBatch().
-   *   - Per-crowd: clear existing rows for this crowd_id first (so reruns don't
-   *     double up if a stable id was somehow reused), then bulk-insert.
+   *   - Per-crowd: clear existing rows for this crowd_id first, so a replay for
+   *     the same dt replaces rather than doubles up.
    *   - All failures are swallowed (warn only) -- this step must never fail the
    *     Spark job. Hive/HBase are the source of truth; MySQL mirror is a bonus.
    *

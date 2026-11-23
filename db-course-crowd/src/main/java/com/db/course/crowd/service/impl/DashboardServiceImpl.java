@@ -2,10 +2,7 @@ package com.db.course.crowd.service.impl;
 
 import com.db.course.common.dto.DashboardStatsVO;
 import com.db.course.common.dto.EventTrendVO;
-import com.db.course.common.dto.StorageBenchmarkVO;
-import com.db.course.common.entity.BenchmarkHistory;
 import com.db.course.common.entity.CrowdMeta;
-import com.db.course.crowd.mapper.BenchmarkHistoryMapper;
 import com.db.course.crowd.mapper.CrowdMetaMapper;
 import com.db.course.crowd.mapper.EventStatsMapper;
 import com.db.course.crowd.service.DashboardService;
@@ -23,7 +20,6 @@ public class DashboardServiceImpl implements DashboardService {
 
     private final EventStatsMapper eventStatsMapper;
     private final CrowdMetaMapper crowdMetaMapper;
-    private final BenchmarkHistoryMapper benchmarkHistoryMapper;
 
     @Override
     public DashboardStatsVO getStats() {
@@ -99,38 +95,5 @@ public class DashboardServiceImpl implements DashboardService {
     @Override
     public List<CrowdMeta> getTopCrowds() {
         return crowdMetaMapper.selectTopCrowds(10);
-    }
-
-    @Override
-    public List<StorageBenchmarkVO> getStorageBenchmark() {
-        List<BenchmarkHistory> recent;
-        try {
-            recent = benchmarkHistoryMapper.selectRecent(100);
-        } catch (Exception e) {
-            log.warn("Failed to query benchmark history: {}", e.getMessage());
-            return Collections.emptyList();
-        }
-
-        // Average latency per backend from recent runs
-        Map<String, List<Long>> byBackend = new LinkedHashMap<>();
-        for (BenchmarkHistory h : recent) {
-            if (h.getBackend() != null && h.getLatencyMs() != null && h.getLatencyMs() > 0) {
-                byBackend.computeIfAbsent(h.getBackend(), k -> new ArrayList<>())
-                        .add(h.getLatencyMs());
-            }
-        }
-
-        List<StorageBenchmarkVO> result = new ArrayList<>();
-        for (Map.Entry<String, List<Long>> entry : byBackend.entrySet()) {
-            long avg = (long) entry.getValue().stream()
-                    .mapToLong(Long::longValue)
-                    .average()
-                    .orElse(0);
-            result.add(StorageBenchmarkVO.builder()
-                    .backend(entry.getKey())
-                    .latencyMs(avg)
-                    .build());
-        }
-        return result;
     }
 }

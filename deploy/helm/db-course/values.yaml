@@ -14,10 +14,6 @@ kafka:
 hbase:
   zkQuorum: zookeeper-svc.bigdata-infra-mxk.svc.sspu.local:2181
   znodeParent: /hbase
-dolphinscheduler:
-  url: http://dolphinscheduler.bbt.sspu.edu.cn/dolphinscheduler
-  apiTokenSecretRef: dolphinscheduler-token
-  projectNamePrefix: db-course
 
 # ===== 镜像 =====
 # 应用镜像: 用 registry/<repo>:tag 组合 (均在 harbor/sspu)
@@ -35,8 +31,8 @@ image:
   flink: harbor.bbt.sspu.edu.cn/sspu/flink-hadoop:1.12.7   # 完整引用 (自定义 hadoop 镜像)
 
 # ===== 公用层组件 (profiles/infra.yaml 启用) =====
+# 注: 批处理不再由 DolphinScheduler 调度，作业走手工脚本 (见 scripts/jobs/)。
 infra:
-  dolphinscheduler: {enabled: false}
   kafka:            {enabled: false, brokers: 1}
   hbase:            {enabled: false}
   zookeeper:        {enabled: false}

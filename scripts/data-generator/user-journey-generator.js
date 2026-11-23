@@ -312,6 +312,19 @@ function getPageUrl(state, restaurant = null) {
 function getExtraData(event) {
   const extra = {};
 
+  // Flink 的 HeatmapAggregator 只对 extra_data 里带点击坐标 + 视口尺寸的 click 事件
+  // 产出网格点。给每个点击类状态补上这些字段，热力图看板才有真实数据。
+  const CLICK_STATES = new Set([
+    'click_recommend', 'click_banner', 'click_cuisine_nav', 'click_coupon',
+    'click_dish', 'back', 'back_to_detail', 'back_to_menu', 'cancel', 'reorder'
+  ]);
+  if (CLICK_STATES.has(event.state)) {
+    extra.viewport_width = 1920;
+    extra.viewport_height = 1080;
+    extra.click_x = randInt(0, 1920);
+    extra.click_y = randInt(0, 1080);
+  }
+
   if (event.state === 'search') {
     extra.keyword = event.cuisineKeyword || '火锅';
     extra.source = 'search_bar';
@@ -736,6 +749,7 @@ export class UserJourneyGenerator {
     }
 
     const event = {
+      event_id: 'evt_' + Date.now().toString(36) + '_' + Math.random().toString(36).substr(2, 12),
       device_id: (user && user.device_id) || `d_${Math.random().toString(36).substring(2, 14).toUpperCase()}`,
       user_id: (user && user.user_id) || (user && user.id) || '',
       event_type: eventType,

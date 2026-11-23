@@ -54,6 +54,8 @@ spec:
                       - cpu
       initContainers:
         - name: init-mysql-driver
+          # 只是个 MySQL JDBC driver 载体（alpine + connector jar），与 DolphinScheduler 无关。
+          # registry 里仍是旧镜像名；来源见 docker/mysql-driver/Dockerfile。
           image: harbor.bbt.sspu.edu.cn/sspu/dolphinscheduler-init:3.2.0
           imagePullPolicy: Always
           command:

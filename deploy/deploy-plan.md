@@ -1,5 +1,9 @@
 # 部署计划：db-course → bigdata-infra-mxk + data1
 
+> **历史文档 / 已过时。** 本文描述的是 Helm chart 之前的手工 `kubectl apply` 部署顺序，
+> 且包含已移除的 DolphinScheduler（批处理改为手工脚本 `scripts/jobs/` + 手工 `run-all.sh`）。
+> 现行部署请看 `deploy/helm/` 与 `docs/deployment/handbook.md`。
+
 ## 架构总览
 
 ```

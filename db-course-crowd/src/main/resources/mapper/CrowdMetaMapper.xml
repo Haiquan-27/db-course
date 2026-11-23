@@ -271,10 +271,17 @@
     </select>
 
     <select id="selectTopCrowds" resultType="com.db.course.common.entity.CrowdMeta">
-        SELECT crowd_id, name, description, dimensions, user_count,
-               gen_time, expire_time, storage_type, freshness_score
-        FROM t_crowd_meta
-        ORDER BY user_count DESC
+        <!-- crowd_id 是确定性的 crowd_<category>_<dt>，同一天重跑会写入多行同名人群；
+             这里按 name 只取 gen_time 最新的那一行，避免同一人群重复上榜。 -->
+        SELECT m.crowd_id, m.name, m.description, m.dimensions, m.user_count,
+               m.gen_time, m.expire_time, m.storage_type, m.freshness_score
+        FROM t_crowd_meta m
+        JOIN (
+            SELECT name, MAX(gen_time) AS latest_gen_time
+            FROM t_crowd_meta
+            GROUP BY name
+        ) latest ON latest.name = m.name AND latest.latest_gen_time = m.gen_time
+        ORDER BY m.user_count DESC
         LIMIT #{limit}
     </select>
 

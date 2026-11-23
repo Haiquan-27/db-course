@@ -45,6 +45,10 @@ student.yaml
 teacher.yaml
 *.kubeconfig
 
+# Local secrets (never commit real credentials)
+.env
+!.env.example
+
 # OS
 .DS_Store
 Thumbs.db

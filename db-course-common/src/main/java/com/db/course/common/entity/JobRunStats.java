@@ -11,12 +11,8 @@ import java.time.LocalDateTime;
 
 /**
  * One row per Spark/Flink job execution. Written by Spark jobs at the end of
- * each run via JDBC into the student's own crowd database
- * ({@code db_course_crowd_<id>.t_job_run_stats}). Serves as the trend data
- * source for the "my data volume" dashboard.
- *
- * <p>Isolation is by database name (carries the {@code <id>}), so there is no
- * {@code student_id} column on this table.
+ * each run via JDBC into {@code db_course_crowd.t_job_run_stats}, and served to
+ * the crowd dashboard as pipeline run history.
  */
 @Data
 @Builder

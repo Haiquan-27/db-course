@@ -38,8 +38,6 @@ volumes:
     driver: local
   mongodb-data:
     driver: local
-  dolphinscheduler-data:
-    driver: local
   flume-checkpoint:
     driver: local
   flume-data:
@@ -394,41 +392,7 @@ services:
       start_period: 30s
 
   # ---------------------------------------------------------------------------
-  # 11. DolphinScheduler (Apache 3.2.0) — Workflow scheduler
-  #     Standalone mode (master + worker + API + UI in one container).
-  #     Orchestrates the crowd-daily-batch DAG at 02:00 daily.
-  # ---------------------------------------------------------------------------
-  dolphinscheduler:
-    image: apache/dolphinscheduler-standalone-server:3.2.0
-    container_name: db-course-dolphinscheduler
-    hostname: dolphinscheduler
-    restart: unless-stopped
-    ports:
-      - "12345:12345"
-      - "25333:25333"
-    volumes:
-      - dolphinscheduler-data:/opt/dolphinscheduler
-      - ../scripts:/opt/scripts:ro
-    environment:
-      SPRING_DATASOURCE_URL: "jdbc:mysql://mysql:3306/dolphinscheduler?useUnicode=true&characterEncoding=UTF-8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=false"
-      SPRING_DATASOURCE_USERNAME: root
-      SPRING_DATASOURCE_PASSWORD: root
-      SPRING_JPA_HIBERNATE_DDL_AUTO: update
-      TZ: Asia/Shanghai
-    depends_on:
-      mysql:
-        condition: service_healthy
-      zookeeper:
-        condition: service_healthy
-    healthcheck:
-      test: curl -f http://localhost:12345/dolphinscheduler/actuator/health || exit 1
-      interval: 15s
-      timeout: 10s
-      retries: 5
-      start_period: 90s
-
-  # ---------------------------------------------------------------------------
-  # 12. Flume — Log collector
+  # 11. Flume — Log collector
   #     Agent a1: spooldir source monitors /var/log/db-course/track/,
   #     file channel with 1M capacity, Kafka Sink to topic track-raw.
   # ---------------------------------------------------------------------------

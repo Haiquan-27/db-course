@@ -1,24 +1,6 @@
-# ServiceMonitor: 应用层中间件（DolphinScheduler / Neo4j）
-# 这两个 Service 已有 metrics 端口：
-#   dolphinscheduler-svc: metrics=9311（actuator，path=/actuator/prometheus）
-#   graphdb-svc (neo4j):  prometheus=2004（path=/metrics）
-# 注意：需确认后端进程真的开了对应端点（DS standalone actuator base-path；neo4j 5.x 默认关 prometheus，需 env 开启）。
-apiVersion: monitoring.coreos.com/v1
-kind: ServiceMonitor
-metadata:
-  name: db-course-dolphinscheduler
-  namespace: bigdata-infra-mxk
-  labels:
-    app: dolphinscheduler
-spec:
-  selector:
-    matchLabels:
-      app: dolphinscheduler
-  endpoints:
-    - port: metrics
-      path: /actuator/prometheus
-      interval: 30s
----
+# ServiceMonitor: 应用层中间件（Neo4j）
+#   graphdb-svc (neo4j): prometheus=2004（path=/metrics）
+# 注意：需确认后端进程真的开了对应端点（neo4j 5.x 默认关 prometheus，需 env 开启）。
 apiVersion: monitoring.coreos.com/v1
 kind: ServiceMonitor
 metadata:
