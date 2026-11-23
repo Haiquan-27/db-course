@@ -10,22 +10,34 @@
 # 镜像：harbor.bbt.sspu.edu.cn/sspu/data-generator:latest (CI build，
 # Dockerfile.ci.data-generator 已内置 realtime-generator.js 等脚本，无需 initContainer/emptyDir)。
 #
+# 2026-11-23 迁移到 advisor-bbt 时修的三处陈旧点：
+#   - namespace: bigdata-infra-mxk → advisor-bbt
+#   - **删掉 --student-id**：学生隔离已整体砍掉，realtime-generator.js 不再声明这个
+#     选项，而 commander 是 12.0（未定义选项 = 硬报错）→ 原样部署会 CrashLoop
+#   - --mysql-password: dbcourse123 → root（本集群 secret 里 mysql-password=root）
+#
+# --api-base 指向**生产端点** test1.bbt.sspu.edu.cn（真走 Traefik→Ingress→API），
+# 而不是直连 dining-api-svc：这样埋点是从"生产入口"真实采集回来的。
+# 已实测：集群内 pod 能解析该域名（→10.100.1.111）且 / 与 /api/v1/restaurants 都 200。
+# 强度先取保守值 —— 单副本 API 与 Flume 都要扛得住；要加压不必重建，
+# 直接打管理口：curl -X POST .../config -d '{"qps":200}'
+#
 # Quick start:
-#   kubectl apply -f realtime-generator-deployment.yaml -n bigdata-infra-mxk
-#   kubectl logs -f deploy/realtime-generator -n bigdata-infra-mxk
-#   curl -s http://realtime-generator-svc.bigdata-infra-mxk.svc.sspu.local:9099/status
+#   kubectl apply -f realtime-generator-deployment.yaml
+#   kubectl logs -f deploy/realtime-generator -n advisor-bbt
+#   kubectl -n advisor-bbt exec deploy/realtime-generator -- curl -s localhost:9099/status
 #
 # Scale:
-#   kubectl scale deploy/realtime-generator --replicas=2 -n bigdata-infra-mxk
+#   kubectl scale deploy/realtime-generator --replicas=2 -n advisor-bbt
 #
 # Stop:
-#   kubectl scale deploy/realtime-generator --replicas=0 -n bigdata-infra-mxk
+#   kubectl scale deploy/realtime-generator --replicas=0 -n advisor-bbt
 ---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: realtime-generator
-  namespace: bigdata-infra-mxk
+  namespace: advisor-bbt
   labels:
     app: realtime-generator
 spec:
@@ -45,39 +57,48 @@ spec:
         workingDir: /app
         command: ["node", "realtime-generator.js"]
         args:
+          # 走生产入口（Traefik→Ingress→dining-api），而不是直连 dining-api-svc：
+          # 埋点必须是从"用户真正访问的那个端点"采集回来的
           - "--api-base"
-          - "http://dining-api-svc:8080"
+          - "http://test1.bbt.sspu.edu.cn"
+          # 先保守起步：单副本 API + 单 Flume sidecar 都要顶得住。
+          # 注意 commander 12 会对未定义选项直接报错，所以这里的每一项都必须是
+          # realtime-generator.js 真声明过的；加压请走管理口，不要手工加参数。
           - "--concurrency"
-          - "200"
+          - "20"
           - "--qps"
-          - "500"
+          - "50"
           - "--sim-users"
-          - "100000"
+          - "5000"
           - "--anonymous-ratio"
-          - "0.99"
+          - "0.3"
           - "--admin-port"
           - "9099"
-          - "--student-id"
-          - ""
+          # 长驻必需：带 admin-port 时脚本默认"prepare 完待命，等 POST /start"，
+          # Pod 一重启就停摆、必须有人手工再打一次 /start。--auto-start 让它在
+          # prepare 完成后直接开跑，同时管理口仍在（/config 调速、/stop 停）。
+          - "--auto-start"
           - "--mysql-host"
           - "mysql-svc"
           - "--mysql-user"
           - "root"
           - "--mysql-password"
-          - "dbcourse123"
+          - "root"
         ports:
           - containerPort: 9099
             name: admin
         env:
+          # 5000 个模拟用户 / 20 并发，2G 堆足够；原来的 4G 是按 10 万用户配的，
+          # 白占 advisor-bbt 的 ResourceQuota
         - name: NODE_OPTIONS
-          value: "--max-old-space-size=4096"
+          value: "--max-old-space-size=2048"
         resources:
           requests:
-            cpu: "2"
-            memory: "4Gi"
+            cpu: 500m
+            memory: 1Gi
           limits:
-            cpu: "4"
-            memory: "8Gi"
+            cpu: "2"
+            memory: 3Gi
         livenessProbe:
           httpGet:
             path: /status
@@ -96,7 +117,7 @@ apiVersion: v1
 kind: Service
 metadata:
   name: realtime-generator-svc
-  namespace: bigdata-infra-mxk
+  namespace: advisor-bbt
   labels:
     app: realtime-generator
 spec:
