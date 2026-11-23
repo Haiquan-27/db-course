@@ -17,12 +17,13 @@ data:
       <property><name>javax.jdo.option.ConnectionPassword</name><value>__PASSWORD_PLACEHOLDER__</value></property>
       <property><name>datanucleus.autoCreateSchema</name><value>true</value></property>
       <property><name>hive.metastore.uris</name><value>thrift://0.0.0.0:9083</value></property>
-      <property><name>hive.metastore.warehouse.dir</name><value>{{ include "db-course.hdfsRoot" . }}/hive-warehouse</value></property>
+      <property><name>hive.metastore.warehouse.dir</name><value>{{ include "db-course.warehouseRoot" . }}/hive-warehouse</value></property>
     </configuration>
   core-site.xml: |
     <?xml version="1.0"?>
     <configuration>
-      <property><name>fs.defaultFS</name><value>hdfs://{{ .Values.hdfs.nnHost }}:{{ .Values.hdfs.nnPort }}</value></property>
+      <property><name>fs.defaultFS</name><value>s3a://{{ .Values.storage.s3.bucket }}</value></property>
+      {{- include "db-course.s3aPropsXml" . | nindent 6 }}
     </configuration>
 ---
 apiVersion: apps/v1
@@ -72,9 +73,16 @@ spec:
             - /bin/bash
             - -c
             - |
-              sed "s/__PASSWORD_PLACEHOLDER__/${MYSQL_PASSWORD}/g" /opt/hive-config/hive-site.xml > /tmp/hive-site.xml
+              sed -e "s/__PASSWORD_PLACEHOLDER__/${MYSQL_PASSWORD}/g" \
+                  -e "s/__S3_ACCESS_KEY__/${S3_ACCESS_KEY}/g" \
+                  -e "s/__S3_SECRET_KEY__/${S3_SECRET_KEY}/g" \
+                  /opt/hive-config/hive-site.xml > /tmp/hive-site.xml
               cp /opt/hive-config/core-site.xml /tmp/core-site.xml
+              sed -i -e "s/__S3_ACCESS_KEY__/${S3_ACCESS_KEY}/g" -e "s/__S3_SECRET_KEY__/${S3_SECRET_KEY}/g" /tmp/core-site.xml
               export HIVE_CONF_DIR=/tmp
+              export HADOOP_CONF_DIR=/tmp
+              # hive 镜像自带 hadoop-aws / aws-java-sdk-bundle，但不在默认 classpath 上
+              export HADOOP_CLASSPATH=/opt/hadoop/share/hadoop/tools/lib/*
               export HADOOP_CLIENT_OPTS="-Xmx1G"
               export SERVICE_NAME=metastore
               exec /opt/hive/bin/hive --skiphadoopversion --skiphbasecp --service metastore
@@ -89,6 +97,16 @@ spec:
                 secretKeyRef:
                   name: db-course-secrets
                   key: mysql-password
+            - name: S3_ACCESS_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: db-course-secrets
+                  key: s3-access-key
+            - name: S3_SECRET_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: db-course-secrets
+                  key: s3-secret-key
           volumeMounts:
             - name: mysql-driver
               mountPath: /opt/hive/lib/mysql-connector-java.jar
@@ -134,9 +152,6 @@ spec:
     - name: thrift
       port: 9083
       targetPort: 9083
-    - name: jmx
-      port: 9310
-      targetPort: 9310
   selector:
     app: hive-metastore
 {{- end }}

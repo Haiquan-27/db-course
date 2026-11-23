@@ -5,7 +5,27 @@ namespace: 单实例部署，直接用 release namespace（不再有 db-course-<
 
 {{- define "db-course.release" -}}{{ .Release.Name }}{{- end -}}
 
-{{- define "db-course.hdfsRoot" -}}/db-course{{- end -}}
+{{/*
+warehouse 根：所有 Hive/Spark/Flink 落库的地方。
+storage.type=s3 → s3a://<bucket>/warehouse
+（旧的 hdfs:// 路径已随外部 HDFS 下线一起废弃。）
+*/}}
+{{- define "db-course.warehouseRoot" -}}s3a://{{ .Values.storage.s3.bucket }}/warehouse{{- end -}}
+
+{{/* S3A 客户端属性块（core-site.xml 内共用），值来自 values.storage.s3。
+   凭据不写进 ConfigMap：留 __S3_ACCESS_KEY__/__S3_SECRET_KEY__ 占位符，
+   由容器启动时用 Secret 里的环境变量 sed 替换（同 mysql 密码的做法）。 */}}
+{{- define "db-course.s3aPropsXml" -}}
+<property><name>fs.s3a.endpoint</name><value>{{ .Values.storage.s3.endpoint }}</value></property>
+<property><name>fs.s3a.path.style.access</name><value>{{ .Values.storage.s3.pathStyleAccess }}</value></property>
+<property><name>fs.s3a.connection.ssl.enabled</name><value>{{ hasPrefix "https" .Values.storage.s3.endpoint }}</value></property>
+<property><name>fs.s3a.region</name><value>{{ .Values.storage.s3.region }}</value></property>
+<property><name>fs.s3a.impl</name><value>org.apache.hadoop.fs.s3a.S3AFileSystem</value></property>
+<property><name>fs.s3a.access.key</name><value>__S3_ACCESS_KEY__</value></property>
+<property><name>fs.s3a.secret.key</name><value>__S3_SECRET_KEY__</value></property>
+<property><name>fs.s3a.fast.upload</name><value>true</value></property>
+<property><name>fs.s3a.threads.max</name><value>20</value></property>
+{{- end -}}
 
 {{- define "db-course.mysqlDbDining" -}}db_course_dining{{- end -}}
 {{- define "db-course.mysqlDbCrowd" -}}db_course_crowd{{- end -}}

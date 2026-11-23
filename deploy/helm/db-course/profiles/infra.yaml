@@ -1,11 +1,8 @@
 # 公用层: 启用全部 infra 组件 (首次部署/灾备重建时用)
-# 注：hdfs/yarn 由集群外部提供（values.yaml 的 hdfs.nnHost / yarn.rmAddress 指向公用层），chart 不部署
+# 注：存储基座是 S3（values.yaml 的 storage.s3.*），chart 里没有 hdfs/yarn；
+#     HBase 走 standalone 单进程 + PVC。
 infra:
   kafka:            {enabled: true, brokers: 1}
-  hbase:            {enabled: true}
+  hbase:            {enabled: true, storage: 100Gi}
   zookeeper:        {enabled: true}
 app: {}
-# 公用层中间件启用 JMX 监控（kafka/hbase/yarn/hdfs 挂 jmx-exporter sidecar + 接入集群 Prometheus）
-monitoring:
-  exporters:
-    jmx: {enabled: true}

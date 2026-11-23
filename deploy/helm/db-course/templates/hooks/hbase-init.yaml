@@ -20,11 +20,13 @@ spec:
           args:
             - |
               set -e
-              ZK="{{ include "db-course.fqdn" (dict "svc" "zookeeper-svc" "Values" .Values) }}:2181"
+              # HBase 是 standalone：ZooKeeper 就在 hbase-master pod 里，通过 hbase-master-svc:2181 暴露
+              ZK="hbase-master-svc:2181"
               ZNODE="{{ .Values.hbase.znodeParent }}"
               ZKHOST="${ZK%%:*}"
               echo "Waiting for ZooKeeper at ${ZKHOST}:2181 ..."
-              for i in $(seq 1 60); do nc -z "${ZKHOST}" 2181 2>/dev/null && break; sleep 5; done
+              # 镜像里没有 nc，用 bash 的 /dev/tcp
+              for i in $(seq 1 90); do (echo > /dev/tcp/${ZKHOST}/2181) 2>/dev/null && break; sleep 5; done
               # hbase shell reads hbase-site.xml, not env vars — write it with printf
               # (avoid heredoc: its EOF terminator must be at column 0, which the
               #  indented block scalar breaks)

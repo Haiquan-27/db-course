@@ -1,4 +1,7 @@
 {{- if .Values.app.enabled }}
+# MySQL 初始化：建库 + 灌业务表 DDL（表结构来自 files/schema/*.sql，ConfigMap 见 app/mysql-schema.yaml）。
+# 建表这一步原本由 DolphinScheduler workflow / scripts/dolphinscheduler-orchestrate.py 做，
+# 两者已删，所以现在由 chart 自己保证幂等（全部 CREATE TABLE IF NOT EXISTS）。
 apiVersion: batch/v1
 kind: Job
 metadata:
@@ -28,5 +31,15 @@ spec:
               mysql -h mysql-svc -u root -e "CREATE DATABASE IF NOT EXISTS {{ include "db-course.mysqlDbDining" . }} DEFAULT CHARSET utf8mb4;"
               mysql -h mysql-svc -u root -e "CREATE DATABASE IF NOT EXISTS {{ include "db-course.mysqlDbCrowd" . }} DEFAULT CHARSET utf8mb4;"
               mysql -h mysql-svc -u root -e "CREATE DATABASE IF NOT EXISTS {{ include "db-course.mysqlDbHive" . }} DEFAULT CHARSET utf8mb4;"
-              echo "MySQL databases ensured"
+              echo "=== loading business tables ==="
+              mysql -h mysql-svc -u root {{ include "db-course.mysqlDbDining" . }} < /schema/dining.sql
+              mysql -h mysql-svc -u root {{ include "db-course.mysqlDbCrowd" . }} < /schema/crowd.sql
+              echo "MySQL databases + tables ensured"
+          volumeMounts:
+            - name: schema
+              mountPath: /schema
+      volumes:
+        - name: schema
+          configMap:
+            name: mysql-schema
 {{- end }}

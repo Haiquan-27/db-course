@@ -1,0 +1,17 @@
+{{- if .Values.app.enabled }}
+# MySQL 业务表 DDL，供 hooks/mysql-init.yaml 的 post-install Job 灌库。
+# 原本这一步由 DolphinScheduler workflow / scripts/dolphinscheduler-orchestrate.py 完成；
+# 两者都已删除，所以 DDL 改由 chart 自带（见 files/schema/）。
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: mysql-schema
+  namespace: {{ include "db-course.namespace" . }}
+  labels:
+    app: mysql
+data:
+  dining.sql: |
+{{ .Files.Get "files/schema/dining.sql" | indent 4 }}
+  crowd.sql: |
+{{ .Files.Get "files/schema/crowd.sql" | indent 4 }}
+{{- end }}

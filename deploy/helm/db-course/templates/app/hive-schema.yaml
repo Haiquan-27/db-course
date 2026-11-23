@@ -1,0 +1,15 @@
+{{- if .Values.app.enabled }}
+# Hive ODS/DWD/DWS/ADS 建表 DDL（内容与 config/hive-ddl.sql 一致）。
+# 原本由 DolphinScheduler workflow / scripts/dolphinscheduler-orchestrate.py 执行；
+# 两者已删，改由 hooks/hive-init.yaml 执行本 ConfigMap。
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "db-course.release" . }}-hive-schema
+  namespace: {{ include "db-course.namespace" . }}
+  labels:
+    {{- include "db-course.labels" . | nindent 4 }}
+data:
+  hive-ddl.sql: |
+{{ .Files.Get "files/hive/hive-ddl.sql" | indent 4 }}
+{{- end }}

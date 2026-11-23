@@ -2,15 +2,21 @@
 infraNamespace: advisor-bbt
 clusterDomain: sspu.local
 
-# ===== 公用层地址 =====
-hdfs:
-  # 外部公用 HDFS（10.100.1.114），chart 不部署 hdfs，所有组件指向此
-  nnHost: 10.100.1.114
-  nnPort: 9000
-yarn:
-  rmAddress: 10.100.1.114:8032
-# kafka/hbase 的地址不再写在 values 里（values 不能调模板）；
-# 统一由 templates 用 include "db-course.fqdn" 按 infraNamespace 拼。
+# ===== 存储基座（S3 对象存储）=====
+# Hive / Spark / Flink 的 warehouse、checkpoint 全部落 S3（s3a://）。
+# 外部 HDFS(10.100.1.114) 已下线；k8s 侧不再有 HDFS。
+# HBase 不能用 S3 当 rootdir（S3 没有 rename/append 语义，BulkLoad 会失败），
+# 所以 HBase 走 standalone 单进程 + PVC 本地盘，见 templates/infra/hbase.yaml。
+storage:
+  storageClass: nfs-client
+  s3:
+    endpoint: http://s3.bbt.sspu.edu.cn # 只有 80(http)，443 不通，故不启用 ssl
+    bucket: db-course
+    region: us-east-1
+    pathStyleAccess: true # 非 AWS 的 S3 网关需要 path-style
+    accessKey: dbcourse
+    secretKey: dbcourse
+
 hbase:
   znodeParent: /hbase
 
@@ -28,12 +34,13 @@ image:
   dataGenerator: data-generator
   spark: apache/spark:3.5.0                  # 完整引用 (dockerhub/aliyun)
   flink: harbor.bbt.sspu.edu.cn/sspu/flink-hadoop:1.12.7   # 完整引用 (自定义 hadoop 镜像)
+  hive: apache/hive:3.1.3                    # 自带 hadoop-aws/aws-sdk，可直接读 s3a
 
 # ===== 公用层组件 (profiles/infra.yaml 启用) =====
 # 注: 批处理不再由 DolphinScheduler 调度，作业走手工脚本 (见 scripts/jobs/)。
 infra:
   kafka:            {enabled: false, brokers: 1}
-  hbase:            {enabled: false}
+  hbase:            {enabled: false, storage: 100Gi}
   zookeeper:        {enabled: false}
 
 # ===== 应用层组件 (profiles/app.yaml 启用, 单实例) =====
@@ -58,10 +65,6 @@ app:
 # ===== 监控 =====
 monitoring:
   annotations: true
-  exporters:
-    mysql: {enabled: false}
-    redis: {enabled: false}
-    jmx:   {enabled: false}
 
 # ===== Ingress =====
 # 点餐前端 → test1.bbt.sspu.edu.cn；管理后台(crowd 前端) → test2.bbt.sspu.edu.cn
@@ -74,7 +77,3 @@ ingress:
   diningHost: test1.bbt.sspu.edu.cn
   crowdHost: test2.bbt.sspu.edu.cn
   tlsSecret: ""
-
-# ===== 存储 =====
-storage:
-  storageClass: nfs-client

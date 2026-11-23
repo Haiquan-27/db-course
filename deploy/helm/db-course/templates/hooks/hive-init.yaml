@@ -1,4 +1,9 @@
 {{- if .Values.app.enabled }}
+# Hive 侧初始化：等 metastore 起来后，跑一遍 config/hive-ddl.sql
+# （建 ods/dwd/dws/ads 四个库 + 各层表）。DDL 里的 LOCATION 是 hdfs:///warehouse/...，
+# 这里按存储基座替换成 s3a://<bucket>/warehouse/...。
+# 注意：DDL 由 hive 镜像执行（镜像自带 hadoop-aws/aws-java-sdk-bundle）；
+#       Spark 镜像没有这两支 jar，不能用 spark-sql 建 S3 上的表。
 apiVersion: batch/v1
 kind: Job
 metadata:
@@ -15,27 +20,48 @@ spec:
       restartPolicy: Never
       containers:
         - name: hive-init
-          image: "{{ .Values.image.spark }}"
+          image: {{ .Values.image.hive }}
           env:
-            - name: JAVA_HOME
-              value: /opt/java/openjdk
+            - name: S3_ACCESS_KEY
+              valueFrom:
+                secretKeyRef: {name: db-course-secrets, key: s3-access-key}
+            - name: S3_SECRET_KEY
+              valueFrom:
+                secretKeyRef: {name: db-course-secrets, key: s3-secret-key}
           command: ["/bin/bash", "-c"]
           args:
             - |
               set -e
-              HDFS="hdfs://{{ .Values.hdfs.nnHost }}:{{ .Values.hdfs.nnPort }}"
-              HMS="thrift://hive-metastore-svc:9083"
-              WH="${HDFS}{{ include "db-course.hdfsRoot" . }}/hive-warehouse"
-              for i in $(seq 1 60); do nc -z hive-metastore-svc 9083 && break; sleep 5; done
-              /opt/spark/bin/spark-sql --master local[2] \
-                --conf spark.hadoop.fs.defaultFS=$HDFS \
-                --conf spark.hadoop.hive.metastore.uris=$HMS \
-                --conf spark.sql.warehouse.dir=$WH \
-                --conf spark.sql.catalogImplementation=hive \
-                -e "
-                CREATE DATABASE IF NOT EXISTS ods LOCATION '$WH/ods.db';
-                CREATE DATABASE IF NOT EXISTS dws LOCATION '$WH/dws.db';
-                CREATE DATABASE IF NOT EXISTS ads LOCATION '$WH/ads.db';
-                "
-              echo "Hive databases ensured"
+              mkdir -p /tmp/conf
+              sed -e "s/__S3_ACCESS_KEY__/${S3_ACCESS_KEY}/g" \
+                  -e "s/__S3_SECRET_KEY__/${S3_SECRET_KEY}/g" \
+                  /s3-config/core-site.xml > /tmp/conf/core-site.xml
+              sed "s|hdfs:///warehouse|{{ include "db-course.warehouseRoot" . }}|g" \
+                  /schema/hive-ddl.sql > /tmp/conf/hive-ddl.sql
+              export HADOOP_CONF_DIR=/tmp/conf
+              export HADOOP_CLASSPATH=/opt/hadoop/share/hadoop/tools/lib/*
+              echo "=== waiting for hive-metastore ==="
+              for i in $(seq 1 60); do
+                (echo > /dev/tcp/hive-metastore-svc/9083) 2>/dev/null && break
+                sleep 5
+              done
+              echo "=== applying hive-ddl.sql ==="
+              grep -c "CREATE TABLE" /tmp/conf/hive-ddl.sql
+              /opt/hive/bin/hive --skiphadoopversion --skiphbasecp \
+                --hiveconf hive.metastore.uris=thrift://hive-metastore-svc:9083 \
+                --hiveconf hive.metastore.warehouse.dir={{ include "db-course.warehouseRoot" . }}/hive-warehouse \
+                -f /tmp/conf/hive-ddl.sql
+              echo "Hive databases/tables ensured"
+          volumeMounts:
+            - name: s3-config
+              mountPath: /s3-config
+            - name: hive-schema
+              mountPath: /schema
+      volumes:
+        - name: s3-config
+          configMap:
+            name: {{ include "db-course.release" . }}-s3-config
+        - name: hive-schema
+          configMap:
+            name: {{ include "db-course.release" . }}-hive-schema
 {{- end }}

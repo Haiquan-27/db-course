@@ -1,0 +1,54 @@
+{{- if .Values.app.enabled }}
+# 存储基座初始化：在 S3 上建好 warehouse / jars / flink-checkpoint 三个前缀，
+# 并顺便验证 S3 端点 + 凭据可用（失败会直接在这个 hook 里暴露，而不是等到 Spark/Flink 作业）。
+# 原本这一步是 hooks/hdfs-init.yaml（建 HDFS 目录），外部 HDFS 下线后改成本 hook。
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "db-course.release" . }}-storage-init
+  namespace: {{ include "db-course.namespace" . }}
+  annotations:
+    "helm.sh/hook": post-install,post-upgrade
+    "helm.sh/hook-weight": "1"
+    "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: 3
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: storage-init
+          image: {{ .Values.image.hive }}
+          env:
+            - name: S3_ACCESS_KEY
+              valueFrom:
+                secretKeyRef: {name: db-course-secrets, key: s3-access-key}
+            - name: S3_SECRET_KEY
+              valueFrom:
+                secretKeyRef: {name: db-course-secrets, key: s3-secret-key}
+          command: ["/bin/bash", "-c"]
+          args:
+            - |
+              set -e
+              mkdir -p /tmp/conf
+              sed -e "s/__S3_ACCESS_KEY__/${S3_ACCESS_KEY}/g" \
+                  -e "s/__S3_SECRET_KEY__/${S3_SECRET_KEY}/g" \
+                  /s3-config/core-site.xml > /tmp/conf/core-site.xml
+              export HADOOP_CONF_DIR=/tmp/conf
+              # hive 镜像自带 hadoop-aws / aws-java-sdk-bundle
+              export HADOOP_CLASSPATH=/opt/hadoop/share/hadoop/tools/lib/*
+              BUCKET="s3a://{{ .Values.storage.s3.bucket }}"
+              echo "=== S3 endpoint: {{ .Values.storage.s3.endpoint }} bucket: ${BUCKET} ==="
+              for d in warehouse jars flink-checkpoint; do
+                hadoop fs -mkdir -p "${BUCKET}/${d}"
+              done
+              hadoop fs -ls "${BUCKET}/"
+              echo "S3 prefixes ensured"
+          volumeMounts:
+            - name: s3-config
+              mountPath: /s3-config
+      volumes:
+        - name: s3-config
+          configMap:
+            name: {{ include "db-course.release" . }}-s3-config
+{{- end }}
