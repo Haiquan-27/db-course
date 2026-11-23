@@ -133,7 +133,8 @@ spec:
             - sh
             - -c
             - cp -a /opt/flink/plugins/s3-fs-hadoop/. /s3jars/ &&
-              cp /opt/flink/opt/flink-s3-fs-hadoop-1.13.6.jar /s3jars/
+              cp /opt/flink/opt/flink-s3-fs-hadoop-1.13.6.jar /s3jars/ &&
+              chmod 0777 /s3jars
           volumeMounts:
             - name: s3-jars
               mountPath: /s3jars
@@ -220,7 +221,8 @@ spec:
             - sh
             - -c
             - cp -a /opt/flink/plugins/s3-fs-hadoop/. /s3jars/ &&
-              cp /opt/flink/opt/flink-s3-fs-hadoop-1.13.6.jar /s3jars/
+              cp /opt/flink/opt/flink-s3-fs-hadoop-1.13.6.jar /s3jars/ &&
+              chmod 0777 /s3jars
           volumeMounts:
             - name: s3-jars
               mountPath: /s3jars
