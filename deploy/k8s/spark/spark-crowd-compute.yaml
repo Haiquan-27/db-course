@@ -1,0 +1,253 @@
+# =============================================================================
+# Spark 作业（k8s 原生，client 模式 + pod template）
+# =============================================================================
+# 为什么不用 Spark Operator：
+#   集群没有 sparkoperator CRD，装 Operator 需要 ghcr.io 镜像与 helm chart，
+#   内网只有 Nexus（mirrors.bbt）且没有 spark-operator chart，拉不到。
+#   → 用 apache/spark:3.5.0 直接 spark-submit --master k8s://...（driver 跑在本 Job pod 内，
+#     executor 由 driver 用同一个 SA 创建）。
+#
+# S3 包注入（sidecar / initContainer 语义，不重建镜像）：
+#   apache/spark:3.5.0 不带 hadoop-aws / aws-java-sdk-bundle，写 s3a:// 必 ClassNotFound。
+#   驱动 pod：initContainer 从 apache/hadoop:3.3.6 拷 jar 到 emptyDir，spark-submit 用
+#            spark.driver.extraClassPath=/s3jars/* 挂上。
+#   executor pod：pod template 里同样的 initContainer + spark.executor.extraClassPath。
+#   版本说明：Spark 3.5.0 自带 hadoop-client 3.3.4，这里注入 3.3.6 的 hadoop-aws
+#            （同 minor，S3A 实现 ABI 兼容；若实测报 NoSuchMethod，换 Nexus 上的 3.3.4）。
+#
+# 触发：kubectl apply -f 本文件（相当于原来 scripts/jobs/*.sh 的 k8s 版）。
+# =============================================================================
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: spark
+  namespace: advisor-bbt
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: spark
+  namespace: advisor-bbt
+rules:
+  - apiGroups: [""]
+    resources: ["pods", "pods/log", "services", "configmaps", "persistentvolumeclaims", "events"]
+    verbs: ["*"]
+  - apiGroups: ["apps"]
+    resources: ["deployments", "statefulsets", "replicasets"]
+    verbs: ["*"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: spark
+  namespace: advisor-bbt
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: spark
+subjects:
+  - kind: ServiceAccount
+    name: spark
+    namespace: advisor-bbt
+---
+# executor pod template：Spark 会按容器名 spark-kubernetes-executor 合并 volumeMounts
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: spark-pod-templates
+  namespace: advisor-bbt
+data:
+  executor.yaml: |
+    apiVersion: v1
+    kind: Pod
+    spec:
+      initContainers:
+        - name: s3-aws-jars
+          image: apache/hadoop:3.3.6
+          command:
+            - sh
+            - -c
+            - mkdir -p /s3jars && cp /opt/hadoop/share/hadoop/tools/lib/hadoop-aws-3.3.6.jar
+              /opt/hadoop/share/hadoop/tools/lib/aws-java-sdk-bundle-1.12.367.jar /s3jars/ &&
+              chmod 0644 /s3jars/*.jar
+          volumeMounts:
+            - name: s3-jars
+              mountPath: /s3jars
+      containers:
+        - name: spark-kubernetes-executor
+          volumeMounts:
+            - name: s3-jars
+              mountPath: /s3jars
+          env:
+            - name: HADOOP_CLASSPATH
+              value: /s3jars/*:/opt/spark/jars/*
+      volumes:
+        - name: s3-jars
+          emptyDir: {}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: spark-crowd-compute
+  namespace: advisor-bbt
+  labels:
+    app: spark-job
+    job: crowd-compute
+spec:
+  backoffLimit: 1
+  activeDeadlineSeconds: 1800
+  template:
+    metadata:
+      labels:
+        app: spark-job
+        job: crowd-compute
+    spec:
+      serviceAccountName: spark
+      restartPolicy: Never
+      initContainers:
+        - name: s3-aws-jars
+          image: apache/hadoop:3.3.6
+          command:
+            - sh
+            - -c
+            - mkdir -p /s3jars && cp /opt/hadoop/share/hadoop/tools/lib/hadoop-aws-3.3.6.jar
+              /opt/hadoop/share/hadoop/tools/lib/aws-java-sdk-bundle-1.12.367.jar /s3jars/ &&
+              chmod 0644 /s3jars/*.jar
+          volumeMounts:
+            - name: s3-jars
+              mountPath: /s3jars
+        - name: fetch-app-jar
+          image: apache/hadoop:3.3.6
+          env:
+            - name: S3_ACCESS_KEY
+              valueFrom: { secretKeyRef: { name: db-course-secrets, key: s3-access-key } }
+            - name: S3_SECRET_KEY
+              valueFrom: { secretKeyRef: { name: db-course-secrets, key: s3-secret-key } }
+          command:
+            - sh
+            - -c
+            - |
+              cat > /tmp/core-site.xml <<EOF
+              <?xml version="1.0"?>
+              <configuration>
+                <property><name>fs.s3a.endpoint</name><value>http://s3.bbt.sspu.edu.cn</value></property>
+                <property><name>fs.s3a.path.style.access</name><value>true</value></property>
+                <property><name>fs.s3a.connection.ssl.enabled</name><value>false</value></property>
+                <property><name>fs.s3a.access.key</name><value>${S3_ACCESS_KEY}</value></property>
+                <property><name>fs.s3a.secret.key</name><value>${S3_SECRET_KEY}</value></property>
+              </configuration>
+              EOF
+              export HADOOP_CLASSPATH=/opt/hadoop/share/hadoop/tools/lib/*
+              hadoop --config /tmp fs -copyToLocal -f \
+                s3a://db-course/jars/db-course-spark-1.0.0.jar /app/job.jar
+              # 生成 /tmp/spark-log4j2.properties，防止 cluster 默认 appender 往 Kafka 写
+              printf 'rootLogger.level=INFO\nrootLogger.appenderRef.console.ref=ConsoleAppender\nappender.console.name=ConsoleAppender\nappender.console.type=CONSOLE\nappender.console.layout.type=PatternLayout\nappender.console.layout.pattern=%%d{yy/MM/dd HH:MM:ss} %%p %%c{1}: %%m%%n\n' > /app/spark-log4j2.properties
+          volumeMounts:
+            - name: app
+              mountPath: /app
+      containers:
+        - name: spark-driver
+          image: apache/spark:3.5.0
+          command:
+            - /opt/spark/bin/spark-submit
+          args:
+            - "--master"
+            - "k8s://https://kubernetes.default.svc"
+            - "--deploy-mode"
+            - "client"
+            - "--class"
+            - "com.db.course.spark.CrowdComputeJob"
+            - "--conf"
+            - "spark.kubernetes.namespace=advisor-bbt"
+            - "--conf"
+            - "spark.kubernetes.container.image=apache/spark:3.5.0"
+            - "--conf"
+            - "spark.kubernetes.authenticate.driver.serviceAccountName=spark"
+            - "--conf"
+            - "spark.kubernetes.authenticate.executor.serviceAccountName=spark"
+            - "--conf"
+            - "spark.kubernetes.executor.podTemplateFile=/opt/spark/podtemplate/executor.yaml"
+            - "--conf"
+            - "spark.kubernetes.executor.podTemplateContainerName=spark-kubernetes-executor"
+            - "--conf"
+            - "spark.driver.extraClassPath=/s3jars/*"
+            - "--conf"
+            - "spark.executor.extraClassPath=/s3jars/*"
+            - "--conf"
+            - "spark.hadoop.fs.defaultFS=s3a://db-course"
+            - "--conf"
+            - "spark.hadoop.fs.s3a.endpoint=http://s3.bbt.sspu.edu.cn"
+            - "--conf"
+            - "spark.hadoop.fs.s3a.path.style.access=true"
+            - "--conf"
+            - "spark.hadoop.fs.s3a.connection.ssl.enabled=false"
+            - "--conf"
+            - "spark.hadoop.fs.s3a.aws.credentials.provider=org.apache.hadoop.fs.s3a.SimpleAWSCredentialsProvider"
+            - "--conf"
+            - "spark.hadoop.fs.s3a.access.key=dbcourse"
+            - "--conf"
+            - "spark.hadoop.fs.s3a.secret.key=dbcourse"
+            - "--conf"
+            - "spark.hadoop.fs.s3a.impl=org.apache.hadoop.fs.s3a.S3AFileSystem"
+            - "--conf"
+            - "spark.hadoop.hive.metastore.uris=thrift://hive-metastore-svc:9083"
+            - "--conf"
+            - "spark.hadoop.hbase.zookeeper.quorum=hbase-master-svc:2181"
+            - "--conf"
+            - "spark.hadoop.zookeeper.znode.parent=/hbase"
+            - "--conf"
+            - "spark.sql.catalogImplementation=hive"
+            - "--conf"
+            - "spark.executor.instances=1"
+            - "--conf"
+            - "spark.executor.cores=1"
+            - "--conf"
+            - "spark.executor.memory=1g"
+            - "--conf"
+            - "spark.driver.memory=1g"
+            - "--conf"
+            - "spark.driver.extraJavaOptions=-Dlog4j2.configurationFile=file:///app/spark-log4j2.properties"
+            - "--conf"
+            - "spark.executor.extraJavaOptions=-Dlog4j2.configurationFile=file:///app/spark-log4j2.properties"
+            - "/app/job.jar"
+            - "--dt"
+            - "20260101"
+            - "--hbase-namespace"
+            - "crowd"
+            - "--hbase-table"
+            - "crowd_packet"
+            - "--hbase-zookeeper-quorum"
+            - "hbase-master-svc:2181"
+            - "--zookeeper-znode-parent"
+            - "/hbase"
+            - "--mysql-url"
+            - "jdbc:mysql://mysql-svc:3306/db_course_crowd?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Shanghai"
+            - "--mysql-user"
+            - "root"
+            - "--mysql-password"
+            - "root"
+            - "--hive-db"
+            - "dws"
+            - "--ads-db"
+            - "ads"
+          env:
+            - name: HADOOP_CLASSPATH
+              value: /s3jars/*:/opt/spark/jars/*
+          volumeMounts:
+            - name: app
+              mountPath: /app
+            - name: s3-jars
+              mountPath: /s3jars
+            - name: podtemplates
+              mountPath: /opt/spark/podtemplate
+          resources:
+            requests: { cpu: "500m", memory: 1Gi }
+            limits: { cpu: "1", memory: 2Gi }
+      volumes:
+        - name: app
+          emptyDir: {}
+        - name: s3-jars
+          emptyDir: {}
+        - name: podtemplates
+          configMap:
+            name: spark-pod-templates
