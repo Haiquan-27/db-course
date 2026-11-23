@@ -138,7 +138,7 @@ public class TrackEventEtlJob {
         // === Source: Kafka consumer ===
         Properties kafkaProps = new Properties();
         kafkaProps.setProperty("bootstrap.servers",
-                params.get("bootstrap-servers", "kafka-svc.bigdata-infra-mxk.svc.cluster.local:9092"));
+                params.get("bootstrap-servers", "kafka-svc:9092"));
 
         kafkaProps.setProperty("group.id",
                 params.get("group-id", "flink-track-etl"));
@@ -219,7 +219,7 @@ public class TrackEventEtlJob {
 
         // === Sink 3: Redis counters ===
         cleaned.map(new TrackEventToCounterMapper())
-                .addSink(new RedisCounterSink())
+                .addSink(new RedisCounterSink(params.get("redis-host", "redis-svc")))
                 .name("Redis Counter Sink")
                 .uid("redis-sink");
 
@@ -230,7 +230,7 @@ public class TrackEventEtlJob {
                 .uid("heatmap-aggregator");
 
         String mysqlUrl = params.get("mysql-url",
-                "jdbc:mysql://mysql-svc.bigdata-infra-mxk.svc.cluster.local:3306/db_course_dining?useSSL=false&allowPublicKeyRetrieval=true");
+                "jdbc:mysql://mysql-svc:3306/db_course_dining?useSSL=false&allowPublicKeyRetrieval=true");
         String mysqlUser = params.get("mysql-user", "dbcourse");
         String mysqlPassword = params.get("mysql-password", "dbcourse123");
 

@@ -27,7 +27,7 @@ object MySQLToOdsJob {
     val dt = parsedArgs.getOrElse("--dt", java.time.LocalDate.now.toString.replace("-", ""))
     val mysqlUrl = parsedArgs.getOrElse(
       "--mysql-url",
-      "jdbc:mysql://mysql-svc.bigdata-infra-mxk.svc.cluster.local:3306/db_course_dining"
+      "jdbc:mysql://mysql-svc:3306/db_course_dining"
     )
     val mysqlUser = parsedArgs.getOrElse("--mysql-user", "dbcourse")
     val mysqlPass = parsedArgs.getOrElse("--mysql-password", "dbcourse123")

@@ -15,8 +15,8 @@
  *   # Local mongosh (no auth):
  *   mongosh "mongodb://localhost:27017/db_course_crowd" scripts/seed-ad-creatives.js
  *
- *   # In-cluster (BBT), via the mongo pod in bigdata-infra-mxk:
- *   kubectl exec -i -n bigdata-infra-mxk mongodb-0 -- \
+ *   # In-cluster (BBT), via the mongo pod in advisor-bbt:
+ *   kubectl exec -i -n advisor-bbt mongodb-0 -- \
  *       mongosh "mongodb://admin:mongodb123@localhost:27017/db_course_crowd?authSource=admin" \
  *       < scripts/seed-ad-creatives.js
  *

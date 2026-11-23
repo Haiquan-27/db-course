@@ -20,13 +20,25 @@ public class RedisCounterSink extends RichSinkFunction<TrackEventCounter> {
 
     private static final long serialVersionUID = 1L;
 
-    private static final String REDIS_HOST = "redis-svc.bigdata-infra-mxk.svc.cluster.local";
+    // 应用与 Redis 同 namespace，短服务名即可（原为写死的 redis-svc.bigdata-infra-mxk...，
+    // 换 namespace 后就连不上了）。可用 --redis-host 覆盖。
+    private static final String DEFAULT_REDIS_HOST = "redis-svc";
     private static final int REDIS_PORT = 6379;
     private static final int TOTAL_COUNTER_TTL = 604800;        // 7 days
     private static final int TYPE_COUNTER_TTL = 604800;         // 7 days
     private static final int ONLINE_HLL_TTL = 86400;            // 24 hours
     private static final int EXPIRY_TRACKER_MAX_SIZE = 500_000;
     private static final long EXPIRY_TRACKER_TTL_MS = 86_400_000L; // 24 hours
+
+    private final String redisHost;
+
+    public RedisCounterSink() {
+        this(DEFAULT_REDIS_HOST);
+    }
+
+    public RedisCounterSink(String redisHost) {
+        this.redisHost = (redisHost == null || redisHost.isEmpty()) ? DEFAULT_REDIS_HOST : redisHost;
+    }
 
     private transient JedisPool jedisPool;
     private transient LinkedHashMap<String, Long> expiryTracker;
@@ -37,7 +49,7 @@ public class RedisCounterSink extends RichSinkFunction<TrackEventCounter> {
         poolConfig.setMaxTotal(8);
         poolConfig.setMaxIdle(4);
         poolConfig.setMinIdle(1);
-        jedisPool = new JedisPool(poolConfig, REDIS_HOST, REDIS_PORT);
+        jedisPool = new JedisPool(poolConfig, redisHost, REDIS_PORT);
         expiryTracker = new LinkedHashMap<String, Long>(1024, 0.75f, true) {
             @Override
             protected boolean removeEldestEntry(Map.Entry<String, Long> eldest) {
