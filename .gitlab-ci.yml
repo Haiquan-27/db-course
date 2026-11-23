@@ -135,6 +135,34 @@ backend-test:
     - if: $CI_COMMIT_BRANCH == "master"
     - if: $CI_MERGE_REQUEST_IID
 
+# ---------- 临时网络探针: 定位 Maven/npm 源可达性 (查到后删) ----------
+net-probe:
+  stage: build
+  allow_failure: true
+  script:
+    - echo "=== proxy env ==="
+    - env | grep -i -E 'proxy|no_proxy' || echo "(none)"
+    - echo "=== route/dns ==="
+    - ip route 2>/dev/null | head -5 || cat /proc/net/route | head -5
+    - getent hosts repo.nju.edu.cn maven.aliyun.com repo.maven.apache.org registry.npmmirror.com 2>/dev/null || true
+    - echo "=== reachability ==="
+    - |
+      for u in \
+        https://repo.nju.edu.cn/maven/ \
+        https://maven.aliyun.com/repository/public/ \
+        https://mirrors.huaweicloud.com/repository/maven/ \
+        https://repo.maven.apache.org/maven2/ \
+        https://registry.npmmirror.com \
+        https://registry.npmjs.org \
+        https://harbor.bbt.sspu.edu.cn/v2/ \
+        http://s3.bbt.sspu.edu.cn ; do
+        printf '%-52s ' "$u"
+        curl -s -o /dev/null -m 10 -w '%{http_code} %{time_total}s\n' "$u" 2>/dev/null || echo FAIL
+      done
+  rules:
+    - if: $CI_COMMIT_BRANCH == "master"
+    - if: $CI_MERGE_REQUEST_IID
+
 # ---------- 前端: dining-frontend ----------
 dining-frontend-build:
   stage: build
