@@ -91,7 +91,16 @@ backend-build:
       </settings>
       EOF
   script:
-    - mvn clean package $MAVEN_CLI_OPTS -DskipTests
+    # Nexus 首次代理某 artifact 时可能先回 404（上游抓取中），下一分钟就 200。
+    # 因此失败即重试，最多 3 轮；缓存会被逐轮填充，第 2 轮通常就过了。
+    - |
+      for i in 1 2 3; do
+        echo "=== mvn attempt $i ==="
+        mvn clean package $MAVEN_CLI_OPTS -DskipTests \
+          -Dmaven.wagon.http.retryHandler.count=3 && exit 0
+        echo "attempt $i failed (nexus cold-cache 404?), retry in 20s"; sleep 20
+      done
+      exit 1
   artifacts:
     paths:
       - db-course-dining/target/db-course-dining-1.0.0.jar
@@ -129,7 +138,14 @@ backend-test:
       </settings>
       EOF
   script:
-    - mvn test $MAVEN_CLI_OPTS -DexcludedGroups=testcontainers
+    - |
+      for i in 1 2 3; do
+        echo "=== mvn test attempt $i ==="
+        mvn test $MAVEN_CLI_OPTS -DexcludedGroups=testcontainers \
+          -Dmaven.wagon.http.retryHandler.count=3 && exit 0
+        echo "attempt $i failed (nexus cold-cache 404?), retry in 20s"; sleep 20
+      done
+      exit 1
   allow_failure: true
   rules:
     - if: $CI_COMMIT_BRANCH == "master"
