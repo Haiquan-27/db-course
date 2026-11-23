@@ -7,17 +7,28 @@
 #
 # Step 2: Inject seed + bulk data into MySQL:
 #   kubectl apply -f data-generator-job.yaml
-#   kubectl logs -f job/data-inject-mysql -n bigdata-infra-mxk
+#   kubectl logs -f job/data-inject-mysql -n advisor-bbt
 #
 # Step 3: After data loaded, inject Kafka events:
 #   kubectl apply -f data-inject-kafka-events.yaml
-#   kubectl logs -f job/data-inject-kafka-events -n bigdata-infra-mxk
+#   kubectl logs -f job/data-inject-kafka-events -n advisor-bbt
+#
+# 2026-11-23 修（都是迁到 advisor-bbt + 砍掉学生隔离/换库密码之后的陈旧点）：
+#   - namespace: bigdata-infra-mxk → advisor-bbt
+#   - --mysql-password: dbcourse123 → root（本集群 secret 里 mysql-password=root）
+#   - --start-date: 2026-05-24 → 当天
+#   - profile: inject → demo。注意 **别加 --qps**：master-coordinator.js 的
+#     commander 是 12.0，未定义的选项会直接报 "error: unknown option"，而 QPS 只
+#     来自 profiles.yml 的 max_qps（VM 版脚本 scripts/jobs/data-generator-run_data_generator.sh
+#     里那句 --qps 500 在 commander 12 下是跑挂的，一并待修）。
+#     要灌大数据量就换 profile：lab(50万用户/7天/qps500) / inject(100万/30天/qps5000)。
+#     冒烟用 demo（1000 用户/3 天/qps5）——qps 低，跑满要几小时，但几十秒内就有事件进 Kafka。
 ---
 apiVersion: batch/v1
 kind: Job
 metadata:
   name: data-inject-mysql
-  namespace: bigdata-infra-mxk
+  namespace: advisor-bbt
   labels:
     app: data-generator
 spec:
@@ -31,12 +42,16 @@ spec:
         image: harbor.bbt.sspu.edu.cn/sspu/data-generator:latest
         command: ["node", "inject-data.js"]
         args:
+          # 默认只灌种子维度数据（餐厅 4069 家 + 菜单），几十秒完成：
+          # 前端有得看、下游 dwd 关联得上。要去掉 --only-seed 才是那份重量级
+          # 100万用户 / 30天 订单历史的批量注入（很慢、很吃内存，按需再来）。
+          - "--only-seed"
           - "--users"
           - "1000000"
           - "--days"
           - "30"
           - "--start-date"
-          - "2026-05-24"
+          - "2026-11-23"
           - "--seed"
           - "42"
           - "--mysql-host"
@@ -44,7 +59,7 @@ spec:
           - "--mysql-user"
           - "root"
           - "--mysql-password"
-          - "dbcourse123"
+          - "root"
         env:
         - name: NODE_OPTIONS
           value: "--max-old-space-size=4096"
@@ -61,7 +76,7 @@ apiVersion: batch/v1
 kind: Job
 metadata:
   name: data-inject-kafka-events
-  namespace: bigdata-infra-mxk
+  namespace: advisor-bbt
   labels:
     app: data-generator
 spec:
@@ -76,9 +91,10 @@ spec:
         command: ["node", "master-coordinator.js"]
         args:
           - "--profile"
-          - "inject"
+          # demo=冒烟；要大数据量换 lab / inject（见文件头注释）
+          - "demo"
           - "--start-date"
-          - "2026-05-24"
+          - "2026-11-23"
           - "--mode"
           - "kafka"
           - "--kafka-brokers"
@@ -90,7 +106,7 @@ spec:
           - "--mysql-user"
           - "root"
           - "--mysql-password"
-          - "dbcourse123"
+          - "root"
         env:
         - name: NODE_OPTIONS
           value: "--max-old-space-size=4096"

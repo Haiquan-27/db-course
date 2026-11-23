@@ -18,6 +18,17 @@
 #     hadoop-aws-3.3.6.jar + aws-java-sdk-bundle-1.12.367.jar。
 #   用 initContainer 而不是 sidecar 容器：插件目录必须在 JVM 启动前就绪，
 #   sidecar 会与 Flink 启动竞争，JVM 可能扫不到插件。
+#
+# 2026-11-23 修：第一次真跑 S3A 时炸在
+#   java.lang.ClassNotFoundException: org.apache.commons.text.StringSubstitutor
+#   （S3AFileSystem.initialize → MetricsSystemImpl → commons-configuration2 →
+#    commons-text）。原先只挑了"看起来需要"的几个 jar，漏了传递依赖。
+#   现在改成把 apache/hadoop:3.3.6 的 share/hadoop/common/lib/*.jar 整包拷进插件目录
+#   （那正是这些 jar 的来源：插件目录里 commons-configuration2/lang3 的版本与它完全一致），
+#   只剔除日志实现 —— slf4j-api / reload4j / jul-to-slf4j 必须由 Flink 自己的
+#   classloader 提供，拷进来会顶掉 Flink 的日志绑定。
+#   插件目录是独立的 child-first classloader，多拷的 jar 只对该插件可见，
+#   不会影响 Flink 自身（Flink 的 netty/jackson 都是 shaded 包名）。
 # =============================================================================
 apiVersion: v1
 kind: ConfigMap
@@ -48,6 +59,14 @@ data:
     fs.s3a.path.style.access: true
     fs.s3a.connection.ssl.enabled: false
     fs.s3a.aws.credentials.provider: org.apache.hadoop.fs.s3a.SimpleAWSCredentialsProvider
+    # 凭证必须写在 flink-conf.yaml 里：Flink 的 S3 插件是按 Flink 配置构造 Hadoop
+    # Configuration 的，而 core-site.xml 放在 HADOOP_CONF_DIR 下并不会被加载
+    # （HADOOP_CONF_DIR 是 hadoop 那个 shell 脚本往 classpath 里塞目录的约定，
+    #  直接由 JVM 启动的 Flink 不吃这套；env.java.opts 里的 -DHADOOP_CONF_DIR 是
+    #  系统属性、不是环境变量，更不起作用）。实测漏了这两行会报：
+    #  CredentialInitializationException: Access key or secret key is unset
+    fs.s3a.access.key: dbcourse
+    fs.s3a.secret.key: dbcourse
     fs.s3a.impl: org.apache.hadoop.fs.s3a.S3AFileSystem
     high-availability: NONE
     rest.flamegraph.enabled: true
@@ -129,12 +148,17 @@ spec:
         # sidecar 注入 1/2：插件本体 + 镜像自带的 hadoop 基础 jar
         - name: s3-plugin
           image: harbor.bbt.sspu.edu.cn/sspu/flink-hadoop:1.13.6-p3
+          # 这个容器跑在 root（flink 镜像默认 uid 0），下一个容器 apache/hadoop:3.3.6
+          # 跑在 uid 1000 —— 所以这里必须 chmod -R 0777：只 chmod 目录的话，uid 1000
+          # 能往 0777 目录里"新建"文件，却"覆盖"不了这里建的 0644 文件
+          # （实测报：cp: cannot create regular file '/s3jars/commons-lang3-3.12.0.jar':
+          #  Permission denied）。整包拷 hadoop lib 之后会大量覆盖，必须放开。
           command:
             - sh
             - -c
             - cp -a /opt/flink/plugins/s3-fs-hadoop/. /s3jars/ &&
               cp /opt/flink/opt/flink-s3-fs-hadoop-1.13.6.jar /s3jars/ &&
-              chmod 0777 /s3jars
+              chmod -R 0777 /s3jars
           volumeMounts:
             - name: s3-jars
               mountPath: /s3jars
@@ -145,7 +169,12 @@ spec:
             - sh
             - -c
             - cp /opt/hadoop/share/hadoop/tools/lib/hadoop-aws-3.3.6.jar
-              /opt/hadoop/share/hadoop/tools/lib/aws-java-sdk-bundle-1.12.367.jar /s3jars/
+              /opt/hadoop/share/hadoop/tools/lib/aws-java-sdk-bundle-1.12.367.jar /s3jars/ &&
+              cp /opt/hadoop/share/hadoop/common/lib/*.jar /s3jars/ &&
+              rm -f /s3jars/slf4j-api-*.jar /s3jars/slf4j-reload4j-*.jar /s3jars/reload4j-*.jar /s3jars/jul-to-slf4j-*.jar
+          # 注意：本容器是 uid 1000，不能 chmod 前一个容器（root）建的文件
+          # （报 Operation not permitted），也不需要 —— cp 出来的默认就是 0644，
+          # JM/TM 又是 root，读得到。
           volumeMounts:
             - name: s3-jars
               mountPath: /s3jars
@@ -217,12 +246,17 @@ spec:
       initContainers:
         - name: s3-plugin
           image: harbor.bbt.sspu.edu.cn/sspu/flink-hadoop:1.13.6-p3
+          # 这个容器跑在 root（flink 镜像默认 uid 0），下一个容器 apache/hadoop:3.3.6
+          # 跑在 uid 1000 —— 所以这里必须 chmod -R 0777：只 chmod 目录的话，uid 1000
+          # 能往 0777 目录里"新建"文件，却"覆盖"不了这里建的 0644 文件
+          # （实测报：cp: cannot create regular file '/s3jars/commons-lang3-3.12.0.jar':
+          #  Permission denied）。整包拷 hadoop lib 之后会大量覆盖，必须放开。
           command:
             - sh
             - -c
             - cp -a /opt/flink/plugins/s3-fs-hadoop/. /s3jars/ &&
               cp /opt/flink/opt/flink-s3-fs-hadoop-1.13.6.jar /s3jars/ &&
-              chmod 0777 /s3jars
+              chmod -R 0777 /s3jars
           volumeMounts:
             - name: s3-jars
               mountPath: /s3jars
@@ -232,7 +266,12 @@ spec:
             - sh
             - -c
             - cp /opt/hadoop/share/hadoop/tools/lib/hadoop-aws-3.3.6.jar
-              /opt/hadoop/share/hadoop/tools/lib/aws-java-sdk-bundle-1.12.367.jar /s3jars/
+              /opt/hadoop/share/hadoop/tools/lib/aws-java-sdk-bundle-1.12.367.jar /s3jars/ &&
+              cp /opt/hadoop/share/hadoop/common/lib/*.jar /s3jars/ &&
+              rm -f /s3jars/slf4j-api-*.jar /s3jars/slf4j-reload4j-*.jar /s3jars/reload4j-*.jar /s3jars/jul-to-slf4j-*.jar
+          # 注意：本容器是 uid 1000，不能 chmod 前一个容器（root）建的文件
+          # （报 Operation not permitted），也不需要 —— cp 出来的默认就是 0644，
+          # JM/TM 又是 root，读得到。
           volumeMounts:
             - name: s3-jars
               mountPath: /s3jars

@@ -1,0 +1,130 @@
+# =============================================================================
+# Flink 作业提交（k8s/S3 版，对应 scripts/jobs/flink-streaming-etl-submit_flink_etl_job.sh）
+# =============================================================================
+# 为什么单独一个 Job 而不是给 JM/TM 加一个 "run" 命令：
+#   flink-jobmanager/flink-taskmanager 是常驻的 session cluster（见
+#   deploy/k8s/infra/flink-deploy.yaml）。作业是"往已跑的 session 集群提交"，
+#   属于一次性动作，用 Job 描述、`kubectl apply -f` 触发，正好替代原来的 DS 调度
+#   （DS 已整体移除，批处理/流作业改为手工脚本触发）。
+#
+# 与 VM 版脚本的区别（本集群的实际基座）：
+#   地址：n2:8081 → flink-jobmanager:8081（同 ns 短名）；n2:9092 → kafka-svc:9092；
+#         n1:3306 → mysql-svc:3306
+#   存储：hdfs://n1:9000/warehouse/... → s3a://db-course/warehouse/...
+#   取包：VM 上从 /opt/db-course/jars 拷 → 这里从 S3 的 jars/ 前缀取（CI 上传的）
+#
+# 为什么 -d：我们的 ETL 是无界流作业。`flink run` 不加 -d 时客户端会一直挂着等作业
+#   结束，Job pod 就永远不会 Completed。
+#
+# S3 侧依赖（本文件不管）：JM/TM 的 /opt/flink/plugins/s3-fs-hadoop 由
+#   deploy/k8s/infra/flink-deploy.yaml 的 initContainer 注入（flink-s3-fs-hadoop 插件
+#   本体 + hadoop-aws + aws-java-sdk-bundle），checkpoint 落 s3a://db-course/flink-checkpoint。
+#   客户端不需要 S3A：`new Path("s3a://...")` 只是包个 URI，真正 open() 在 TM 侧。
+# =============================================================================
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: flink-track-etl-submit
+  namespace: advisor-bbt
+  labels:
+    app: flink-submit
+    job: track-etl
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 600
+  template:
+    metadata:
+      labels:
+        app: flink-submit
+        job: track-etl
+    spec:
+      restartPolicy: Never
+      initContainers:
+        # 1/2: 从 S3 取 CI 产出的 flink 作业 jar
+        - name: fetch-app-jar
+          image: apache/hadoop:3.3.6
+          env:
+            - name: S3_ACCESS_KEY
+              valueFrom: { secretKeyRef: { name: db-course-secrets, key: s3-access-key } }
+            - name: S3_SECRET_KEY
+              valueFrom: { secretKeyRef: { name: db-course-secrets, key: s3-secret-key } }
+          command:
+            - sh
+            - -c
+            - |
+              cat > /tmp/core-site.xml <<EOF
+              <?xml version="1.0"?>
+              <configuration>
+                <property><name>fs.s3a.endpoint</name><value>http://s3.bbt.sspu.edu.cn</value></property>
+                <property><name>fs.s3a.path.style.access</name><value>true</value></property>
+                <property><name>fs.s3a.connection.ssl.enabled</name><value>false</value></property>
+                <property><name>fs.s3a.access.key</name><value>${S3_ACCESS_KEY}</value></property>
+                <property><name>fs.s3a.secret.key</name><value>${S3_SECRET_KEY}</value></property>
+              </configuration>
+              EOF
+              export HADOOP_CLASSPATH=/opt/hadoop/share/hadoop/tools/lib/*
+              hadoop --config /tmp fs -copyToLocal -f \
+                s3a://db-course/jars/db-course-flink-1.0.0.jar /app/job.jar
+          volumeMounts:
+            - name: app
+              mountPath: /app
+        # 2/2: 建 clean topic（作业的 Kafka sink 目标；broker 没开自动建 topic）
+        - name: ensure-sink-topic
+          image: confluentinc/cp-kafka:7.5.0
+          command:
+            - bash
+            - -c
+            - /usr/bin/kafka-topics --bootstrap-server kafka-svc:9092 --create
+              --if-not-exists --topic track-clean --partitions 1 --replication-factor 1
+      containers:
+        - name: flink-submit
+          image: harbor.bbt.sspu.edu.cn/sspu/flink-hadoop:1.13.6-p3
+          command:
+            - /opt/flink/bin/flink
+            - run
+            # session 集群，-d 提交完立刻退出（不 -d 客户端会等无界作业结束）
+            - -d
+            - -m
+            - flink-jobmanager:8081
+            - -c
+            - com.db.course.flink.TrackEventEtlJob
+            # 单实例化：与其它中间件一样收敛为 1
+            - -p
+            - "1"
+            - /app/job.jar
+            - --bootstrap-servers
+            - kafka-svc:9092
+            - --topic
+            - track-raw
+            - --sink-topic
+            - track-clean
+            - --output-path
+            - s3a://db-course/warehouse/ods/track_event
+            - --start-position
+            # group-offsets（与 VM 版脚本一致）：消费位点存在 Kafka 里，JM 重启不丢。
+            # 本集群 high-availability: NONE，走 earliest 的话每次 JM 重启都会从头重放
+            # → ODS 重复数据。代价：首启时如果 topic 里已有数据会从末尾开始消费，
+            # 所以标准顺序是「先起 ETL 作业，再灌数据」。
+            - group-offsets
+            - --group-id
+            - flink-track-etl
+            - --redis-host
+            - redis-svc
+            - --mysql-url
+            - jdbc:mysql://mysql-svc:3306/db_course_dining?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Shanghai
+            - --mysql-user
+            - root
+            - --mysql-password
+            - root
+          env:
+            - name: FLINK_HOME
+              value: /opt/flink
+          volumeMounts:
+            - name: app
+              mountPath: /app
+          resources:
+            requests: { cpu: "250m", memory: 512Mi }
+            limits: { cpu: "1", memory: 1Gi }
+      volumes:
+        - name: app
+          emptyDir: {}
