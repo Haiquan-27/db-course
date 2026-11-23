@@ -17,11 +17,20 @@
 #
 # S3 包注入（sidecar / initContainer 语义，不重建镜像）：
 #   apache/spark:3.5.0 不带 hadoop-aws / aws-java-sdk-bundle，写 s3a:// 必 ClassNotFound。
-#   驱动 pod：initContainer 从 apache/hadoop:3.3.6 拷 jar 到 emptyDir，spark-submit 用
+#   驱动 pod：initContainer 从内网 Nexus 取 jar 到 emptyDir，spark-submit 用
 #            spark.driver.extraClassPath=/s3jars/* 挂上。
 #   executor pod：pod template 里同样的 initContainer + spark.executor.extraClassPath。
-#   版本说明：Spark 3.5.0 自带 hadoop-client 3.3.4，这里注入 3.3.6 的 hadoop-aws
-#            （同 minor，S3A 实现 ABI 兼容；若实测报 NoSuchMethod，换 Nexus 上的 3.3.4）。
+#   hadoop-aws 版本必须钉 3.3.4，**不能用 3.3.6**：
+#     Spark 3.5 发行包带的是 shaded hadoop-client-runtime-3.3.4，它把
+#     org.apache.hadoop.fs.impl.prefetch 整包剔除了；而 hadoop-aws-3.3.6 的
+#     S3AInputStreamStatistics / S3ACachingBlockManager 引用了该包（S3A 预读是
+#     3.3.6 才有的）。两者同 minor 但 ABI 并不兼容 —— 实测（2026-11-23 spark-ods-load
+#     冒烟）：读 Kafka、算 shuffle 全正常，一到 INSERT 写 S3 就
+#       NoClassDefFoundError: org/apache/hadoop/fs/impl/prefetch/PrefetchingStatistics
+#       Caused by: ClassNotFoundException: …PrefetchingStatistics
+#     抛在 KafkaToOdsJob 的 INSERT 那一行（引用它的 S3A 类由父加载器从 /s3jars 装载，
+#     看不到 app jar 里那份副本）。3.3.4 的 hadoop-aws 完全没有 S3A 预读代码，与
+#     shaded 客户端天然自洽；aws-java-sdk-bundle 取 hadoop-3.3.4 钉的 1.12.262。
 #
 # 触发：kubectl apply -f 本文件（相当于原来 scripts/jobs/*.sh 的 k8s 版）。
 # =============================================================================
@@ -102,9 +111,19 @@ data:
           command:
             - sh
             - -c
-            - mkdir -p /s3jars && cp /opt/hadoop/share/hadoop/tools/lib/hadoop-aws-3.3.6.jar
-              /opt/hadoop/share/hadoop/tools/lib/aws-java-sdk-bundle-1.12.367.jar /s3jars/ &&
+            - |
+              set -e
+              # 必须钉在 hadoop-aws-3.3.4（Spark 3.5 发行包的 shaded hadoop-client-runtime
+              # 就是 3.3.4）。理由见本文件头"hadoop-aws 版本"一节。
+              NEXUS=http://repo.bbt.sspu.edu.cn/repository/maven-public
+              mkdir -p /s3jars
+              curl -fsSkL -o /s3jars/hadoop-aws-3.3.4.jar \
+                "$NEXUS/org/apache/hadoop/hadoop-aws/3.3.4/hadoop-aws-3.3.4.jar"
+              # aws-java-sdk-bundle 用 hadoop-3.3.4 钉的 1.12.262（hadoop-project-3.3.4.pom）
+              curl -fsSkL -o /s3jars/aws-java-sdk-bundle-1.12.262.jar \
+                "$NEXUS/com/amazonaws/aws-java-sdk-bundle/1.12.262/aws-java-sdk-bundle-1.12.262.jar"
               chmod 0644 /s3jars/*.jar
+              ls -l /s3jars
           volumeMounts:
             - name: s3-jars
               mountPath: /s3jars
@@ -209,9 +228,19 @@ spec:
           command:
             - sh
             - -c
-            - mkdir -p /s3jars && cp /opt/hadoop/share/hadoop/tools/lib/hadoop-aws-3.3.6.jar
-              /opt/hadoop/share/hadoop/tools/lib/aws-java-sdk-bundle-1.12.367.jar /s3jars/ &&
+            - |
+              set -e
+              # 必须钉在 hadoop-aws-3.3.4（Spark 3.5 发行包的 shaded hadoop-client-runtime
+              # 就是 3.3.4）。理由见本文件头"hadoop-aws 版本"一节。
+              NEXUS=http://repo.bbt.sspu.edu.cn/repository/maven-public
+              mkdir -p /s3jars
+              curl -fsSkL -o /s3jars/hadoop-aws-3.3.4.jar \
+                "$NEXUS/org/apache/hadoop/hadoop-aws/3.3.4/hadoop-aws-3.3.4.jar"
+              # aws-java-sdk-bundle 用 hadoop-3.3.4 钉的 1.12.262（hadoop-project-3.3.4.pom）
+              curl -fsSkL -o /s3jars/aws-java-sdk-bundle-1.12.262.jar \
+                "$NEXUS/com/amazonaws/aws-java-sdk-bundle/1.12.262/aws-java-sdk-bundle-1.12.262.jar"
               chmod 0644 /s3jars/*.jar
+              ls -l /s3jars
           volumeMounts:
             - name: s3-jars
               mountPath: /s3jars
