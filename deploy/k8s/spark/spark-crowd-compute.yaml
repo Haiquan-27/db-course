@@ -4,8 +4,16 @@
 # 为什么不用 Spark Operator：
 #   集群没有 sparkoperator CRD，装 Operator 需要 ghcr.io 镜像与 helm chart，
 #   内网只有 Nexus（mirrors.bbt）且没有 spark-operator chart，拉不到。
-#   → 用 apache/spark:3.5.0 直接 spark-submit --master k8s://...（driver 跑在本 Job pod 内，
-#     executor 由 driver 用同一个 SA 创建）。
+#   → 直接 spark-submit --master k8s://...（driver 跑在本 Job pod 内，executor 由 driver
+#     用同一个 SA 创建）。
+#
+# 为什么不用 apache/spark:3.5.x 镜像：
+#   Apache 在 Docker Hub 只发 Scala 2.12 的 Spark 镜像（*-scala2.13 标签不存在，实测
+#   ErrImagePull），而本项目 spark jar 是按 Scala 2.13 编的（见根 pom.xml）—— 2.12 镜像
+#   上跑会 NoSuchMethodError: scala.collection.mutable.Map$.empty()。
+#   所以这里不重建镜像，改成和 S3 jar 注入同一个套路：initContainer 从 S3 取官方
+#   spark-3.5.9-bin-hadoop3-scala2.13.tgz 解到 emptyDir，driver/executor 都用
+#   eclipse-temurin:17-jre + 该目录下的 spark-submit / entrypoint.sh 运行。
 #
 # S3 包注入（sidecar / initContainer 语义，不重建镜像）：
 #   apache/spark:3.5.0 不带 hadoop-aws / aws-java-sdk-bundle，写 s3a:// 必 ClassNotFound。
@@ -62,6 +70,33 @@ data:
     kind: Pod
     spec:
       initContainers:
+        - name: tini
+          # Spark 官方 entrypoint.sh 末行是无条件的 `exec /usr/bin/tini -s -- "${CMD[@]}"`，
+          # eclipse-temurin:17-jre 里没有 tini，executor 会在这一行报
+          # "/usr/bin/tini: No such file or directory" 然后退出。
+          # 官方 spark 镜像里自带真 tini（Dockerfile 里 apt install tini），
+          # 从那儿拷一份到 emptyDir，主容器用 subPath 挂回绝对路径 /usr/bin/tini。
+          # 用真 tini 而不是 shell 垫片，保留它作为 PID 1 回收僵尸/转发信号的语义。
+          image: apache/spark:3.5.0
+          command: ["/bin/bash", "-c", "cp /usr/bin/tini /shim/tini && chmod 0755 /shim/tini"]
+          volumeMounts:
+            - name: shim
+              mountPath: /shim
+        - name: spark-dist
+          image: apache/hadoop:3.3.6
+          command: ["sh", "-c", "set -e; export HADOOP_CLASSPATH=/opt/hadoop/share/hadoop/tools/lib/*; hadoop --config /tmp/s3conf fs -copyToLocal -f s3a://db-course/spark/spark-3.5.9-bin-hadoop3-scala2.13.tgz /tmp/dist.tgz && tar -xzf /tmp/dist.tgz -C /opt/sparkdist && rm -f /tmp/dist.tgz"]
+          env:
+            - name: S3_ACCESS_KEY
+              valueFrom: { secretKeyRef: { name: db-course-secrets, key: s3-access-key } }
+            - name: S3_SECRET_KEY
+              valueFrom: { secretKeyRef: { name: db-course-secrets, key: s3-secret-key } }
+          volumeMounts:
+            - name: sparkdist
+              mountPath: /opt/sparkdist
+            - name: s3conf
+              mountPath: /tmp/s3conf
+            - name: s3-jars
+              mountPath: /s3jars
         - name: s3-aws-jars
           image: apache/hadoop:3.3.6
           command:
@@ -75,15 +110,79 @@ data:
               mountPath: /s3jars
       containers:
         - name: spark-kubernetes-executor
+          # Spark 会把 args 设成 ["executor"]，entrypoint.sh 靠 $1 分发；用
+          # `bash <脚本>` 形式时脚本里 $1 正好就是 "executor"。
+          command: ["/bin/bash", "/opt/sparkdist/spark-3.5.9-bin-hadoop3-scala2.13/kubernetes/dockerfiles/spark/entrypoint.sh"]
+          workingDir: /tmp
           volumeMounts:
             - name: s3-jars
               mountPath: /s3jars
+            - name: sparkdist
+              mountPath: /opt/sparkdist
+            # 把 initContainer 拷出来的真 tini 挂到 entrypoint.sh 写死的绝对路径上
+            - name: shim
+              mountPath: /usr/bin/tini
+              subPath: tini
           env:
+            - name: SPARK_HOME
+              value: /opt/sparkdist/spark-3.5.9-bin-hadoop3-scala2.13
+            # entrypoint.sh 会把它拼进 -cp，保证 executor 侧也能看到注入的 S3A jar
+            - name: SPARK_CLASSPATH
+              value: /s3jars/*
             - name: HADOOP_CLASSPATH
-              value: /s3jars/*:/opt/spark/jars/*
+              value: /s3jars/*
       volumes:
         - name: s3-jars
           emptyDir: {}
+        - name: shim
+          emptyDir: {}
+        - name: sparkdist
+          emptyDir: {}
+        - name: s3conf
+          configMap:
+            name: spark-s3-conf
+---
+# s3a 连接配置（initContainer 里的 `hadoop fs` 与 driver 共用；executor 模板也挂它）
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: spark-s3-conf
+  namespace: advisor-bbt
+data:
+  core-site.xml: |
+    <?xml version="1.0"?>
+    <configuration>
+      <property><name>fs.s3a.endpoint</name><value>http://s3.bbt.sspu.edu.cn</value></property>
+      <property><name>fs.s3a.path.style.access</name><value>true</value></property>
+      <property><name>fs.s3a.connection.ssl.enabled</name><value>false</value></property>
+      <property><name>fs.s3a.aws.credentials.provider</name><value>org.apache.hadoop.fs.s3a.SimpleAWSCredentialsProvider</value></property>
+      <property><name>fs.s3a.access.key</name><value>${env.S3_ACCESS_KEY}</value></property>
+      <property><name>fs.s3a.secret.key</name><value>${env.S3_SECRET_KEY}</value></property>
+    </configuration>
+---
+# driver 启动包装脚本（见 Job 里 spark-driver 的 command）
+# client 模式下 Spark 把 driver 广播成 pod hostname（= pod 名），例如
+#   spark://CoarseScheduler@spark-crowd-compute-l9qhj:46329
+# 但集群里没有同名 Service、pod 也没设 subdomain，这个裸 pod 名在集群 DNS 里
+# 没有记录 → executor 解析不了 driver，永远注册不上。driver 侧的症状是反复
+#   INFO KubernetesClusterSchedulerBackend$KubernetesDriverEndpoint: Asked to remove non-existent executor N
+#   WARN ExecutorPodsAllocator: 1 new failed executors
+# 直到 Max number of executor failures 然后整个 job 挂掉。
+# 这里用 downward API 的 POD_IP 当 driver host（pod IP 任何 pod 都能解析），
+# 并 bind 到 0.0.0.0。
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: spark-driver-scripts
+  namespace: advisor-bbt
+data:
+  run-driver.sh: |
+    #!/bin/bash
+    set -euo pipefail
+    exec /opt/sparkdist/spark-3.5.9-bin-hadoop3-scala2.13/bin/spark-submit \
+      --conf "spark.driver.host=${POD_IP}" \
+      --conf "spark.driver.bindAddress=0.0.0.0" \
+      "$@"
 ---
 apiVersion: batch/v1
 kind: Job
@@ -116,6 +215,19 @@ spec:
           volumeMounts:
             - name: s3-jars
               mountPath: /s3jars
+        - name: spark-dist
+          image: apache/hadoop:3.3.6
+          command: ["sh", "-c", "set -e; export HADOOP_CLASSPATH=/opt/hadoop/share/hadoop/tools/lib/*; hadoop --config /tmp/s3conf fs -copyToLocal -f s3a://db-course/spark/spark-3.5.9-bin-hadoop3-scala2.13.tgz /tmp/dist.tgz && tar -xzf /tmp/dist.tgz -C /opt/sparkdist && rm -f /tmp/dist.tgz"]
+          env:
+            - name: S3_ACCESS_KEY
+              valueFrom: { secretKeyRef: { name: db-course-secrets, key: s3-access-key } }
+            - name: S3_SECRET_KEY
+              valueFrom: { secretKeyRef: { name: db-course-secrets, key: s3-secret-key } }
+          volumeMounts:
+            - name: sparkdist
+              mountPath: /opt/sparkdist
+            - name: s3conf
+              mountPath: /tmp/s3conf
         - name: fetch-app-jar
           image: apache/hadoop:3.3.6
           env:
@@ -147,9 +259,10 @@ spec:
               mountPath: /app
       containers:
         - name: spark-driver
-          image: apache/spark:3.5.0
+          image: harbor.bbt.sspu.edu.cn/dockerhub/library/eclipse-temurin:17-jre
           command:
-            - /opt/spark/bin/spark-submit
+            - /bin/bash
+            - /opt/sparkctl/run-driver.sh
           args:
             - "--master"
             - "k8s://https://kubernetes.default.svc"
@@ -160,7 +273,7 @@ spec:
             - "--conf"
             - "spark.kubernetes.namespace=advisor-bbt"
             - "--conf"
-            - "spark.kubernetes.container.image=apache/spark:3.5.0"
+            - "spark.kubernetes.container.image=harbor.bbt.sspu.edu.cn/dockerhub/library/eclipse-temurin:17-jre"
             - "--conf"
             - "spark.kubernetes.authenticate.driver.serviceAccountName=spark"
             - "--conf"
@@ -169,6 +282,11 @@ spec:
             - "spark.kubernetes.executor.podTemplateFile=/opt/spark/podtemplate/executor.yaml"
             - "--conf"
             - "spark.kubernetes.executor.podTemplateContainerName=spark-kubernetes-executor"
+            # executor 起不来时 Spark 默认把失败的 exec pod 删掉，日志跟着丢。
+            # 关掉清理，失败后还能 `kubectl logs <exec-pod>` 做尸检。
+            # （代价：失败的 exec pod 会留在 ns 里，需手工清理。）
+            - "--conf"
+            - "spark.kubernetes.executor.deleteOnTermination=false"
             - "--conf"
             - "spark.driver.extraClassPath=/s3jars/*"
             - "--conf"
@@ -233,13 +351,24 @@ spec:
           env:
             - name: HADOOP_CLASSPATH
               value: /s3jars/*:/opt/spark/jars/*
+            # 给 run-driver.sh 当 spark.driver.host 用（见该脚本里的说明）
+            - name: POD_IP
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.podIP
           volumeMounts:
             - name: app
               mountPath: /app
             - name: s3-jars
               mountPath: /s3jars
+            - name: sparkdist
+              mountPath: /opt/sparkdist
+            - name: s3conf
+              mountPath: /tmp/s3conf
             - name: podtemplates
               mountPath: /opt/spark/podtemplate
+            - name: drvscripts
+              mountPath: /opt/sparkctl
           resources:
             requests: { cpu: "500m", memory: 1Gi }
             limits: { cpu: "1", memory: 2Gi }
@@ -248,6 +377,14 @@ spec:
           emptyDir: {}
         - name: s3-jars
           emptyDir: {}
+        - name: sparkdist
+          emptyDir: {}
+        - name: s3conf
+          configMap:
+            name: spark-s3-conf
         - name: podtemplates
           configMap:
             name: spark-pod-templates
+        - name: drvscripts
+          configMap:
+            name: spark-driver-scripts
