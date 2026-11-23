@@ -23,7 +23,7 @@ public interface RestaurantMapper {
             + "SELECT * FROM t_restaurant WHERE restaurant_id IN ("
             + "  SELECT restaurant_id FROM ("
             + "    SELECT restaurant_id,"
-            + "      ROW_NUMBER() OVER (PARTITION BY SUBSTRING_INDEX(name, '(', 1) ORDER BY"
+            + "      ROW_NUMBER() OVER (PARTITION BY CASE WHEN LOCATE('(', name) > 0 THEN LEFT(name, LOCATE('(', name) - 1) ELSE name END ORDER BY"
             + "        <choose>"
             + "          <when test='sort == \"sales\"'>sales_count DESC</when>"
             + "          <when test='sort == \"rating\"'>avg_rating DESC</when>"
@@ -73,7 +73,7 @@ public interface RestaurantMapper {
             + "  <if test='priceMin != null'> AND price_level &gt;= #{priceMin}</if>"
             + "  <if test='priceMax != null'> AND price_level &lt;= #{priceMax}</if>"
             + "  <if test='taste != null and taste != \"\"'> AND tags LIKE CONCAT('%', #{taste}, '%')</if>"
-            + "  GROUP BY SUBSTRING_INDEX(name, '(', 1)"
+            + "  GROUP BY CASE WHEN LOCATE('(', name) > 0 THEN LEFT(name, LOCATE('(', name) - 1) ELSE name END"
             + ") deduped"
             + "</script>")
     long countByFilters(@Param("cuisine") String cuisine,
@@ -89,7 +89,7 @@ public interface RestaurantMapper {
             + "<if test='city != null and city != \"\"'> AND city = #{city}</if>"
             + " AND restaurant_id IN ("
             + "   SELECT restaurant_id FROM ("
-            + "     SELECT restaurant_id, ROW_NUMBER() OVER (PARTITION BY SUBSTRING_INDEX(name, '(', 1) ORDER BY avg_rating DESC, sales_count DESC) AS rn"
+            + "     SELECT restaurant_id, ROW_NUMBER() OVER (PARTITION BY CASE WHEN LOCATE('(', name) > 0 THEN LEFT(name, LOCATE('(', name) - 1) ELSE name END ORDER BY avg_rating DESC, sales_count DESC) AS rn"
             + "     FROM t_restaurant WHERE is_open = 1"
             + "     <if test='city != null and city != \"\"'> AND city = #{city}</if>"
             + "   ) ranked WHERE rn = 1"
