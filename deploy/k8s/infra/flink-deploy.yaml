@@ -1,39 +1,56 @@
-# Flink 1.13.6 Standalone Session for Kafka → HDFS ETL
-# Uses custom flink-hadoop image (pre-bundled Hadoop 3.3.6 JARs)
-# No initContainers needed — Hadoop JARs baked into image
----
+# =============================================================================
+# Flink 1.13.6 Standalone Session — Kafka → S3(RowFormat JSON) ETL
+# =============================================================================
+# 为什么不用 Flink Operator：
+#   集群里的 flink-kubernetes-operator (ghcr.io/apache/flink-kubernetes-operator:1c895a3)
+#   的 validation webhook 只接受 flinkVersion >= v1_15；v1_13/v1_14 直接被拒
+#   （已用 kubectl --dry-run=server 逐版本验证）。我们的作业栈是 Flink 1.13.6
+#   （StreamingFileSink + flink-connector-kafka-1.13），上 Operator 就得升到 1.15+，
+#   StreamingFileSink 已被移除、connector 要换 artifact，工作量翻倍。
+#   → 保持原生 Deployment，S3 包用 initContainer(sidecar) 注入，下一步再评估升 1.15。
+#
+# S3 包注入（对应 flink-hadoop:1.13.6-p3 镜像缺的东西）：
+#   镜像 /opt/flink/plugins/s3-fs-hadoop/ 只有 hadoop-common 等基础 jar，
+#   缺 flink-s3-fs-hadoop 插件本体（在 /opt/flink/opt/，20MB，且**不含** AWS SDK）
+#   和 hadoop-aws + aws-java-sdk-bundle。
+#   → initContainer 从镜像自身拷插件 + 基础 jar，另一个从 apache/hadoop:3.3.6
+#     （版本与 Flink 1.13.6 的 Hadoop 3.3.6 对齐，镜像里现成有）拷
+#     hadoop-aws-3.3.6.jar + aws-java-sdk-bundle-1.12.367.jar。
+#   用 initContainer 而不是 sidecar 容器：插件目录必须在 JVM 启动前就绪，
+#   sidecar 会与 Flink 启动竞争，JVM 可能扫不到插件。
+# =============================================================================
 apiVersion: v1
 kind: ConfigMap
 metadata:
   name: flink-config
-  namespace: bigdata-infra-mxk
+  namespace: advisor-bbt
 data:
   flink-conf.yaml: |
     jobmanager.rpc.address: flink-jobmanager
     jobmanager.rpc.port: 6123
     jobmanager.memory.process.size: 1024m
     taskmanager.memory.process.size: 2048m
-    taskmanager.numberOfTaskSlots: 8
-    parallelism.default: 16
+    taskmanager.numberOfTaskSlots: 4
+    parallelism.default: 1
     blob.server.port: 6124
     query.server.port: 6125
     rest.port: 8081
     taskmanager.rpc.port: 6122
     state.backend: filesystem
-    state.checkpoints.dir: hdfs://10.100.1.114:9000/flink/checkpoints
-    state.savepoints.dir: hdfs://10.100.1.114:9000/flink/savepoints
+    state.checkpoints.dir: s3a://db-course/flink-checkpoint
+    state.savepoints.dir: s3a://db-course/flink-savepoint
     execution.checkpointing.interval: 120s
     execution.checkpointing.mode: EXACTLY_ONCE
     execution.checkpointing.min-pause: 60s
     execution.checkpointing.timeout: 10min
-    fs.default-scheme: hdfs://10.100.1.114:9000
-    fs.hdfs.hadoopconf: /opt/flink/hadoop-conf
-    env.hadoop.conf.dir: /opt/flink/hadoop-conf
+    fs.default-scheme: s3a://db-course
+    fs.s3a.endpoint: http://s3.bbt.sspu.edu.cn
+    fs.s3a.path.style.access: true
+    fs.s3a.connection.ssl.enabled: false
+    fs.s3a.aws.credentials.provider: org.apache.hadoop.fs.s3a.SimpleAWSCredentialsProvider
+    fs.s3a.impl: org.apache.hadoop.fs.s3a.S3AFileSystem
     high-availability: NONE
     rest.flamegraph.enabled: true
-    # Prometheus metrics reporter（接集群 Prometheus；JM 稳定可采。
-    # 注：Flink 1.12 TM 的 PrometheusReporter 在 job/task 级 Gauge 上抛 AbstractPrometheusReporter$2.get，
-    #     导致 TM 9999 scrape 超时——pipeline 面板用 JM job 级 metric 兜底，不依赖 TM task metric。）
     metrics.reporter.prom.class: org.apache.flink.metrics.prometheus.PrometheusReporter
     metrics.reporter.prom.port: 9999
     metrics.reporter.prom.randomSubPorts: false
@@ -43,24 +60,25 @@ data:
   core-site.xml: |
     <?xml version="1.0" encoding="UTF-8"?>
     <configuration>
-      <property><name>fs.defaultFS</name><value>hdfs://10.100.1.114:9000</value></property>
-    </configuration>
-  hdfs-site.xml: |
-    <?xml version="1.0" encoding="UTF-8"?>
-    <configuration>
-      <property><name>dfs.client.block.write.replace-datanode-on-failure.enable</name><value>true</value></property>
-      <property><name>dfs.client.block.write.replace-datanode-on-failure.policy</name><value>NEVER</value></property>
-      <property><name>dfs.client.retry.policy.enabled</name><value>true</value></property>
-      <property><name>dfs.client.retry.policy.spec</name><value>t1000,w5000,r10</value></property>
-      <property><name>dfs.client.block.write.retries</name><value>10</value></property>
-      <property><name>dfs.replication</name><value>2</value></property>
+      <property><name>fs.defaultFS</name><value>s3a://db-course</value></property>
+      <property><name>fs.s3a.endpoint</name><value>http://s3.bbt.sspu.edu.cn</value></property>
+      <property><name>fs.s3a.path.style.access</name><value>true</value></property>
+      <property><name>fs.s3a.connection.ssl.enabled</name><value>false</value></property>
+      <property><name>fs.s3a.aws.credentials.provider</name><value>org.apache.hadoop.fs.s3a.SimpleAWSCredentialsProvider</value></property>
+      <property><name>fs.s3a.access.key</name><value>dbcourse</value></property>
+      <property><name>fs.s3a.secret.key</name><value>dbcourse</value></property>
+      <property><name>fs.s3a.fast.upload</name><value>true</value></property>
+      <property><name>fs.s3a.threads.max</name><value>20</value></property>
     </configuration>
 ---
 apiVersion: v1
 kind: Service
 metadata:
   name: flink-jobmanager
-  namespace: bigdata-infra-mxk
+  namespace: advisor-bbt
+  labels:
+    app: flink
+    component: jobmanager
 spec:
   type: ClusterIP
   selector:
@@ -87,7 +105,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: flink-jobmanager
-  namespace: bigdata-infra-mxk
+  namespace: advisor-bbt
   labels:
     app: flink
     component: jobmanager
@@ -107,6 +125,29 @@ spec:
         app: flink
         component: jobmanager
     spec:
+      initContainers:
+        # sidecar 注入 1/2：插件本体 + 镜像自带的 hadoop 基础 jar
+        - name: s3-plugin
+          image: harbor.bbt.sspu.edu.cn/sspu/flink-hadoop:1.13.6-p3
+          command:
+            - sh
+            - -c
+            - cp -a /opt/flink/plugins/s3-fs-hadoop/. /s3jars/ &&
+              cp /opt/flink/opt/flink-s3-fs-hadoop-1.13.6.jar /s3jars/
+          volumeMounts:
+            - name: s3-jars
+              mountPath: /s3jars
+        # sidecar 注入 2/2：hadoop-aws + AWS SDK（版本与 Hadoop 3.3.6 对齐）
+        - name: s3-aws-jars
+          image: apache/hadoop:3.3.6
+          command:
+            - sh
+            - -c
+            - cp /opt/hadoop/share/hadoop/tools/lib/hadoop-aws-3.3.6.jar
+              /opt/hadoop/share/hadoop/tools/lib/aws-java-sdk-bundle-1.12.367.jar /s3jars/
+          volumeMounts:
+            - name: s3-jars
+              mountPath: /s3jars
       containers:
         - name: jobmanager
           image: harbor.bbt.sspu.edu.cn/sspu/flink-hadoop:1.13.6-p3
@@ -131,6 +172,9 @@ spec:
           volumeMounts:
             - name: flink-config
               mountPath: /opt/flink-config
+            # 覆盖镜像里不完整的插件目录
+            - name: s3-jars
+              mountPath: /opt/flink/plugins/s3-fs-hadoop
           resources:
             requests:
               cpu: 500m
@@ -142,17 +186,18 @@ spec:
         - name: flink-config
           configMap:
             name: flink-config
+        - name: s3-jars
+          emptyDir: {}
 ---
 apiVersion: apps/v1
-kind: StatefulSet
+kind: Deployment
 metadata:
   name: flink-taskmanager
-  namespace: bigdata-infra-mxk
+  namespace: advisor-bbt
   labels:
     app: flink
     component: taskmanager
 spec:
-  serviceName: flink-taskmanager
   replicas: 1
   selector:
     matchLabels:
@@ -168,6 +213,27 @@ spec:
         app: flink
         component: taskmanager
     spec:
+      initContainers:
+        - name: s3-plugin
+          image: harbor.bbt.sspu.edu.cn/sspu/flink-hadoop:1.13.6-p3
+          command:
+            - sh
+            - -c
+            - cp -a /opt/flink/plugins/s3-fs-hadoop/. /s3jars/ &&
+              cp /opt/flink/opt/flink-s3-fs-hadoop-1.13.6.jar /s3jars/
+          volumeMounts:
+            - name: s3-jars
+              mountPath: /s3jars
+        - name: s3-aws-jars
+          image: apache/hadoop:3.3.6
+          command:
+            - sh
+            - -c
+            - cp /opt/hadoop/share/hadoop/tools/lib/hadoop-aws-3.3.6.jar
+              /opt/hadoop/share/hadoop/tools/lib/aws-java-sdk-bundle-1.12.367.jar /s3jars/
+          volumeMounts:
+            - name: s3-jars
+              mountPath: /s3jars
       containers:
         - name: taskmanager
           image: harbor.bbt.sspu.edu.cn/sspu/flink-hadoop:1.13.6-p3
@@ -188,6 +254,8 @@ spec:
           volumeMounts:
             - name: flink-config
               mountPath: /opt/flink-config
+            - name: s3-jars
+              mountPath: /opt/flink/plugins/s3-fs-hadoop
           resources:
             requests:
               cpu: 1000m
@@ -199,3 +267,5 @@ spec:
         - name: flink-config
           configMap:
             name: flink-config
+        - name: s3-jars
+          emptyDir: {}
