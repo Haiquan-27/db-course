@@ -96,7 +96,9 @@ backend-build:
     - |
       for i in 1 2 3; do
         echo "=== mvn attempt $i ==="
-        mvn clean package $MAVEN_CLI_OPTS -DskipTests \
+        # 清掉 Nexus 冷缓存 404 留下的 *.lastUpdated，否则后续 attempt 会直接复用失败结果
+        find .m2/repository -name '*.lastUpdated' -delete 2>/dev/null || true
+        mvn clean package $MAVEN_CLI_OPTS -DskipTests -U \
           -Dmaven.wagon.http.retryHandler.count=3 && exit 0
         echo "attempt $i failed (nexus cold-cache 404?), retry in 20s"; sleep 20
       done
@@ -141,7 +143,8 @@ backend-test:
     - |
       for i in 1 2 3; do
         echo "=== mvn test attempt $i ==="
-        mvn test $MAVEN_CLI_OPTS -DexcludedGroups=testcontainers \
+        find .m2/repository -name '*.lastUpdated' -delete 2>/dev/null || true
+        mvn test $MAVEN_CLI_OPTS -DexcludedGroups=testcontainers -U \
           -Dmaven.wagon.http.retryHandler.count=3 && exit 0
         echo "attempt $i failed (nexus cold-cache 404?), retry in 20s"; sleep 20
       done
