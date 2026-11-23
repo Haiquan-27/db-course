@@ -1,10 +1,15 @@
-{{- if and .Values.tenant.id .Values.ingress.enabled }}
-{{- $id := .Values.tenant.id }}
+{{- if .Values.ingress.enabled }}
 {{- $base := .Values.ingress.baseDomain }}
+{{- $rules := list
+      (dict "host" .Values.ingress.diningHost "service" "dining-frontend-svc" "port" 80)
+      (dict "host" .Values.ingress.crowdHost  "service" "crowd-frontend-svc"  "port" 80)
+      (dict "host" (printf "api.dine.%s" $base) "service" "dining-api-svc" "port" 8080)
+      (dict "host" (printf "ad.%s" $base)       "service" "crowd-api-svc"  "port" 8081)
+      (dict "host" (printf "assets.%s" $base)   "service" "assets-svc"     "port" 80) }}
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
-  name: db-course-{{ $id }}-ingress
+  name: {{ include "db-course.release" . }}-ingress
   namespace: {{ include "db-course.namespace" . }}
   labels:
     {{- include "db-course.labels" . | nindent 4 }}
@@ -12,21 +17,13 @@ spec:
   ingressClassName: {{ .Values.ingress.className }}
   {{- if .Values.ingress.tlsSecret }}
   tls:
-    {{- range $r := list
-        (dict "host" (printf "%s-dine.%s" $id $base))
-        (dict "host" (printf "%s-ad.%s" $id $base))
-        (dict "host" (printf "%s-api.%s" $id $base))
-        (dict "host" (printf "%s-assets.%s" $id $base)) }}
-    - host: {{ $r.host }}
+    {{- range $r := $rules }}
+    - host: {{ $r.host | quote }}
       secretName: {{ $.Values.ingress.tlsSecret }}
     {{- end }}
   {{- end }}
   rules:
-    {{- range $r := list
-        (dict "host" (printf "%s-dine.%s" $id $base)    "service" "dining-frontend" "port" 80)
-        (dict "host" (printf "%s-ad.%s" $id $base)      "service" "crowd-frontend"  "port" 80)
-        (dict "host" (printf "%s-api.%s" $id $base)     "service" "dining-api-svc"  "port" 8080)
-        (dict "host" (printf "%s-assets.%s" $id $base)  "service" "assets-server"   "port" 80) }}
+    {{- range $r := $rules }}
     - host: {{ $r.host | quote }}
       http:
         paths:

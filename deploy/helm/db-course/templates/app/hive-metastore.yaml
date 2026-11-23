@@ -1,4 +1,4 @@
-{{- if .Values.tenant.hiveMetastore.enabled }}
+{{- if .Values.app.hiveMetastore.enabled }}
 # Hive Metastore — uses ConfigMap for hive-site.xml + core-site.xml
 # Password injected via envsubst at startup
 ---
@@ -33,7 +33,7 @@ metadata:
   labels:
     app: hive-metastore
 spec:
-  replicas: {{ .Values.tenant.hiveMetastore.replicas }}
+  replicas: {{ .Values.app.hiveMetastore.replicas }}
   selector:
     matchLabels:
       app: hive-metastore

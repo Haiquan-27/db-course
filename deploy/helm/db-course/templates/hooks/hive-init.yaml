@@ -1,4 +1,4 @@
-{{- if .Values.tenant.id }}
+{{- if .Values.app.enabled }}
 apiVersion: batch/v1
 kind: Job
 metadata:
@@ -37,5 +37,5 @@ spec:
                 CREATE DATABASE IF NOT EXISTS dws LOCATION '$WH/dws.db';
                 CREATE DATABASE IF NOT EXISTS ads LOCATION '$WH/ads.db';
                 "
-              echo "Hive databases ensured for tenant {{ .Values.tenant.id }}"
+              echo "Hive databases ensured"
 {{- end }}

@@ -258,7 +258,7 @@ metadata:
   labels:
     app: strategy-nginx
 spec:
-  replicas: 2
+  replicas: 1
   selector:
     matchLabels:
       app: strategy-nginx

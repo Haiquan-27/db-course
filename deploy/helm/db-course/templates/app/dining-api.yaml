@@ -1,4 +1,4 @@
-{{- if .Values.tenant.diningApi.enabled }}
+{{- if .Values.app.diningApi.enabled }}
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -30,7 +30,7 @@ data:
     # Sink: Kafka
     a1.sinks.k1.type = org.apache.flume.sink.kafka.KafkaSink
     a1.sinks.k1.kafka.topic = {{ include "db-course.kafkaTopic" . }}
-    a1.sinks.k1.kafka.bootstrap.servers = {{ .Values.kafka.bootstrap }}
+    a1.sinks.k1.kafka.bootstrap.servers = {{ include "db-course.fqdn" (dict "svc" "kafka-svc" "Values" .Values) }}:9092
     a1.sinks.k1.kafka.producer.acks = 1
     a1.sinks.k1.kafka.producer.compression.type = snappy
     a1.sinks.k1.kafka.producer.batch.size = 65536
@@ -64,7 +64,7 @@ metadata:
   labels:
     app: dining-api
 spec:
-  replicas: {{ .Values.tenant.diningApi.replicas }}
+  replicas: {{ .Values.app.diningApi.replicas }}
   selector:
     matchLabels:
       app: dining-api

@@ -1,4 +1,4 @@
-{{- if .Values.tenant.neo4j.enabled }}
+{{- if .Values.app.neo4j.enabled }}
 apiVersion: v1
 kind: Service
 metadata:
@@ -30,7 +30,7 @@ metadata:
     app: neo4j
 spec:
   serviceName: neo4j-svc
-  replicas: {{ .Values.tenant.neo4j.replicas }}
+  replicas: {{ .Values.app.neo4j.replicas }}
   selector:
     matchLabels:
       app: neo4j
@@ -109,7 +109,7 @@ spec:
         storageClassName: {{ .Values.storage.storageClass }}
         resources:
           requests:
-            storage: {{ .Values.tenant.neo4j.storage }}
+            storage: {{ .Values.app.neo4j.storage }}
     - metadata:
         name: logs
       spec:
@@ -118,5 +118,5 @@ spec:
         storageClassName: {{ .Values.storage.storageClass }}
         resources:
           requests:
-            storage: {{ .Values.tenant.neo4j.storage }}
+            storage: {{ .Values.app.neo4j.storage }}
 {{- end }}

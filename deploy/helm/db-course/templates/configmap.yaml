@@ -1,4 +1,4 @@
-{{- if .Values.tenant.id }}
+{{- if .Values.app.enabled }}
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -7,18 +7,21 @@ metadata:
   labels:
     {{- include "db-course.labels" . | nindent 4 }}
 data:
+  # 应用层与中间件同 namespace，短服务名即可解析（<svc>.<ns>.svc.<domain> 由 search domain 补全）。
   mysql-host: "mysql-svc"
   mysql-port: "3306"
   mysql-database-dining: {{ include "db-course.mysqlDbDining" . | quote }}
   mysql-database-crowd: {{ include "db-course.mysqlDbCrowd" . | quote }}
   redis-host: "redis-svc"
   redis-port: "6379"
-  kafka-bootstrap: {{ .Values.kafka.bootstrap | quote }}
-  hbase-zk-quorum: {{ .Values.hbase.zkQuorum | quote }}
+  # Kafka 的 advertised listener 带 namespace，跨 ns 也能连，因此这里用 FQDN。
+  kafka-bootstrap: {{ include "db-course.fqdn" (dict "svc" "kafka-svc" "Values" .Values) | printf "%s:9092" | quote }}
+  hbase-zk-quorum: {{ include "db-course.fqdn" (dict "svc" "zookeeper-svc" "Values" .Values) | printf "%s:2181" | quote }}
   neo4j-uri: "bolt://neo4j-svc:7687"
   mongodb-uri: "mongodb://mongodb-svc:27017"
   hdfs-defaultfs: {{ printf "hdfs://%s:%v" .Values.hdfs.nnHost .Values.hdfs.nnPort | quote }}
   yarn-rm-address: {{ .Values.yarn.rmAddress | quote }}
+  # 存储后端切换（@Profile/@StorageBackend 路由）已移除，只保留 HBase/Neo4j/Mongo 实现。
   spring-profiles-active: "hbase"
   flume-agent-name: "a1"
   flume-kafka-topic: {{ include "db-course.kafkaTopic" . | quote }}

@@ -4,7 +4,7 @@ infra:
   kafka:            {enabled: true, brokers: 1}
   hbase:            {enabled: true}
   zookeeper:        {enabled: true}
-tenant: {}
+app: {}
 # 公用层中间件启用 JMX 监控（kafka/hbase/yarn/hdfs 挂 jmx-exporter sidecar + 接入集群 Prometheus）
 monitoring:
   exporters:

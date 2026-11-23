@@ -1,4 +1,4 @@
-{{- if .Values.tenant.id }}
+{{- if .Values.app.enabled }}
 apiVersion: batch/v1
 kind: Job
 metadata:
@@ -25,5 +25,5 @@ spec:
             - |
               set -e
               for i in $(seq 1 60); do cypher-shell -u neo4j -p "$NEO4J_PASSWORD" -a bolt://neo4j-svc:7687 "RETURN 1" && break; sleep 5; done
-              echo "Neo4j reachable for tenant {{ .Values.tenant.id }} (dedicated instance; uses default 'neo4j' database — Community Edition does not support CREATE DATABASE)"
+              echo "Neo4j reachable (single instance; uses the default 'neo4j' database — Community Edition has no CREATE DATABASE)"
 {{- end }}

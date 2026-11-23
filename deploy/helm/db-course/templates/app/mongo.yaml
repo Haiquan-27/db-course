@@ -1,4 +1,4 @@
-{{- if .Values.tenant.mongo.enabled }}
+{{- if .Values.app.mongo.enabled }}
 apiVersion: v1
 kind: Service
 metadata:
@@ -24,7 +24,7 @@ metadata:
     app: mongodb
 spec:
   serviceName: mongodb-svc
-  replicas: {{ .Values.tenant.mongo.replicas }}
+  replicas: {{ .Values.app.mongo.replicas }}
   selector:
     matchLabels:
       app: mongodb
@@ -103,5 +103,5 @@ spec:
         storageClassName: {{ .Values.storage.storageClass }}
         resources:
           requests:
-            storage: {{ .Values.tenant.mongo.storage }}
+            storage: {{ .Values.app.mongo.storage }}
 {{- end }}

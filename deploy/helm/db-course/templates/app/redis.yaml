@@ -1,4 +1,4 @@
-{{- if .Values.tenant.redis.enabled }}
+{{- if .Values.app.redis.enabled }}
 apiVersion: v1
 kind: Service
 metadata:
@@ -24,7 +24,7 @@ metadata:
     app: redis
 spec:
   serviceName: redis-svc
-  replicas: {{ .Values.tenant.redis.replicas }}
+  replicas: {{ .Values.app.redis.replicas }}
   selector:
     matchLabels:
       app: redis

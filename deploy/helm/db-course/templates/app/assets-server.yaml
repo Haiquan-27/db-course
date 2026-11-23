@@ -1,4 +1,4 @@
-{{- if .Values.tenant.assetsServer.enabled }}
+{{- if .Values.app.assetsServer.enabled }}
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
@@ -77,7 +77,7 @@ metadata:
   labels:
     app: assets-server
 spec:
-  replicas: {{ .Values.tenant.assetsServer.replicas }}
+  replicas: {{ .Values.app.assetsServer.replicas }}
   selector:
     matchLabels:
       app: assets-server

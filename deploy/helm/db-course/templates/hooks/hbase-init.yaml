@@ -1,4 +1,4 @@
-{{- if .Values.tenant.id }}
+{{- if .Values.app.enabled }}
 apiVersion: batch/v1
 kind: Job
 metadata:
@@ -20,7 +20,7 @@ spec:
           args:
             - |
               set -e
-              ZK="{{ .Values.hbase.zkQuorum }}"
+              ZK="{{ include "db-course.fqdn" (dict "svc" "zookeeper-svc" "Values" .Values) }}:2181"
               ZNODE="{{ .Values.hbase.znodeParent }}"
               ZKHOST="${ZK%%:*}"
               echo "Waiting for ZooKeeper at ${ZKHOST}:2181 ..."
@@ -31,7 +31,10 @@ spec:
               mkdir -p /tmp/hbconf
               printf '<?xml version="1.0"?>\n<configuration>\n  <property><name>hbase.zookeeper.quorum</name><value>%s</value></property>\n  <property><name>zookeeper.znode.parent</name><value>%s</value></property>\n  <property><name>hbase.zookeeper.property.clientPort</name><value>2181</value></property>\n</configuration>\n' "${ZK}" "${ZNODE}" > /tmp/hbconf/hbase-site.xml
               export HBASE_CONF_DIR=/tmp/hbconf
-              echo "create '{{ include "db-course.hbaseTableTag" . }}', {NAME=>'cf', VERSIONS=>1, COMPRESSION=>'SNAPPY'}" | hbase shell -n || true
+              # 三张表都要建，和 config/hbase-create.txt 对齐（als_rec 原来漏了，ALS 写会失败）
+              echo "create_namespace 'crowd'" | hbase shell -n || true
               echo "create '{{ include "db-course.hbaseTablePacket" . }}', {NAME=>'cf', VERSIONS=>1, COMPRESSION=>'SNAPPY'}" | hbase shell -n || true
-              echo "HBase tables ensured for tenant {{ .Values.tenant.id }} (connected via ${ZK})"
+              echo "create '{{ include "db-course.hbaseTableTag" . }}', {NAME=>'cf', VERSIONS=>1, COMPRESSION=>'SNAPPY'}" | hbase shell -n || true
+              echo "create '{{ include "db-course.hbaseTableAlsRec" . }}', {NAME=>'rec', VERSIONS=>1, COMPRESSION=>'SNAPPY'}" | hbase shell -n || true
+              echo "HBase tables ensured (connected via ${ZK})"
 {{- end }}

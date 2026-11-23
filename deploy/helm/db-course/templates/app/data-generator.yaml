@@ -1,4 +1,4 @@
-{{- if .Values.tenant.dataGenerator.enabled }}
+{{- if .Values.app.dataGenerator.enabled }}
 # Data injection pipeline — generates and writes directly into MySQL + Kafka (no SQL files)
 apiVersion: batch/v1
 kind: Job
@@ -72,7 +72,7 @@ spec:
           - "--mode"
           - "kafka"
           - "--kafka-brokers"
-          - "{{ .Values.kafka.bootstrap }}"
+          - "{{ include "db-course.fqdn" (dict "svc" "kafka-svc" "Values" .Values) }}:9092"
           - "--kafka-topic"
           - "{{ include "db-course.kafkaTopic" . }}"
           - "--mysql-host"

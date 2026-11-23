@@ -1,4 +1,4 @@
-{{- if .Values.tenant.id }}
+{{- if .Values.app.enabled }}
 apiVersion: batch/v1
 kind: Job
 metadata:
@@ -25,8 +25,8 @@ spec:
               set -e
               HDFS="hdfs://{{ .Values.hdfs.nnHost }}:{{ .Values.hdfs.nnPort }}"
               for d in warehouse hive-warehouse jars flink-checkpoint; do
-                hdfs dfs -mkdir -p ${HDFS}/db-course/{{ .Values.tenant.id }}/${d}
+                hdfs dfs -mkdir -p ${HDFS}/db-course/${d}
               done
-              hdfs dfs -chmod -R 777 ${HDFS}/db-course/{{ .Values.tenant.id }}
-              echo "HDFS dirs created for tenant {{ .Values.tenant.id }}"
+              hdfs dfs -chmod -R 777 ${HDFS}/db-course
+              echo "HDFS dirs created under ${HDFS}/db-course"
 {{- end }}

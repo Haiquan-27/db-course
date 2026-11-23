@@ -31,7 +31,7 @@ variables:
   MAVEN_OPTS: "-Dmaven.repo.local=$CI_PROJECT_DIR/.m2/repository -Dmaven.artifact.threads=4"
   MAVEN_CLI_OPTS: "-B -V --no-transfer-progress -s $CI_PROJECT_DIR/.m2/settings.xml"
   # ---------- K8s ----------
-  K8S_NAMESPACE: "bigdata-infra-mxk"
+  K8S_NAMESPACE: "advisor-bbt"
 
 # =============================================================================
 # 全局默认

@@ -1,4 +1,4 @@
-{{- if .Values.tenant.mysql.enabled }}
+{{- if .Values.app.mysql.enabled }}
 apiVersion: v1
 kind: Service
 metadata:
@@ -40,7 +40,7 @@ metadata:
     app: mysql
 spec:
   serviceName: mysql-svc
-  replicas: {{ .Values.tenant.mysql.replicas }}
+  replicas: {{ .Values.app.mysql.replicas }}
   selector:
     matchLabels:
       app: mysql
@@ -128,5 +128,5 @@ spec:
         storageClassName: {{ .Values.storage.storageClass }}
         resources:
           requests:
-            storage: {{ .Values.tenant.mysql.storage }}
+            storage: {{ .Values.app.mysql.storage }}
 {{- end }}

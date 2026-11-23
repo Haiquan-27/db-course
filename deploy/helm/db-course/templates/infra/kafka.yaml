@@ -77,7 +77,7 @@ spec:
             - |
               export KAFKA_BROKER_ID=${HOSTNAME##*-}
               export KAFKA_LISTENERS=PLAINTEXT://0.0.0.0:9092
-              export KAFKA_ADVERTISED_LISTENERS=PLAINTEXT://${HOSTNAME}.kafka-headless-svc.bigdata-infra-mxk.svc.sspu.local:9092
+              export KAFKA_ADVERTISED_LISTENERS=PLAINTEXT://${HOSTNAME}.kafka-headless-svc.{{ include "db-course.namespace" . }}.svc.{{ .Values.clusterDomain }}:9092
               exec /etc/confluent/docker/run
           ports:
             - containerPort: 9092

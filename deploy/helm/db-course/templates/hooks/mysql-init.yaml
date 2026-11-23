@@ -1,4 +1,4 @@
-{{- if .Values.tenant.id }}
+{{- if .Values.app.enabled }}
 apiVersion: batch/v1
 kind: Job
 metadata:
@@ -28,5 +28,5 @@ spec:
               mysql -h mysql-svc -u root -e "CREATE DATABASE IF NOT EXISTS {{ include "db-course.mysqlDbDining" . }} DEFAULT CHARSET utf8mb4;"
               mysql -h mysql-svc -u root -e "CREATE DATABASE IF NOT EXISTS {{ include "db-course.mysqlDbCrowd" . }} DEFAULT CHARSET utf8mb4;"
               mysql -h mysql-svc -u root -e "CREATE DATABASE IF NOT EXISTS {{ include "db-course.mysqlDbHive" . }} DEFAULT CHARSET utf8mb4;"
-              echo "MySQL databases ensured for tenant {{ .Values.tenant.id }}"
+              echo "MySQL databases ensured"
 {{- end }}

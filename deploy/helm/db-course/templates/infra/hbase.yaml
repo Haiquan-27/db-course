@@ -247,7 +247,7 @@ metadata:
     app: hbase-regionserver
 spec:
   serviceName: hbase-regionserver-headless-svc
-  replicas: 3
+  replicas: 1
   selector:
     matchLabels:
       app: hbase-regionserver

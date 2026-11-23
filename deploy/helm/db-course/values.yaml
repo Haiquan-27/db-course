@@ -1,5 +1,5 @@
 # ===== 全局 =====
-infraNamespace: bigdata-infra-mxk
+infraNamespace: advisor-bbt
 clusterDomain: sspu.local
 
 # ===== 公用层地址 =====
@@ -9,10 +9,9 @@ hdfs:
   nnPort: 9000
 yarn:
   rmAddress: 10.100.1.114:8032
-kafka:
-  bootstrap: kafka-svc.bigdata-infra-mxk.svc.sspu.local:9092
+# kafka/hbase 的地址不再写在 values 里（values 不能调模板）；
+# 统一由 templates 用 include "db-course.fqdn" 按 infraNamespace 拼。
 hbase:
-  zkQuorum: zookeeper-svc.bigdata-infra-mxk.svc.sspu.local:2181
   znodeParent: /hbase
 
 # ===== 镜像 =====
@@ -37,17 +36,18 @@ infra:
   hbase:            {enabled: false}
   zookeeper:        {enabled: false}
 
-# ===== 学生层组件 (profiles/tenant.yaml 启用, 最小规模) =====
+# ===== 应用层组件 (profiles/app.yaml 启用, 单实例) =====
+# 单实例部署：不再有学生 <id> 隔离，库名/表名/topic 都是固定名（见 _helpers.tpl）。
 # 注: replicas/storage 已接入模板; resources 字段为占位, 暂未接入模板
 #     (各组件 resources 沿用源文件默认值)。如需覆盖, 后续把 resources 接入模板。
-tenant:
-  id: ""                                    # 空=公用层; 非空=学生层
+app:
+  enabled: false
   mysql:          {enabled: false, replicas: 1, storage: 10Gi,  resources: {requests: {cpu: 250m, memory: 512Mi}}}
   redis:          {enabled: false, replicas: 1, resources: {requests: {cpu: 100m, memory: 128Mi}}}
   mongo:          {enabled: false, replicas: 1, storage: 10Gi,  resources: {requests: {cpu: 250m, memory: 512Mi}}}
   neo4j:          {enabled: false, replicas: 1, storage: 10Gi,  resources: {requests: {cpu: 500m, memory: 1Gi}}}
   hiveMetastore:  {enabled: false, replicas: 1, resources: {requests: {cpu: 250m, memory: 512Mi}}}
-  # flink: 不在学生 ns 部署集群; flink 作业通过公用 yarn 提交 (flink run -m yarn-cluster), image.flink 仅作提交时运行时镜像
+  # flink: 不部署集群；作业改用 Flink Operator 的 FlinkDeployment CR (见 deploy/k8s)
   diningApi:      {enabled: false, replicas: 1, resources: {requests: {cpu: 500m, memory: 512Mi}}}
   diningFrontend: {enabled: false, replicas: 1}
   crowdApi:       {enabled: false, replicas: 1, resources: {requests: {cpu: 500m, memory: 512Mi}}}
@@ -64,10 +64,15 @@ monitoring:
     jmx:   {enabled: false}
 
 # ===== Ingress =====
+# 点餐前端 → test1.bbt.sspu.edu.cn；管理后台(crowd 前端) → test2.bbt.sspu.edu.cn
+# 其余 host 由 baseDomain 派生：api.<baseDomain>=dining-api / ad-api.<baseDomain>=crowd-api /
+# assets.<baseDomain>=assets-server
 ingress:
   enabled: true
   className: nginx
   baseDomain: cdp.bbt.sspu.edu.cn
+  diningHost: test1.bbt.sspu.edu.cn
+  crowdHost: test2.bbt.sspu.edu.cn
   tlsSecret: ""
 
 # ===== 存储 =====

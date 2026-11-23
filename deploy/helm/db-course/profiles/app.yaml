@@ -1,0 +1,19 @@
+# 应用层：单实例部署（无学生 <id> 隔离）。
+# 与 profiles/infra.yaml 一起用，两个 profile 可同时 apply：
+#   helm upgrade --install db-course . -n advisor-bbt \
+#     -f profiles/infra.yaml -f profiles/app.yaml --create-namespace
+app:
+  enabled: true
+  mysql:          {enabled: true}
+  redis:          {enabled: true}
+  mongo:          {enabled: true}
+  neo4j:          {enabled: true}
+  hiveMetastore:  {enabled: true}
+  # flink: 不部署集群；作业走 Flink Operator 的 FlinkDeployment CR
+  diningApi:      {enabled: true}
+  diningFrontend: {enabled: true}
+  crowdApi:       {enabled: true}
+  crowdFrontend:  {enabled: true}
+  assetsServer:   {enabled: true}
+  dataGenerator:  {enabled: false}
+infra: {}

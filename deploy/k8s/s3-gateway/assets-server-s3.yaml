@@ -6,7 +6,7 @@ metadata:
   name: assets-server
   namespace: bigdata-infra-mxk
 spec:
-  replicas: 2
+  replicas: 1
   selector:
     matchLabels: {app: assets-server}
   template:
