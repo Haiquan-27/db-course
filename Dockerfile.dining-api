@@ -9,10 +9,10 @@ RUN mkdir -p /root/.m2 && \
           xsi:schemaLocation="http://maven.apache.org/SETTINGS/1.2.0 https://maven.apache.org/xsd/settings-1.2.0.xsd">
   <mirrors>
     <mirror>
-      <id>nju</id>
+      <id>nexus</id>
       <mirrorOf>*</mirrorOf>
       <name>NJU Mirror</name>
-      <url>https://repo.nju.edu.cn/maven/</url>
+      <url>https://repo.bbt.sspu.edu.cn/repository/maven-public</url>
     </mirror>
   </mirrors>
 </settings>

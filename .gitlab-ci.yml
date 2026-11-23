@@ -3,8 +3,8 @@
 # =============================================================================
 #
 # 国内源:
-#   Maven:  南大 https://repo.nju.edu.cn/maven/
-#   npm:    淘宝 https://registry.npmmirror.com
+#   Maven:  内部 Nexus https://repo.bbt.sspu.edu.cn/repository/maven-public
+#   npm:    内部 Nexus https://repo.bbt.sspu.edu.cn/repository/npm
 #   Docker: 集群有代理, 直接用 Docker Hub
 #
 # 流水线阶段:
@@ -82,10 +82,10 @@ backend-build:
                 xsi:schemaLocation="http://maven.apache.org/SETTINGS/1.2.0 https://maven.apache.org/xsd/settings-1.2.0.xsd">
         <mirrors>
           <mirror>
-            <id>nju</id>
+            <id>nexus</id>
             <mirrorOf>*</mirrorOf>
-            <name>NJU Mirror</name>
-            <url>https://repo.nju.edu.cn/maven/</url>
+            <name>BBT Nexus</name>
+            <url>https://repo.bbt.sspu.edu.cn/repository/maven-public</url>
           </mirror>
         </mirrors>
       </settings>
@@ -120,10 +120,10 @@ backend-test:
                 xsi:schemaLocation="http://maven.apache.org/SETTINGS/1.2.0 https://maven.apache.org/xsd/settings-1.2.0.xsd">
         <mirrors>
           <mirror>
-            <id>nju</id>
+            <id>nexus</id>
             <mirrorOf>*</mirrorOf>
-            <name>NJU Mirror</name>
-            <url>https://repo.nju.edu.cn/maven/</url>
+            <name>BBT Nexus</name>
+            <url>https://repo.bbt.sspu.edu.cn/repository/maven-public</url>
           </mirror>
         </mirrors>
       </settings>
@@ -144,20 +144,16 @@ net-probe:
     - env | grep -i -E 'proxy|no_proxy' || echo "(none)"
     - echo "=== route/dns ==="
     - ip route 2>/dev/null | head -5 || cat /proc/net/route | head -5
-    - getent hosts repo.nju.edu.cn maven.aliyun.com repo.maven.apache.org registry.npmmirror.com 2>/dev/null || true
+    - getent hosts repo.bbt.sspu.edu.cn harbor.bbt.sspu.edu.cn 2>/dev/null || true
     - echo "=== reachability ==="
     - |
       for u in \
-        https://repo.nju.edu.cn/maven/ \
-        https://maven.aliyun.com/repository/public/ \
-        https://mirrors.huaweicloud.com/repository/maven/ \
-        https://repo.maven.apache.org/maven2/ \
-        https://registry.npmmirror.com \
-        https://registry.npmjs.org \
+        https://repo.bbt.sspu.edu.cn/repository/maven-public/org/springframework/boot/spring-boot-dependencies/3.2.0/spring-boot-dependencies-3.2.0.pom \
+        https://repo.bbt.sspu.edu.cn/repository/npm/vue \
         https://harbor.bbt.sspu.edu.cn/v2/ \
         http://s3.bbt.sspu.edu.cn ; do
-        printf '%-52s ' "$u"
-        curl -s -o /dev/null -m 10 -w '%{http_code} %{time_total}s\n' "$u" 2>/dev/null || echo FAIL
+        printf '%-70s ' "${u:0:70}"
+        curl -sk -o /dev/null -m 10 -w '%{http_code} %{time_total}s\n' "$u" 2>/dev/null || echo FAIL
       done
   rules:
     - if: $CI_COMMIT_BRANCH == "master"
@@ -174,7 +170,7 @@ dining-frontend-build:
     paths:
       - db-course-dining-frontend/node_modules/
   before_script:
-    - npm config set registry https://registry.npmmirror.com
+    - npm config set registry https://repo.bbt.sspu.edu.cn/repository/npm
   script:
     - cd db-course-dining-frontend
     - npm ci --legacy-peer-deps
@@ -200,7 +196,7 @@ crowd-frontend-build:
     paths:
       - db-course-crowd-frontend/node_modules/
   before_script:
-    - npm config set registry https://registry.npmmirror.com
+    - npm config set registry https://repo.bbt.sspu.edu.cn/repository/npm
   script:
     - cd db-course-crowd-frontend
     - npm ci --legacy-peer-deps

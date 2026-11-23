@@ -2,7 +2,7 @@
 FROM node:20-alpine AS builder
 WORKDIR /app
 # 配置淘宝 npm 镜像源
-RUN npm config set registry https://registry.npmmirror.com
+RUN npm config set registry https://repo.bbt.sspu.edu.cn/repository/npm
 COPY db-course-crowd-frontend/package*.json ./
 RUN npm ci
 COPY db-course-crowd-frontend/ .
