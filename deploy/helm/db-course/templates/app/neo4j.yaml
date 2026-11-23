@@ -38,8 +38,6 @@ spec:
     metadata:
       labels:
         app: neo4j
-      annotations:
-        {{- include "db-course.metrics" (dict "port" "2004" "path" "/metrics" "Values" $.Values) | nindent 8 }}
     spec:
       affinity:
         nodeAffinity:

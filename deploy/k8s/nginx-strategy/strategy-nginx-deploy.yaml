@@ -11,9 +11,6 @@ spec:
     - name: http
       port: 8080
       targetPort: 8080
-    - name: metrics
-      port: 9113
-      targetPort: 9113
   selector:
     app: strategy-nginx
 ---
@@ -299,21 +296,6 @@ spec:
               port: 8080
             initialDelaySeconds: 3
             periodSeconds: 5
-        - name: nginx-exporter
-          image: nginx/nginx-prometheus-exporter:1.1.0
-          args:
-            - -nginx.scrape-uri=http://localhost:8080/nginx_status
-            - -web.listen-address=:9113
-          ports:
-            - containerPort: 9113
-              name: metrics
-          resources:
-            requests:
-              cpu: 100m
-              memory: 128Mi
-            limits:
-              cpu: 200m
-              memory: 256Mi
       volumes:
         - name: nginx-main-conf
           configMap:

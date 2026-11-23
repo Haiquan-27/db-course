@@ -32,8 +32,6 @@ spec:
     metadata:
       labels:
         app: mongodb
-      annotations:
-        {{- include "db-course.metrics" (dict "port" "9216" "path" "/metrics" "Values" $.Values) | nindent 8 }}
     spec:
       affinity:
         nodeAffinity:

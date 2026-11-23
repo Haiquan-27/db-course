@@ -5,7 +5,7 @@ apiVersion: monitoring.coreos.com/v1
 kind: ServiceMonitor
 metadata:
   name: db-course-neo4j
-  namespace: bigdata-infra-mxk
+  namespace: advisor-bbt
   labels:
     app: neo4j
 spec:

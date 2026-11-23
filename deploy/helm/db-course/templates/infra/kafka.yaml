@@ -15,9 +15,6 @@ spec:
     - name: external
       port: 9093
       targetPort: 9093
-    - name: jmx
-      port: 9308
-      targetPort: 9308
   selector:
     app: kafka
 ---
@@ -55,8 +52,6 @@ spec:
     metadata:
       labels:
         app: kafka
-      annotations:
-        {{- include "db-course.metrics" (dict "port" "9308" "path" "/metrics" "Values" $.Values) | nindent 8 }}
     spec:
       affinity:
         nodeAffinity:
@@ -103,10 +98,6 @@ spec:
               value: "10485760"
             - name: KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS
               value: "0"
-            {{- if .Values.monitoring.exporters.jmx.enabled }}
-            - name: KAFKA_JMX_PORT
-              value: "9999"
-            {{- end }}
           volumeMounts:
             - name: data
               mountPath: /var/lib/kafka/data
@@ -129,15 +120,6 @@ spec:
             initialDelaySeconds: 60
             periodSeconds: 15
             timeoutSeconds: 5
-        {{- if .Values.monitoring.exporters.jmx.enabled }}
-        {{- include "db-course.jmxSidecar" (dict "listen" 9308 "configKey" "kafka.yml") | nindent 8 }}
-        {{- end }}
-      volumes:
-        {{- if .Values.monitoring.exporters.jmx.enabled }}
-        - name: jmx-config
-          configMap:
-            name: jmx-exporter-config
-        {{- end }}
   volumeClaimTemplates:
     - metadata:
         name: data

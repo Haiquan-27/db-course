@@ -8,7 +8,7 @@ apiVersion: monitoring.coreos.com/v1
 kind: PodMonitor
 metadata:
   name: db-course-flink
-  namespace: bigdata-infra-mxk
+  namespace: advisor-bbt
   labels:
     app: flink
 spec:

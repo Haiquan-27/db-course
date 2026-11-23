@@ -6,7 +6,7 @@ apiVersion: monitoring.coreos.com/v1
 kind: ServiceMonitor
 metadata:
   name: db-course-dining-frontend
-  namespace: bigdata-infra-mxk
+  namespace: advisor-bbt
   labels:
     app: dining-frontend
 spec:
@@ -22,7 +22,7 @@ apiVersion: monitoring.coreos.com/v1
 kind: ServiceMonitor
 metadata:
   name: db-course-crowd-frontend
-  namespace: bigdata-infra-mxk
+  namespace: advisor-bbt
   labels:
     app: crowd-frontend
 spec:
@@ -38,7 +38,7 @@ apiVersion: monitoring.coreos.com/v1
 kind: ServiceMonitor
 metadata:
   name: db-course-assets-server
-  namespace: bigdata-infra-mxk
+  namespace: advisor-bbt
   labels:
     app: assets-server
 spec:
