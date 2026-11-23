@@ -27,6 +27,8 @@ variables:
   NODE_IMAGE: "node:20-alpine"
   KANIKO_IMAGE: "gcr.io/kaniko-project/executor:debug"
   KUBECTL_IMAGE: "harbor.bbt.sspu.edu.cn/sspu/kubectl:1.28"
+  # alpine/k8s 同时带 helm3 与 kubectl，用于 chart 部署
+  HELM_IMAGE: "alpine/k8s:1.28.15"
   # ---------- Maven ----------
   MAVEN_OPTS: "-Dmaven.repo.local=$CI_PROJECT_DIR/.m2/repository -Dmaven.artifact.threads=4"
   MAVEN_CLI_OPTS: "-B -V --no-transfer-progress -s $CI_PROJECT_DIR/.m2/settings.xml"
@@ -385,6 +387,49 @@ jmx-exporter-image:
 # Stage 3: DEPLOY — K8s 部署 (手动触发)
 # =============================================================================
 
+# ---------- 用 Helm chart 首次部署/更新中间件层 ----------
+# 应用层的 Deployment 由 chart 创建，所以必须先用 chart 装一次；之后下面的
+# deploy-* (kubectl set image) 才有对象可滚更。手动触发。
+deploy-chart-infra:
+  stage: deploy
+  image: $HELM_IMAGE
+  script:
+    - *deploy-before
+    - helm upgrade --install db-course deploy/helm/db-course
+        -n $K8S_NAMESPACE --create-namespace
+        -f deploy/helm/db-course/profiles/infra.yaml
+        --kubeconfig=/tmp/kubeconfig
+        --set image.tag=${CI_COMMIT_SHORT_SHA}
+        --wait --timeout 20m
+    - kubectl -n $K8S_NAMESPACE get sts,deploy -l app.kubernetes.io/name=db-course --kubeconfig=/tmp/kubeconfig
+  environment:
+    name: production
+  rules:
+    - if: $CI_COMMIT_BRANCH == "master"
+      when: manual
+  allow_failure: false
+
+# ---------- 用 Helm chart 部署应用层 (中间件就绪后执行) ----------
+deploy-chart-app:
+  stage: deploy
+  image: $HELM_IMAGE
+  script:
+    - *deploy-before
+    - helm upgrade --install db-course deploy/helm/db-course
+        -n $K8S_NAMESPACE --create-namespace
+        -f deploy/helm/db-course/profiles/infra.yaml
+        -f deploy/helm/db-course/profiles/app.yaml
+        --kubeconfig=/tmp/kubeconfig
+        --set image.tag=${CI_COMMIT_SHORT_SHA}
+        --wait --timeout 20m
+    - kubectl -n $K8S_NAMESPACE get sts,deploy,ingress --kubeconfig=/tmp/kubeconfig
+  environment:
+    name: production
+  rules:
+    - if: $CI_COMMIT_BRANCH == "master"
+      when: manual
+  allow_failure: false
+
 .deploy-before: &deploy-before
   - printf '%s' "$KUBE_CONFIG" | base64 -d > /tmp/kubeconfig
   - chmod 600 /tmp/kubeconfig
@@ -429,7 +474,7 @@ deploy-dining-frontend:
     - kubectl rollout status deployment/dining-frontend -n $K8S_NAMESPACE --timeout=120s --kubeconfig=/tmp/kubeconfig
   environment:
     name: production
-    url: https://dine.cdp.bbt.bbt.sspu.edu.cn
+    url: http://test1.bbt.sspu.edu.cn
   rules:
     - if: $CI_COMMIT_BRANCH == "master"
       when: manual

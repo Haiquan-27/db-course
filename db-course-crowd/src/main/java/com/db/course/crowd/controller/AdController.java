@@ -35,11 +35,11 @@ import java.util.Map;
 @RequiredArgsConstructor
 public class AdController {
 
-    private final AdCreativeReadService adCreativeReadService;
+    private final AdCreativeReadService adCreativeReadService;   // mongo 唯一实现
     private final AdvertiserService advertiserService;
     private final CampaignService campaignService;
-    private final TargetedAdService targetedAdService;   // @Primary → TargetedAdRouter
-    private final AdBillingService adBillingService;      // @Primary → AdBillingRouter
+    private final TargetedAdService targetedAdService;          // polyglot 唯一实现
+    private final AdBillingService adBillingService;             // mongo 唯一实现
 
     /**
      * Get a single ad creative by its ad ID.
