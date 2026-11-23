@@ -31,6 +31,11 @@ spec:
               mysql -h mysql-svc -u root -e "CREATE DATABASE IF NOT EXISTS {{ include "db-course.mysqlDbDining" . }} DEFAULT CHARSET utf8mb4;"
               mysql -h mysql-svc -u root -e "CREATE DATABASE IF NOT EXISTS {{ include "db-course.mysqlDbCrowd" . }} DEFAULT CHARSET utf8mb4;"
               mysql -h mysql-svc -u root -e "CREATE DATABASE IF NOT EXISTS {{ include "db-course.mysqlDbHive" . }} DEFAULT CHARSET utf8mb4;"
+              echo "=== ensure grants for dbcourse ==="
+              mysql -h mysql-svc -u root -e "GRANT ALL PRIVILEGES ON \`{{ include "db-course.mysqlDbDining" . }}\`.* TO 'dbcourse'@'%';"
+              mysql -h mysql-svc -u root -e "GRANT ALL PRIVILEGES ON \`{{ include "db-course.mysqlDbCrowd" . }}\`.* TO 'dbcourse'@'%';"
+              mysql -h mysql-svc -u root -e "GRANT ALL PRIVILEGES ON \`{{ include "db-course.mysqlDbHive" . }}\`.* TO 'dbcourse'@'%';"
+              mysql -h mysql-svc -u root -e "FLUSH PRIVILEGES;"
               echo "=== loading business tables ==="
               mysql -h mysql-svc -u root {{ include "db-course.mysqlDbDining" . }} < /schema/dining.sql
               mysql -h mysql-svc -u root {{ include "db-course.mysqlDbCrowd" . }} < /schema/crowd.sql

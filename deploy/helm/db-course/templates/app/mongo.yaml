@@ -51,7 +51,7 @@ spec:
               name: mongodb
           env:
             - name: MONGO_INITDB_DATABASE
-              value: "crowd"
+              value: "db_course_crowd"
             - name: MONGO_INITDB_ROOT_USERNAME
               valueFrom:
                 secretKeyRef:
@@ -75,9 +75,12 @@ spec:
           livenessProbe:
             exec:
               command:
-                - mongosh
-                - --eval
-                - "db.adminCommand('ping')"
+                - sh
+                - -c
+                - >-
+                  mongosh --quiet -u "$MONGO_INITDB_ROOT_USERNAME"
+                  -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin
+                  --eval 'db.adminCommand({ping:1})' 
             initialDelaySeconds: 60
             periodSeconds: 20
             timeoutSeconds: 15
@@ -85,9 +88,12 @@ spec:
           readinessProbe:
             exec:
               command:
-                - mongosh
-                - --eval
-                - "db.adminCommand('ping')"
+                - sh
+                - -c
+                - >-
+                  mongosh --quiet -u "$MONGO_INITDB_ROOT_USERNAME"
+                  -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin
+                  --eval 'db.adminCommand({ping:1})' 
             initialDelaySeconds: 30
             periodSeconds: 15
             timeoutSeconds: 15

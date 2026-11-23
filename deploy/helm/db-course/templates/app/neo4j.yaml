@@ -39,6 +39,9 @@ spec:
       labels:
         app: neo4j
     spec:
+      # 服务名 neo4j-svc 会让 k8s 注入 NEO4J_SVC_SERVICE_HOST/PORT 等环境变量，
+      # Neo4j 会把所有 NEO4J_ 前缀变量当配置项解析并因 "svc.service.port" 未声明而启动失败。
+      enableServiceLinks: false
       affinity:
         nodeAffinity:
           preferredDuringSchedulingIgnoredDuringExecution:

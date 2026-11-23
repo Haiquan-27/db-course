@@ -86,6 +86,9 @@ spec:
             - name: charset-config
               mountPath: /etc/mysql/conf.d/charset.cnf
               subPath: charset.cnf
+            # 首次启动建 db_course_crowd / hive_metastore 并给 dbcourse 授权（见 app/mysql-initdb.yaml）
+            - name: initdb
+              mountPath: /docker-entrypoint-initdb.d
           resources:
             requests:
               cpu: 2000m
@@ -117,6 +120,9 @@ spec:
         - name: charset-config
           configMap:
             name: mysql-charset-config
+        - name: initdb
+          configMap:
+            name: {{ include "db-course.release" . }}-mysql-initdb
   volumeClaimTemplates:
     - metadata:
         name: data

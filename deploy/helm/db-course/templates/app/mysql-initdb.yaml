@@ -1,0 +1,25 @@
+{{- if .Values.app.mysql.enabled }}
+# MySQL 首次启动时由官方镜像 entrypoint 以 root 执行（挂到 /docker-entrypoint-initdb.d/）。
+# 为什么必须在这里建库+授权：
+#   - MYSQL_DATABASE 只能建一个库；db_course_crowd / hive_metastore 原本靠
+#     DolphinScheduler 或 helm post-install hook 建，但 hive-metastore 需要先有
+#     hive_metastore 库+dbcourse 权限才能 ready，而 post-install hook 又要等所有 pod
+#     ready 才执行 —— 鸡生蛋死锁（helm --wait 20m 超时就是这么来的）。
+#   - 放在 initdb 里，MySQL 一起来库和权限就绪，hive-metastore 才能启动。
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "db-course.release" . }}-mysql-initdb
+  namespace: {{ include "db-course.namespace" . }}
+  labels:
+    {{- include "db-course.labels" . | nindent 4 }}
+data:
+  01-databases.sql: |
+    CREATE DATABASE IF NOT EXISTS {{ include "db-course.mysqlDbDining" . }} DEFAULT CHARSET utf8mb4;
+    CREATE DATABASE IF NOT EXISTS {{ include "db-course.mysqlDbCrowd" . }} DEFAULT CHARSET utf8mb4;
+    CREATE DATABASE IF NOT EXISTS {{ include "db-course.mysqlDbHive" . }} DEFAULT CHARSET utf8mb4;
+    GRANT ALL PRIVILEGES ON `{{ include "db-course.mysqlDbDining" . }}`.* TO 'dbcourse'@'%';
+    GRANT ALL PRIVILEGES ON `{{ include "db-course.mysqlDbCrowd" . }}`.* TO 'dbcourse'@'%';
+    GRANT ALL PRIVILEGES ON `{{ include "db-course.mysqlDbHive" . }}`.* TO 'dbcourse'@'%';
+    FLUSH PRIVILEGES;
+{{- end }}
