@@ -1,5 +1,5 @@
 # =============================================================================
-# 一个月历史回灌 —— 走**真实 HTTP**打到生产端点
+# 一个月历史回灌 —— 走**真实 HTTP**打到生产端点，10 个分片并行
 # =============================================================================
 # 为什么是"真采集"而不是造数直写 Kafka：
 #   生成器把每个用户那一天的旅程真发成 POST /api/v1/track/batch 请求，打到
@@ -7,20 +7,26 @@
 #   TrackServiceImpl 会**原样保留客户端给的 event_time**（只有为 null 时才用 now）。
 #   所以落下来的埋点既有"真用户真请求"的性质，时间又真跨一个月：
 #     生产端点 → API → events.log → Flume(TAILDIR sidecar) → Kafka track-raw → Flink → S3
-#   这也正是 demo 档已经验证过的链路。
 #
-# 规模与耗时（实测换算）：
-#   demo 档实测 2954 事件 / 1000 用户 / 天 ≈ 2.95 事件/用户/天
-#   → month30 档 50 万用户 × 30 天 ≈ 4400 万事件
-#   --qps 的单位是**事件/秒**（不是 HTTP 请求/秒：事件按 ≤50 条一包 POST，
-#   所以实际 HTTP 约 qps/50 请求/秒）→ 4000 ev/s ≈ 3 小时。
-#   跑起来后看进度行的 "N ev/s" 实际值；真被 API 延迟卡住（低于设定值）就临时
-#   扩 dining-api 副本数，别急着改这个 Job（Job 的 env 不可变，改要删了重建）。
+# 为什么分成 10 个分片（completions/parallelism=10，Indexed Job）：
+#   单进程里事件派发是"每个 worker 串行 await 一批 ≤50 条"，8 个 worker 实测只能
+#   跑到 ~3.1K 事件/秒 —— 这个天花板在**生成器进程内**，不在集群。而总量是
+#   8900 万事件（实测：周末 8.9 事件/用户/天、平日 ~4.7，50 万用户 × 30 天）。
+#   单进程要跑 8 小时；把 30 天切成 10 段、每段 3 天、10 个 pod 并行，
+#   聚合 ~30K 事件/秒，约 50 分钟跑完。分片按**日期**切而不是按用户切：
+#   mock 用户由同一种子确定性生成，按用户切会让两个分片吐出同一批旅程（内容重复）。
 #
-# 命令示例（--start-date 用今天-29，让窗口正好是"过去一个月"）：
-#   DT=$(date -u -d "-29 day" +%F)     # 2026-10-25
-#   kubectl apply -f data-generator-month.yaml
-#   kubectl logs -f job/data-generator-month -n advisor-bbt
+# 配套的容量调整（都已实测生效）：
+#   - dining-api 副本 2 → 8：聚合 ~600 HTTP 请求/秒（每请求 ≤50 事件）打进去
+#   - Kafka track-raw 分区 1 → 8：既提高写入并行度，也让后续 Spark ODS 装载
+#     能 8 个 task 并行读（单分区时读阶段是单任务，是整条链真正的瓶颈）
+#
+# 观察：
+#   kubectl logs -f job/data-generator-month -n advisor-bbt          # 10 个 pod 混在一起
+#   kubectl logs -f <pod> -n advisor-bbt                             # 单个分片
+#   kubectl get pod -l job-name=data-generator-month -n advisor-bbt  # 分片完成情况
+#
+# 注：--qps 的单位是**事件/秒**（不是 HTTP 请求/秒，事件按 ≤50 条一包 POST）。
 # =============================================================================
 apiVersion: batch/v1
 kind: Job
@@ -31,9 +37,15 @@ metadata:
     app: data-generator
     job: month-replay
 spec:
+  # Indexed Job：每个 pod 拿到 JOB_COMPLETION_INDEX(0..9)，用它算自己的 3 天窗口
+  completionMode: Indexed
+  completions: 10
+  parallelism: 10
+  # 分片失败不重试：同一窗口重跑会把那 3 天的事件再吐一遍（内容重复），
+  # 失败就人工看日志后单独补那一段。
   backoffLimit: 0
-  # 安全网：正常 ~3 小时，给到 8 小时防止"半路被 kill"变成谜案
-  activeDeadlineSeconds: 28800
+  # 正常 ~50 分钟，给到 2 小时
+  activeDeadlineSeconds: 7200
   template:
     metadata:
       labels:
@@ -46,35 +58,27 @@ spec:
           image: harbor.bbt.sspu.edu.cn/sspu/data-generator:latest
           imagePullPolicy: Always
           workingDir: /app
-          command: ["node", "master-coordinator.js"]
+          command: ["/bin/sh", "-c"]
           args:
-            - "--profile"
-            - "month30"
-            # "过去一个月" = 今天减 29 天 → 2026-10-25..2026-11-23 含两端共 30 天
-            - "--start-date"
-            - "2026-10-25"
-            - "--days"
-            - "30"
-            - "--users"
-            - "500000"
-            # 事件/秒。想更快就调大（Job env 不可变，要删了重建）；
-            # 真瓶颈一般是 API 并发，先看进度行的实际 ev/s。
-            - "--qps"
-            - "4000"
-            - "--mode"
-            - "http"
-            # 生产入口，不是直连 dining-api-svc
-            - "--api-base"
-            - "http://test1.bbt.sspu.edu.cn"
-            # http 模式不需要 MySQL；留着只是让脚本不必做分支
-            - "--mysql-host"
-            - "mysql-svc"
-            - "--mysql-user"
-            - "root"
-            - "--mysql-password"
-            - "root"
+            - |
+              set -e
+              # 分片窗口：基准 2026-10-25（今天-29）+ INDEX*3 天，各 3 天
+              # → 10 段拼起来正好 2026-10-25..2026-11-23 共 30 天
+              START=$(node -e "const d=new Date(Date.UTC(2026,9,25));d.setUTCDate(d.getUTCDate()+Number(process.env.JOB_COMPLETION_INDEX||0)*3);process.stdout.write(d.toISOString().slice(0,10))")
+              echo "shard ${JOB_COMPLETION_INDEX}/10 window ${START} +3d"
+              exec node master-coordinator.js \
+                --profile month30 \
+                --start-date "$START" \
+                --days 3 \
+                --users 500000 \
+                --qps 4000 \
+                --mode http \
+                --api-base http://test1.bbt.sspu.edu.cn \
+                --mysql-host mysql-svc \
+                --mysql-user root \
+                --mysql-password root
           env:
-            # 一天的 1.5M 条事件会先在内存里攒成 dayEvents 数组再派发，
+            # 一天的 1.5M~4.5M 条事件会先在内存里攒成 dayEvents 数组再派发，
             # 堆给足（4G 会 OOM）
             - name: NODE_OPTIONS
               value: "--max-old-space-size=6144"
