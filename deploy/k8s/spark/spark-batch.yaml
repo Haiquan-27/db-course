@@ -63,6 +63,10 @@ data:
     EXEC_INSTANCES="${EXEC_INSTANCES:-8}"
     EXEC_CORES="${EXEC_CORES:-4}"
     EXEC_MEM="${EXEC_MEM:-8g}"
+    # executor 容器上限 = 堆 + memoryOverhead。Spark 默认 overhead 只有 max(384Mi, 0.1*heap)：
+    # 8g 堆 → 容器 9011Mi，metaspace/直接内存一涨就被 cgroup OOMKilled（tag 作业实测 exit 137，
+    # 紧接着 shuffle 输出丢失 → ExecutorDeadException / Missing an output location for shuffle）。
+    EXEC_OVERHEAD="${EXEC_OVERHEAD:-2g}"
     DRIVER_MEM="${DRIVER_MEM:-8g}"
     PACKAGES="${PACKAGES:-}"
 
@@ -202,6 +206,7 @@ data:
         --conf "spark.executor.instances=$EXEC_INSTANCES" \
         --conf "spark.executor.cores=$EXEC_CORES" \
         --conf "spark.executor.memory=$EXEC_MEM" \
+        --conf "spark.executor.memoryOverhead=$EXEC_OVERHEAD" \
         --conf "spark.driver.memory=$DRIVER_MEM" \
         --conf spark.driver.extraJavaOptions=-Dlog4j2.configurationFile=file:///app/spark-log4j2.properties \
         --conf spark.executor.extraJavaOptions=-Dlog4j2.configurationFile=file:///app/spark-log4j2.properties \
