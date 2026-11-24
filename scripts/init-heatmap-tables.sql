@@ -34,3 +34,16 @@ CREATE TABLE IF NOT EXISTS t_track_stats_daily (
     UNIQUE KEY uk_stats (dt, page_url(255), event_type),
     KEY idx_dt (dt)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='每日事件统计汇总表(Flink写入)';
+
+CREATE TABLE IF NOT EXISTS t_track_stats_hourly (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    dt DATE NOT NULL COMMENT '日期分区',
+    stat_hour TINYINT NOT NULL COMMENT '小时 0-23',
+    page_url VARCHAR(1024) NOT NULL COMMENT '页面URL',
+    event_type VARCHAR(64) NOT NULL COMMENT '事件类型',
+    event_count BIGINT NOT NULL DEFAULT 0 COMMENT '事件总数',
+    unique_devices INT NOT NULL DEFAULT 0 COMMENT '去重设备数',
+    avg_duration_ms INT COMMENT '平均停留时长(ms)',
+    UNIQUE KEY uk_stats_hourly (dt, stat_hour, page_url(255), event_type),
+    KEY idx_dt_hour (dt, stat_hour)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='小时级事件统计汇总表(Flink 实时写 + Spark 批量回填，看板今日小时趋势用)';

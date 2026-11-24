@@ -20,18 +20,43 @@ public class MysqlStatsSink extends RichSinkFunction<StatsWindowResult> {
     private static final long RETRY_DELAY_MS = 500;
     private static final Logger LOG = LoggerFactory.getLogger(MysqlStatsSink.class);
 
+    /** 统计粒度：daily 写 t_track_stats_daily，hourly 写 t_track_stats_hourly。 */
+    public enum Granularity { DAILY, HOURLY }
+
+    private static final String SQL_DAILY =
+            "INSERT INTO t_track_stats_daily (dt, page_url, event_type, event_count, unique_devices, avg_duration_ms) " +
+            "VALUES (?, ?, ?, ?, ?, ?) " +
+            "ON DUPLICATE KEY UPDATE " +
+            "  event_count = event_count + VALUES(event_count), " +
+            "  unique_devices = unique_devices + VALUES(unique_devices), " +
+            "  avg_duration_ms = (avg_duration_ms + VALUES(avg_duration_ms)) / 2";
+
+    private static final String SQL_HOURLY =
+            "INSERT INTO t_track_stats_hourly (dt, stat_hour, page_url, event_type, event_count, unique_devices, avg_duration_ms) " +
+            "VALUES (?, ?, ?, ?, ?, ?, ?) " +
+            "ON DUPLICATE KEY UPDATE " +
+            "  event_count = event_count + VALUES(event_count), " +
+            "  unique_devices = unique_devices + VALUES(unique_devices), " +
+            "  avg_duration_ms = (avg_duration_ms + VALUES(avg_duration_ms)) / 2";
+
     private final String jdbcUrl;
     private final String username;
     private final String password;
+    private final Granularity granularity;
 
     private transient Connection connection;
     private transient PreparedStatement stmt;
     private transient List<StatsWindowResult> batch;
 
     public MysqlStatsSink(String jdbcUrl, String username, String password) {
+        this(jdbcUrl, username, password, Granularity.DAILY);
+    }
+
+    public MysqlStatsSink(String jdbcUrl, String username, String password, Granularity granularity) {
         this.jdbcUrl = jdbcUrl;
         this.username = username;
         this.password = password;
+        this.granularity = granularity;
     }
 
     @Override
@@ -46,13 +71,7 @@ public class MysqlStatsSink extends RichSinkFunction<StatsWindowResult> {
         }
         connection = DriverManager.getConnection(jdbcUrl, username, password);
         connection.setAutoCommit(false);
-        stmt = connection.prepareStatement(
-                "INSERT INTO t_track_stats_daily (dt, page_url, event_type, event_count, unique_devices, avg_duration_ms) " +
-                "VALUES (?, ?, ?, ?, ?, ?) " +
-                "ON DUPLICATE KEY UPDATE " +
-                "  event_count = event_count + VALUES(event_count), " +
-                "  unique_devices = unique_devices + VALUES(unique_devices), " +
-                "  avg_duration_ms = (avg_duration_ms + VALUES(avg_duration_ms)) / 2");
+        stmt = connection.prepareStatement(granularity == Granularity.HOURLY ? SQL_HOURLY : SQL_DAILY);
         if (batch == null) batch = new ArrayList<>();
     }
 
@@ -106,12 +125,22 @@ public class MysqlStatsSink extends RichSinkFunction<StatsWindowResult> {
         if (batch.isEmpty()) return;
 
         for (StatsWindowResult result : batch) {
-            stmt.setString(1, result.getDt());
-            stmt.setString(2, result.getPageUrl());
-            stmt.setString(3, result.getEventType());
-            stmt.setLong(4, result.getEventCount());
-            stmt.setInt(5, result.getUniqueDevices());
-            stmt.setInt(6, result.getAvgDurationMs());
+            if (granularity == Granularity.HOURLY) {
+                stmt.setString(1, result.getDt());
+                stmt.setInt(2, Math.max(0, Math.min(23, result.getHour())));
+                stmt.setString(3, result.getPageUrl());
+                stmt.setString(4, result.getEventType());
+                stmt.setLong(5, result.getEventCount());
+                stmt.setInt(6, result.getUniqueDevices());
+                stmt.setInt(7, result.getAvgDurationMs());
+            } else {
+                stmt.setString(1, result.getDt());
+                stmt.setString(2, result.getPageUrl());
+                stmt.setString(3, result.getEventType());
+                stmt.setLong(4, result.getEventCount());
+                stmt.setInt(5, result.getUniqueDevices());
+                stmt.setInt(6, result.getAvgDurationMs());
+            }
             stmt.addBatch();
         }
         stmt.executeBatch();

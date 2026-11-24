@@ -40,16 +40,35 @@ public class StatsWindowFunction extends ProcessWindowFunction<
             }
         }
 
-        // Parse key: "dt|pageUrl|eventType"
-        String[] parts = key.split("\\|", 3);
-        String dt = parts.length > 0 ? parts[0] : "unknown";
-        String pageUrl = parts.length > 1 ? parts[1] : "unknown";
-        String eventType = parts.length > 2 ? parts[2] : "unknown";
+        // Parse key. Two shapes share this function:
+        //   daily : "dt|pageUrl|eventType"            (3 parts)
+        //   hourly: "dt|hour|pageUrl|eventType"       (4 parts)
+        // pageUrl 一定以 "/" 开头（或 "unknown"），所以 parts.length 可以安全区分两种形状。
+        String[] parts = key.split("\\|", 4);
+        String dt;
+        int hour = -1;
+        String pageUrl;
+        String eventType;
+        if (parts.length >= 4) {
+            dt = parts[0];
+            try {
+                hour = Integer.parseInt(parts[1]);
+            } catch (NumberFormatException e) {
+                hour = 0;
+            }
+            pageUrl = parts[2];
+            eventType = parts[3];
+        } else {
+            dt = parts.length > 0 ? parts[0] : "unknown";
+            pageUrl = parts.length > 1 ? parts[1] : "unknown";
+            eventType = parts.length > 2 ? parts[2] : "unknown";
+        }
 
         int avgDurationMs = durationCount > 0 ? (int) (totalDuration / durationCount) : 0;
 
         out.collect(StatsWindowResult.builder()
                 .dt(dt)
+                .hour(hour)
                 .pageUrl(pageUrl)
                 .eventType(eventType)
                 .eventCount(eventCount)

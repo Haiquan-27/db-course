@@ -144,7 +144,22 @@ CREATE TABLE IF NOT EXISTS t_track_stats_daily (
     event_type VARCHAR(64) NOT NULL,
     event_count BIGINT NOT NULL DEFAULT 0,
     unique_devices INT NOT NULL DEFAULT 0,
-    avg_duration_ms INT
+    avg_duration_ms INT,
+    UNIQUE KEY uk_stats (dt, page_url(255), event_type),
+    KEY idx_dt (dt)
+);
+
+CREATE TABLE IF NOT EXISTS t_track_stats_hourly (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    dt DATE NOT NULL,
+    stat_hour TINYINT NOT NULL,
+    page_url VARCHAR(1024) NOT NULL,
+    event_type VARCHAR(64) NOT NULL,
+    event_count BIGINT NOT NULL DEFAULT 0,
+    unique_devices INT NOT NULL DEFAULT 0,
+    avg_duration_ms INT,
+    UNIQUE KEY uk_stats_hourly (dt, stat_hour, page_url(255), event_type),
+    KEY idx_dt_hour (dt, stat_hour)
 );
 
 CREATE TABLE IF NOT EXISTS t_id_mapping (

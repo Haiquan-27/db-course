@@ -260,6 +260,18 @@ public class TrackEventEtlJob {
                 .name("MySQL Stats Sink")
                 .uid("mysql-stats-sink");
 
+        // === Sink 6: MySQL hourly stats ===
+        // 与 daily 同一份 statsStream，只多一个 hour 维度：看板「今日按小时趋势」需要小时粒度，
+        // 而 t_track_stats_daily 没有小时列；小时表同时被批处理回填（dwd → t_track_stats_hourly），
+        // 实时/历史两条路都指向同一张表。键形状 4 段，StatsWindowFunction 按段数区分粒度。
+        statsStream
+                .keyBy(s -> s.getDt() + "|" + s.getHour() + "|" + s.getPageUrl() + "|" + s.getEventType())
+                .timeWindow(Time.minutes(5))
+                .process(new StatsWindowFunction())
+                .addSink(new MysqlStatsSink(mysqlUrl, mysqlUser, mysqlPassword, MysqlStatsSink.Granularity.HOURLY))
+                .name("MySQL Hourly Stats Sink")
+                .uid("mysql-hourly-stats-sink");
+
         env.execute("Track Event ETL Job (Flink 1.12)");
     }
 }

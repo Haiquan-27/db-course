@@ -26,12 +26,14 @@ public class TrackStatsAggregator implements FlatMapFunction<TrackEvent, TrackSt
         }
 
         String dt = event.getEventTime() != null ? event.getEventTime().format(DT_FORMATTER) : "unknown";
+        int hour = event.getEventTime() != null ? event.getEventTime().getHour() : 0;
         String pageUrl = event.getPageUrl() != null ? event.getPageUrl() : "unknown";
         String deviceId = event.getDeviceId() != null ? event.getDeviceId() : "";
         int durationMs = event.getDurationMs() != null ? event.getDurationMs() : 0;
 
         out.collect(TrackStatsRecord.builder()
                 .dt(dt)
+                .hour(hour)
                 .pageUrl(pageUrl)
                 .eventType(event.getEventType())
                 .deviceId(deviceId)
