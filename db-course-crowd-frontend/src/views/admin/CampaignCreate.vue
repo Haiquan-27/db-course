@@ -95,7 +95,9 @@
         </div>
         <div class="preview-item">
           <span class="preview-label">用户量</span>
-          <span class="preview-value">{{ (selectedCrowd.user_count / 10000).toFixed(0) }}万</span>
+          <!-- 原来一律 (user_count/10000).toFixed(0) + '万'：几千人的人群包会显示成
+               「0万」，看着像人群包是空的。小于是十万的按人显示，够大了再换万。 -->
+          <span class="preview-value">{{ formatCount(selectedCrowd.user_count) }}</span>
         </div>
         <div class="preview-item">
           <span class="preview-label">存储后端</span>
@@ -116,6 +118,12 @@ import { useCampaignStore } from '../../stores/campaign'
 import CrowdSelector from '../../components/CrowdSelector.vue'
 
 const router = useRouter()
+
+// 人群包人数：1 万以下直接给人，免得几千人显示成「0万」。
+function formatCount(n) {
+  const v = Number(n || 0)
+  return v >= 10000 ? (v / 10000).toFixed(1) + '万' : v.toLocaleString() + '人'
+}
 const campaignStore = useCampaignStore()
 const formRef = ref(null)
 const submitting = ref(false)
