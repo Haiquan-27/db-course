@@ -14,7 +14,10 @@ import java.time.format.DateTimeFormatter;
 public class TrackStatsAggregator implements FlatMapFunction<TrackEvent, TrackStatsRecord> {
 
     private static final long serialVersionUID = 1L;
-    private static final DateTimeFormatter DT_FORMATTER = DateTimeFormatter.ofPattern("yyyyMMdd");
+    // MySQL 目标列 t_track_stats_daily.dt 是 DATE 类型（看板用 dt = CURDATE() / dt >= ? 查它）。
+    // 必须输出 ISO 的 yyyy-MM-dd，否则 sink 的 setString() 会被 MySQL 判为非法 DATE 字面量
+    // 并静默丢弃 —— 表会永远是空的（HeatmapAggregator 为同一原因已用 yyyy-MM-dd）。
+    private static final DateTimeFormatter DT_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd");
 
     @Override
     public void flatMap(TrackEvent event, Collector<TrackStatsRecord> out) {
