@@ -3,7 +3,7 @@ package com.db.course.spark
 import org.apache.hadoop.conf.Configuration
 import org.apache.hadoop.fs.{FileSystem, Path}
 import org.apache.hadoop.hbase.{HBaseConfiguration, KeyValue, TableName}
-import org.apache.hadoop.hbase.client.{Connection, ConnectionFactory, Put, RegionLocator, Table}
+import org.apache.hadoop.hbase.client.{BufferedMutator, Connection, ConnectionFactory, Put, RegionLocator, Table}
 import org.apache.hadoop.hbase.io.ImmutableBytesWritable
 import org.apache.hadoop.hbase.mapreduce.{HFileOutputFormat2, LoadIncrementalHFiles}
 import org.apache.hadoop.hbase.util.Bytes
@@ -514,8 +514,16 @@ object CrowdComputeJob {
   // ==========================================================================
 
   /**
-   * Write crowd results to HBase using Put API (simple approach for moderate data volumes).
-   * For large-scale data, use HFile BulkLoad instead.
+   * Write crowd results to HBase with the Put API, from executors, in parallel.
+   *
+   * Rows are written per Spark partition via BufferedMutator (8MB buffer, flushed every 2000
+   * rows), so all executor cores participate and the RPCs are batched. An earlier revision
+   * collected every row to the driver and issued one synchronous Put per row, which cost
+   * 7–16 minutes per day (~1M rows) on a single thread while the HBase region server sat at
+   * 13% CPU; the Spark side of a day is only 1–2 minutes.
+   *
+   * (A true HFile BulkLoad would be faster still, but it needs the HFiles staged where the
+   *  region server can read them — this cluster's HBase is standalone on a local PVC.)
    */
   private def writeToHBase(
     spark: SparkSession,
@@ -531,52 +539,89 @@ object CrowdComputeJob {
       return
     }
 
-    val hbaseTableName = TableName.valueOf(hbaseNsTable)
-
     // Union all crowd results
     val allCrowds = results.map(_.df).reduce(_.unionAll(_))
     val totalRows = allCrowds.count()
     println(s"[CrowdComputeJob] Writing $totalRows rows to HBase table $hbaseNsTable")
 
-    // Collect rows (small data) and write via HBase Put API
-    val rows = allCrowds.collect()
-    var conn: Connection = null
-    var table: Table = null
-    try {
-      conn = ConnectionFactory.createConnection(hbaseConf)
-      table = conn.getTable(hbaseTableName)
+    // 每条人群包的 freshness_score 只与 crowd_id 有关（就 38 条），先在 driver 上做成小映射广播
+    // 出去，替掉原来在 1M 行循环里对 38 个结果做线性 find 的写法。
+    val freshnessByCrowd = results.map(r => r.crowdId -> r.freshnessScore).toMap
+    val expireTime = computeExpireTime(dt)
+    val zkQuorum = hbaseConf.get("hbase.zookeeper.quorum")
+    val znodeParent = hbaseConf.get("zookeeper.znode.parent", "/hbase")
+    val bcConf = spark.sparkContext.broadcast((zkQuorum, znodeParent))
+    val bcFreshness = spark.sparkContext.broadcast(freshnessByCrowd)
+    val rowsWritten = spark.sparkContext.longAccumulator("hbase_rows_written")
+    val failedParts = spark.sparkContext.longAccumulator("hbase_failed_partitions")
 
-      rows.foreach { row =>
-        val crowdId = row.getAs[String]("crowd_id")
-        val userId = row.getAs[String]("user_id")
-        val deviceId = row.getAs[String]("device_id")
-        val tags = Option(row.getAs[String]("tags")).getOrElse("")
-        val addTime = Option(row.getAs[Timestamp]("add_time"))
-          .map(_.toString).getOrElse(LocalDateTime.now().toString)
-        val ts = System.currentTimeMillis()
+    // 并行度跟着 executor 核数走（至少 24 个分区），让所有 executor 一起写。
+    val partitions = math.max(24, spark.sparkContext.defaultParallelism)
 
-        val put = new Put(buildRowKey(crowdId, userId))
-        put.addColumn(CF, Bytes.toBytes("device_id"), ts, Bytes.toBytes(deviceId))
-        put.addColumn(CF, Bytes.toBytes("tags"), ts, Bytes.toBytes(tags))
-        put.addColumn(CF, Bytes.toBytes("add_time"), ts, Bytes.toBytes(addTime))
-        val expireTime = computeExpireTime(dt)
-        put.addColumn(CF, Bytes.toBytes("expire_time"), ts, Bytes.toBytes(expireTime))
+    // 原来这里是把 ~1M 行 collect() 拉到 driver，再一行一个 table.put() 串行写：
+    // 实测每天 7~16 分钟纯 driver 串行 RPC —— 而同期**全部** Spark 作业加起来才 1~2 分钟，
+    // HBase 服务端进程 CPU 也只有 13%。整月作业的真实瓶颈就在这几行。
+    // 改成 executor 上按分区并行 + BufferedMutator 批量提交：mutate() 只进 8MB 缓冲，
+    // flush()/close() 才真正发 RPC，所以按 2000 行显式 flush 一次，批量且不至于堆太多内存。
+    allCrowds.repartition(partitions).foreachPartition { rows =>
+      val (zk, zn) = bcConf.value
+      val freshness = bcFreshness.value
+      val conf = HBaseConfiguration.create()
+      conf.set("hbase.zookeeper.quorum", zk)
+      conf.set("zookeeper.znode.parent", zn)
+      conf.setLong("hbase.client.write.buffer", 8L * 1024 * 1024)
+      conf.setInt("hbase.client.retries.number", 5)
 
-        // Find matching CrowdResult to get freshnessScore
-        val crowdResult = results.find(_.crowdId == crowdId)
-        crowdResult.foreach { cr =>
-          put.addColumn(CF, Bytes.toBytes("freshness_score"), ts, Bytes.toBytes(String.valueOf(cr.freshnessScore)))
+      var conn: Connection = null
+      var mutator: BufferedMutator = null
+      var n = 0
+      try {
+        conn = ConnectionFactory.createConnection(conf)
+        mutator = conn.getBufferedMutator(TableName.valueOf(hbaseNsTable))
+        var pending = 0
+        rows.foreach { row =>
+          val crowdId = row.getAs[String]("crowd_id")
+          val userId = row.getAs[String]("user_id")
+          val deviceId = row.getAs[String]("device_id")
+          val tags = Option(row.getAs[String]("tags")).getOrElse("")
+          val addTime = Option(row.getAs[Timestamp]("add_time"))
+            .map(_.toString).getOrElse(LocalDateTime.now().toString)
+          val ts = System.currentTimeMillis()
+
+          val put = new Put(buildRowKey(crowdId, userId))
+          put.addColumn(CF, Bytes.toBytes("device_id"), ts, Bytes.toBytes(deviceId))
+          put.addColumn(CF, Bytes.toBytes("tags"), ts, Bytes.toBytes(tags))
+          put.addColumn(CF, Bytes.toBytes("add_time"), ts, Bytes.toBytes(addTime))
+          put.addColumn(CF, Bytes.toBytes("expire_time"), ts, Bytes.toBytes(expireTime))
+          freshness.get(crowdId).foreach { fs =>
+            put.addColumn(CF, Bytes.toBytes("freshness_score"), ts, Bytes.toBytes(String.valueOf(fs)))
+          }
+
+          mutator.mutate(put)
+          pending += 1
+          n += 1
+          if (pending >= 2000) { mutator.flush(); pending = 0 }
         }
-
-        table.put(put)
+        mutator.flush()
+        rowsWritten.add(n)
+      } catch {
+        // 单个分区失败不拖垮整天，但也不能像旧写法那样静默吞掉 —— 计数 + 打日志，
+        // 最后汇总成 "写了几行 / 几个分区失败"，避免又出现"看着成功其实一行没写"。
+        case e: Exception =>
+          failedParts.add(1)
+          println(s"[CrowdComputeJob] HBase partition write FAILED: ${e.getMessage}")
+      } finally {
+        if (mutator != null) try { mutator.close() } catch { case _: Exception => }
+        if (conn != null) try { conn.close() } catch { case _: Exception => }
       }
-      println(s"[CrowdComputeJob] HBase write successful: $totalRows rows")
-    } catch {
-      case e: Exception =>
-        println(s"[CrowdComputeJob] HBase write skipped: ${e.getMessage}")
-    } finally {
-      if (table != null) try { table.close() } catch { case _: Exception => }
-      if (conn != null) try { conn.close() } catch { case _: Exception => }
+    }
+
+    val wrote = rowsWritten.value
+    val failed = failedParts.value
+    if (failed > 0) {
+      println(s"[CrowdComputeJob] !!! HBase write PARTIAL dt=$dt: $wrote/$totalRows rows, $failed/$partitions partitions failed")
+    } else {
+      println(s"[CrowdComputeJob] HBase write successful: $wrote/$totalRows rows in $partitions partitions")
     }
 
     println(s"[CrowdComputeJob] HBase write completed for $hbaseNsTable, dt=$dt")
