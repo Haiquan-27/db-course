@@ -702,13 +702,24 @@ class JourneyEngine {
   }
 
   async _track(session, eventType, pageUrl, elementId, extraData, restaurantId = '') {
+    // 点击必须带点击坐标，否则看板的「热力网格 / 元素排行」永远是空的：
+    // Flink 的 HeatmapAggregator 只收 event_type=click 且 extra_data 里同时有
+    // click_x / click_y / viewport_width / viewport_height 的事件，缺一个就直接 return。
+    // 模拟器原来只发 {source, position} 这类业务字段，于是热力图只有真浏览器点出来的几个点。
+    const extra = extraData ? { ...extraData } : {};
+    if (eventType === 'click' && extra.click_x === undefined) {
+      extra.viewport_width = 1440;
+      extra.viewport_height = 900;
+      extra.click_x = randInt(0, 1439);
+      extra.click_y = randInt(0, 899);
+    }
     await this.api.trackEvent(session, {
       event_type: eventType,
       page_url: pageUrl,
       element_id: elementId || '',
       restaurant_id: restaurantId,
       duration_ms: eventType === 'scroll' ? randInt(1000, 15000) : 0,
-      extra_data: JSON.stringify(extraData || {}),
+      extra_data: JSON.stringify(extra),
       session_id: session.sessionId,
       referrer: session.referrer,
       utm_source: session.utmSource,
