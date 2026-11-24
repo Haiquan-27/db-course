@@ -8,7 +8,7 @@ import org.apache.hadoop.hbase.io.ImmutableBytesWritable
 import org.apache.hadoop.hbase.mapreduce.{HFileOutputFormat2, LoadIncrementalHFiles}
 import org.apache.hadoop.hbase.util.Bytes
 import org.apache.hadoop.mapreduce.Job
-import org.apache.spark.sql.{DataFrame, SparkSession}
+import org.apache.spark.sql.{DataFrame, Row, SparkSession}
 import org.apache.spark.sql.functions._
 import org.apache.spark.storage.StorageLevel
 
@@ -563,7 +563,10 @@ object CrowdComputeJob {
     // HBase 服务端进程 CPU 也只有 13%。整月作业的真实瓶颈就在这几行。
     // 改成 executor 上按分区并行 + BufferedMutator 批量提交：mutate() 只进 8MB 缓冲，
     // flush()/close() 才真正发 RPC，所以按 2000 行显式 flush 一次，批量且不至于堆太多内存。
-    allCrowds.repartition(partitions).foreachPartition { rows =>
+    // 显式写参数类型：Dataset.foreachPartition 有两个重载（SAM 的 ForeachPartitionFunction
+    // 和函数类型），配合 spark.implicits._ 时 Scala 推不出 rows 的类型，会报
+    // "missing parameter type"（CI 上真炸过一次）。
+    allCrowds.repartition(partitions).foreachPartition { (rows: Iterator[Row]) =>
       val (zk, zn) = bcConf.value
       val freshness = bcFreshness.value
       val conf = HBaseConfiguration.create()
