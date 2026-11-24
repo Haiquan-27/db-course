@@ -6,8 +6,23 @@
 const fs = require('fs');
 const path = require('path');
 
+// 广告主 = chains.yml 里的连锁品牌数；inject-data.js 给每个广告主建 2 条 campaign。
+// 所以报表的 campaign 数量必须跟着 chains.yml 走，否则新增连锁后会出现"有投放、无报表"的
+// 空报表页（历史 bug：这里写死 60，而实际有 70 条 campaign，后 10 条报表页永远空白）。
+const CAMPAIGN_COUNT = (() => {
+  if (process.env.CAMPAIGN_COUNT) return parseInt(process.env.CAMPAIGN_COUNT, 10);
+  try {
+    const yml = fs.readFileSync(path.join(__dirname, 'seed', 'restaurants', 'chains.yml'), 'utf8');
+    const chains = (yml.match(/^\s*-\s*brand:/gm) || []).length;
+    if (chains > 0) return chains * 2;
+  } catch (e) {
+    // 回退到 60（旧行为）
+  }
+  return 60;
+})();
+
 const CAMPAIGN_IDS = [];
-for (let i = 1; i <= 60; i++) {
+for (let i = 1; i <= CAMPAIGN_COUNT; i++) {
   CAMPAIGN_IDS.push(`camp_${String(i).padStart(8, '0')}`);
 }
 
