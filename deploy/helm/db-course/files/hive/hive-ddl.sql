@@ -63,6 +63,62 @@ TBLPROPERTIES (
 
 DESCRIBE ods_track_event;
 
+-- ---------------------------------------------------------------------------
+-- ODS 维表 —— MySQLToOdsJob 从 MySQL 同步进来的餐厅 / 菜单 / 订单。
+-- 为什么必须有：MySQLToOdsJob 用 `df.write.insertInto("ods.t_restaurant")`，而
+-- insertInto **不会建表**，表不存在直接 AnalysisException；TagExtractionJob 还要
+-- join t_restaurant/t_menu_item 拿菜系、口味、价格档，join t_order 算 RFM。
+-- 这三张表从来没有被任何 DDL 建过 —— 结果就是标签/人群包全空、后台面板没数据。
+-- 列类型刻意对齐 MySQL 源列（decimal(10,2)→DECIMAL(10,2)、int→INT、
+-- decimal(3,2)→DECIMAL(3,2)），insertInto 就不需要任何隐式转换；
+-- 只有 create_time(datetime) 落成 STRING，因为 TagExtractionJob.readOrders 里是
+-- `create_time >= '2026-10-26'` 这样的字符串字面量比较，STRING 列最稳。
+-- ---------------------------------------------------------------------------
+CREATE EXTERNAL TABLE IF NOT EXISTS t_restaurant (
+    restaurant_id   STRING,
+    name            STRING,
+    cuisine_type    STRING,
+    price_level     INT,
+    city            STRING,
+    district        STRING,
+    tags            STRING,
+    avg_rating      DECIMAL(3,2)
+)
+STORED AS ORC
+LOCATION 'hdfs:///warehouse/ods/restaurant'
+TBLPROPERTIES ('external.table.purge' = 'true');
+
+CREATE EXTERNAL TABLE IF NOT EXISTS t_menu_item (
+    dish_id         STRING,
+    restaurant_id   STRING,
+    name            STRING,
+    taste_tags      STRING,
+    cuisine_tag     STRING,
+    meal_time_tag   STRING,
+    scene_tag       STRING,
+    tags            STRING,
+    price           DECIMAL(10,2)
+)
+STORED AS ORC
+LOCATION 'hdfs:///warehouse/ods/menu_item'
+TBLPROPERTIES ('external.table.purge' = 'true');
+
+CREATE EXTERNAL TABLE IF NOT EXISTS t_order (
+    order_id        STRING,
+    user_id         STRING,
+    device_id       STRING,
+    restaurant_id   STRING,
+    total_amount    DECIMAL(10,2),
+    actual_amount   DECIMAL(10,2),
+    status          STRING,
+    create_time     STRING
+)
+STORED AS ORC
+LOCATION 'hdfs:///warehouse/ods/order'
+TBLPROPERTIES ('external.table.purge' = 'true');
+
+
+
 -- =============================================================================
 -- DWD Layer — Detail Warehouse Data (cleaned fact tables)
 -- =============================================================================
