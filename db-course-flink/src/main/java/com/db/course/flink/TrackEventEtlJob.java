@@ -23,6 +23,7 @@ import org.apache.flink.streaming.api.functions.sink.filesystem.StreamingFileSin
 import org.apache.flink.streaming.api.functions.sink.filesystem.bucketassigners.DateTimeBucketAssigner;
 import org.apache.flink.streaming.api.functions.sink.filesystem.rollingpolicies.DefaultRollingPolicy;
 import org.apache.flink.streaming.api.functions.sink.filesystem.rollingpolicies.OnCheckpointRollingPolicy;
+import org.apache.flink.streaming.api.windowing.assigners.TumblingProcessingTimeWindows;
 import org.apache.flink.streaming.api.windowing.time.Time;
 import org.apache.flink.streaming.connectors.kafka.FlinkKafkaConsumer;
 import org.apache.flink.streaming.connectors.kafka.FlinkKafkaProducer;
@@ -235,9 +236,20 @@ public class TrackEventEtlJob {
         String mysqlPassword = params.get("mysql-password", "dbcourse123");
 
         // Key by dt|pageUrl|gridX|gridY, window 5min, reduce to sum click_count
+        //
+        // === 为什么是处理时间窗口，而不是 timeWindow() ===
+        // 下面三个 MySQL 看板 sink（热力网格 / 日统计 / 小时统计）为「现在正在发生什么」服务，
+        // 必须按**墙钟**每 5 分钟出数。`timeWindow(Time.minutes(5))` 在事件时间语义下会走
+        // TumblingEventTimeWindows + EventTimeTrigger，只有水位线越过窗口末尾才关窗；而源端
+        // parallelism=1、16 个 Kafka 分区在同一个 source subtask 里合成一条水位线（取各分区最小值），
+        // **只要有一个分区空闲或落后，这条水位线就永久停在该分区最后一条事件的时间** ——
+        // 实测堆上出现过：8 小时读了 26 万条事件、水位线一动不动、两张统计表 0 写入，
+        // 而文本 sink 按 checkpoint 滚动照旧落盘，于是 ODS「看着在长」、看板却停在批回填的最后一小时。
+        // 换成处理时间后窗口由 ProcessingTimeTrigger 按墙钟触发，不受水位线影响；
+        // 行的 dt/hour 仍由 TrackStatsAggregator 从事件自身取，正确性不变（只是"按处理时刻聚合"）。
         heatmapStream
                 .keyBy(h -> h.getDt() + "|" + h.getPageUrl() + "|" + h.getGridX() + "|" + h.getGridY())
-                .timeWindow(Time.minutes(5))
+                .window(TumblingProcessingTimeWindows.of(Time.minutes(5)))
                 .reduce((a, b) -> {
                     a.setClickCount(a.getClickCount() + b.getClickCount());
                     return a;
@@ -254,7 +266,8 @@ public class TrackEventEtlJob {
 
         statsStream
                 .keyBy(s -> s.getDt() + "|" + s.getPageUrl() + "|" + s.getEventType())
-                .timeWindow(Time.minutes(5))
+                // 处理时间窗口，理由见上方热力网格处的注释（事件时间窗口会被空闲分区冻住水位线）
+                .window(TumblingProcessingTimeWindows.of(Time.minutes(5)))
                 .process(new StatsWindowFunction())
                 .addSink(new MysqlStatsSink(mysqlUrl, mysqlUser, mysqlPassword))
                 .name("MySQL Stats Sink")
@@ -266,7 +279,8 @@ public class TrackEventEtlJob {
         // 实时/历史两条路都指向同一张表。键形状 4 段，StatsWindowFunction 按段数区分粒度。
         statsStream
                 .keyBy(s -> s.getDt() + "|" + s.getHour() + "|" + s.getPageUrl() + "|" + s.getEventType())
-                .timeWindow(Time.minutes(5))
+                // 处理时间窗口：「今日按小时趋势」必须跟墙钟走（理由见上方热力网格处的注释）
+                .window(TumblingProcessingTimeWindows.of(Time.minutes(5)))
                 .process(new StatsWindowFunction())
                 .addSink(new MysqlStatsSink(mysqlUrl, mysqlUser, mysqlPassword, MysqlStatsSink.Granularity.HOURLY))
                 .name("MySQL Hourly Stats Sink")
