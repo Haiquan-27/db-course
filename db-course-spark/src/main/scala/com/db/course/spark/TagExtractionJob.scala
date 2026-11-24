@@ -140,8 +140,22 @@ object TagExtractionJob {
       // =====================================================================
       // Step 10: Join all user-level features into one wide table
       // =====================================================================
+      // 用户基座 = 当天有行为的用户，直接取自 dwd 事件，**不依赖餐厅维表**。
+      // 原来的基座是 features(0)（cuisine 偏好），而它是 trackEvents LEFT JOIN
+      // ods.t_restaurant 之后 filter(cuisine_type IS NOT NULL) 的结果 —— 前提是
+      // 事件里的 restaurant_id 在维表里存在。实测有过这样的天：全天事件带的是维表
+      // 里根本没有的 restaurant_id（模拟器旧版 seed 兜底编出来的 r_287400 这类 id，
+      // 3663/3663 个 id 全部匹配不上），于是基座直接塌成 0 行 → 整分区不落盘
+      // （JobRunStatsWriter in=1352700 out=0，S3 上连分区目录都没有）。
+      // 改成从事件里取用户后，维表 join 只影响 cuisine_tags 是否为空，不再让整天归零。
+      val baseUsers = trackEvents
+        .select(col("user_key").as("join_key"))
+        .where(col("join_key").isNotNull && col("join_key") =!= "")
+        .distinct()
+
       val userTags = joinUserFeatures(
         spark,
+        baseUsers,
         Seq(
           cuisinePrefs,
           tastePrefs,
@@ -769,13 +783,15 @@ object TagExtractionJob {
    */
   private def joinUserFeatures(
     spark: SparkSession,
+    baseUsers: DataFrame,
     features: Seq[DataFrame],
     dt: String
   ): DataFrame = {
     import spark.implicits._
 
-    // Start with the base user list from the first feature DataFrame
-    val baseUsers = features(0).select($"user_key".as("join_key"))
+    // 基座由调用方传入（当天有事件的用户），不再从 features(0) 推导 —— 见 main 里的注释：
+    // 用 cuisine 偏好当基座会把"维表 join 不上"的一天整体清空。
+    // features(0) 现在只是 12 个待 left join 的特征表之一。
 
     // Sequential left outer joins: feature 0 = cuisine, 1 = taste, 2 = meal, 3 = price,
     // 4 = freq, 5 = scene, 6 = device, 7 = stats, 8 = rfm, 9 = lifecycle,
