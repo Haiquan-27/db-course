@@ -60,10 +60,10 @@ data:
 
     DAYS="${DAYS:-1}"
     JOB_ARGS="${JOB_ARGS:-}"
-    EXEC_INSTANCES="${EXEC_INSTANCES:-2}"
-    EXEC_CORES="${EXEC_CORES:-2}"
-    EXEC_MEM="${EXEC_MEM:-2g}"
-    DRIVER_MEM="${DRIVER_MEM:-2g}"
+    EXEC_INSTANCES="${EXEC_INSTANCES:-8}"
+    EXEC_CORES="${EXEC_CORES:-4}"
+    EXEC_MEM="${EXEC_MEM:-8g}"
+    DRIVER_MEM="${DRIVER_MEM:-8g}"
     PACKAGES="${PACKAGES:-}"
 
     # today / today-N / yyyyMMdd → yyyyMMdd
@@ -323,13 +323,13 @@ spec:
             # Spark 只设 requests 不设 limits，一旦 --executor-cores>2 或 memory>4g，
             # 建 executor pod 就会 422：requests cpu 4 > limit 2。
             - name: EXEC_INSTANCES
-              value: "8"
+              value: "12"
             - name: EXEC_CORES
-              value: "2"
+              value: "4"
             - name: EXEC_MEM
-              value: "4g"
+              value: "8g"
             - name: DRIVER_MEM
-              value: "4g"
+              value: "8g"
             - name: JOB_ARGS
               value: >-
                 --start-dt @START_DT@ --end-dt @END_DT@
@@ -364,8 +364,8 @@ spec:
             # （比值 6）**pod 根本创建不出来**，报
             # "memory max limit to request ratio per Container is 4"，
             # 而 Job 上只会显示 FailedCreate、pods 列表里可能连记录都没有。
-            requests: { cpu: "1", memory: 2Gi }
-            limits: { cpu: "2", memory: 8Gi }
+            requests: { cpu: "4", memory: 6Gi }
+            limits: { cpu: "4", memory: 12Gi }
       volumes:
         - name: app
           emptyDir: {}
@@ -518,13 +518,13 @@ spec:
             # Spark 只设 requests 不设 limits，一旦 --executor-cores>2 或 memory>4g，
             # 建 executor pod 就会 422：requests cpu 4 > limit 2。
             - name: EXEC_INSTANCES
-              value: "1"
+              value: "12"
             - name: EXEC_CORES
-              value: "1"
+              value: "4"
             - name: EXEC_MEM
-              value: "2g"
+              value: "8g"
             - name: DRIVER_MEM
-              value: "2g"
+              value: "8g"
             - name: JOB_ARGS
               # 注意连接的是 **dining** 库（维表在这），不是 crowd 库
               value: >-
@@ -558,8 +558,8 @@ spec:
             # （比值 6）**pod 根本创建不出来**，报
             # "memory max limit to request ratio per Container is 4"，
             # 而 Job 上只会显示 FailedCreate、pods 列表里可能连记录都没有。
-            requests: { cpu: "1", memory: 2Gi }
-            limits: { cpu: "2", memory: 8Gi }
+            requests: { cpu: "4", memory: 6Gi }
+            limits: { cpu: "4", memory: 12Gi }
       volumes:
         - name: app
           emptyDir: {}
@@ -740,8 +740,8 @@ spec:
             # （比值 6）**pod 根本创建不出来**，报
             # "memory max limit to request ratio per Container is 4"，
             # 而 Job 上只会显示 FailedCreate、pods 列表里可能连记录都没有。
-            requests: { cpu: "1", memory: 2Gi }
-            limits: { cpu: "2", memory: 8Gi }
+            requests: { cpu: "4", memory: 6Gi }
+            limits: { cpu: "4", memory: 12Gi }
       volumes:
         - name: app
           emptyDir: {}
@@ -921,8 +921,8 @@ spec:
             # （比值 6）**pod 根本创建不出来**，报
             # "memory max limit to request ratio per Container is 4"，
             # 而 Job 上只会显示 FailedCreate、pods 列表里可能连记录都没有。
-            requests: { cpu: "1", memory: 2Gi }
-            limits: { cpu: "2", memory: 8Gi }
+            requests: { cpu: "4", memory: 6Gi }
+            limits: { cpu: "4", memory: 12Gi }
       volumes:
         - name: app
           emptyDir: {}
@@ -1105,8 +1105,8 @@ spec:
             # （比值 6）**pod 根本创建不出来**，报
             # "memory max limit to request ratio per Container is 4"，
             # 而 Job 上只会显示 FailedCreate、pods 列表里可能连记录都没有。
-            requests: { cpu: "1", memory: 2Gi }
-            limits: { cpu: "2", memory: 8Gi }
+            requests: { cpu: "4", memory: 6Gi }
+            limits: { cpu: "4", memory: 12Gi }
       volumes:
         - name: app
           emptyDir: {}

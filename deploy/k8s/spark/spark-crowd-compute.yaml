@@ -177,11 +177,11 @@ data:
           # 每挂一次 Spark 就整段重读 Kafka，作业永远跑不完）。
           resources:
             requests:
-              cpu: "2"
-              memory: 4Gi
-            limits:
-              cpu: "2"
+              cpu: "4"
               memory: 8Gi
+            limits:
+              cpu: "4"
+              memory: 16Gi
       volumes:
         - name: s3-jars
           emptyDir: {}
