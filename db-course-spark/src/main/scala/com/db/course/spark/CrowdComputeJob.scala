@@ -493,11 +493,15 @@ object CrowdComputeJob {
     // `ads` database table does, but per-student tables do not). Positional
     // insertInto would therefore raise INSERT_COLUMN_ARITY_MISMATCH.TOO_MANY_DATA_COLUMNS.
     // SELECT projects exactly the 6 table non-partition columns (in table order) + dt.
+    // tags 与 freshness_score 的顺序必须跟 config/hive-ddl.sql 的 ads_crowd_packet 一致：
+    // 表定义是 (crowd_id, user_id, device_id, crowd_name, tags STRING, freshness_score DOUBLE,
+    // add_time)。Spark 的 Hive INSERT OVERWRITE 是**按位置**映射的，写反了就是
+    // tags(STRING) 落到 freshness_score(DOUBLE) 上 → INCOMPATIBLE_DATA_FOR_TABLE.CANNOT_SAFELY_CAST。
     println(s"[CrowdComputeJob] Writing to ${adsDb}.ads_crowd_packet via INSERT OVERWRITE for dt=$dt")
     withPartition.createOrReplaceTempView("ads_crowd_packet_temp")
     spark.sql(s"""
       INSERT OVERWRITE TABLE ${adsDb}.ads_crowd_packet PARTITION (dt)
-      SELECT crowd_id, user_id, device_id, crowd_name, freshness_score, tags, add_time, dt
+      SELECT crowd_id, user_id, device_id, crowd_name, tags, freshness_score, add_time, dt
       FROM ads_crowd_packet_temp
     """)
 

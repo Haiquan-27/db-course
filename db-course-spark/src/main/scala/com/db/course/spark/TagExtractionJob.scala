@@ -904,19 +904,23 @@ object TagExtractionJob {
     val withPartition = userTags
       .withColumn("dt", lit(dt))
 
-    // Write to Hive dws_user_tag using SQL INSERT OVERWRITE (column NAME matching,
-    // not positional like insertInto). The SELECT must list ALL non-partition columns
-    // of dws_user_tag (in table order) + dt, else INSERT_COLUMN_ARITY_MISMATCH.
-    // (Earlier this listed only 17 cols, assuming the old simplified inline DDL; the
-    // live table has the full ~44-col schema matching config/hive-ddl.sql.)
+    // Write to Hive dws_user_tag using SQL INSERT OVERWRITE. NOTE: this is **positional**
+    // (Hive InsertIntoHiveTable maps SELECT columns to table columns by ordinal), NOT
+    // column-name matching. So the SELECT must list ALL non-partition columns in exactly
+    // the order of config/hive-ddl.sql's dws_user_tag: device_id, user_id, city, district,
+    // cuisine_tags, taste_tags, active_meal, price_level, order_freq, meal_scene, ...
+    // (An earlier revision had user_id/device_id swapped and city/district pushed down to
+    // after avg_order_value, so ordinal 7 — price_level INT — received meal_scene STRING:
+    // INCOMPATIBLE_DATA_FOR_TABLE.CANNOT_SAFELY_CAST. Even where types happened to line up
+    // the rows would have been silently misaligned.)
     println(s"[TagExtractionJob] Writing to ${hiveDb}.dws_user_tag via INSERT OVERWRITE for dt=$dt")
     withPartition.createOrReplaceTempView("dws_user_tag_temp")
     spark.sql(s"""
       INSERT OVERWRITE TABLE ${hiveDb}.dws_user_tag PARTITION (dt)
-      SELECT user_id, device_id, cuisine_tags, taste_tags, active_meal, price_level,
-             order_freq, meal_scene, device_type, os_type,
+      SELECT device_id, user_id, city, district, cuisine_tags, taste_tags, active_meal,
+             price_level, order_freq, meal_scene, device_type, os_type,
              total_events_30d, total_orders_30d, total_spend_30d, avg_order_value,
-             city, district, recency_days, frequency_30d, monetary_30d,
+             recency_days, frequency_30d, monetary_30d,
              r_score, f_score, m_score, rfm_segment,
              lifecycle_stage, days_since_last_event, days_since_last_order, days_since_first_event,
              search_count, detail_count, cart_count, order_count, pay_count,
