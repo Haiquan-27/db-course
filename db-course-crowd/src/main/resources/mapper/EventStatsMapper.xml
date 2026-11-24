@@ -10,17 +10,21 @@
         GROUP BY event_type
     </select>
 
+    <!-- 今日按小时的事件趋势。
+         注意：这里必须查 t_track_stats_hourly（Flink 实时写 + Spark 批量回填的小时汇总表），
+         **不能**查 t_track_event —— dining-api 的埋点链路只写 events.log（→Flume→Kafka→Flink），
+         从来不往 MySQL 的 t_track_event 插行，所以那张表永远是空的（历史 bug：面板 24 个小时全是 0）。 -->
     <select id="selectHourlyEventTrend" resultType="com.db.course.common.dto.EventTrendVO">
         SELECT
-            DATE_FORMAT(event_time, '%H:00') AS hour,
-            SUM(CASE WHEN event_type = 'page_view' THEN 1 ELSE 0 END) AS page_view,
-            SUM(CASE WHEN event_type = 'click' THEN 1 ELSE 0 END) AS click,
-            SUM(CASE WHEN event_type = 'search' THEN 1 ELSE 0 END) AS search,
-            SUM(CASE WHEN event_type = 'order' THEN 1 ELSE 0 END) AS `order`
-        FROM db_course_dining.t_track_event
-        WHERE event_time >= DATE_SUB(NOW(), INTERVAL 24 HOUR)
-        GROUP BY DATE_FORMAT(event_time, '%H:00')
-        ORDER BY hour
+            CONCAT(LPAD(stat_hour, 2, '0'), ':00') AS hour,
+            SUM(CASE WHEN event_type = 'page_view' THEN event_count ELSE 0 END) AS page_view,
+            SUM(CASE WHEN event_type = 'click' THEN event_count ELSE 0 END) AS click,
+            SUM(CASE WHEN event_type = 'search' THEN event_count ELSE 0 END) AS search,
+            SUM(CASE WHEN event_type = 'order' THEN event_count ELSE 0 END) AS `order`
+        FROM db_course_dining.t_track_stats_hourly
+        WHERE dt = CURDATE()
+        GROUP BY stat_hour
+        ORDER BY stat_hour
     </select>
 
     <select id="selectActiveDeviceCount" resultType="long">

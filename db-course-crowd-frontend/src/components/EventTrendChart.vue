@@ -9,7 +9,7 @@ import { computed } from 'vue'
 
 const props = defineProps({
   data: { type: Array, default: () => [] },
-  title: { type: String, default: '近24小时事件趋势' },
+  title: { type: String, default: '今日事件趋势(按小时)' },
   loading: { type: Boolean, default: false }
 })
 

@@ -44,7 +44,7 @@
         <el-card shadow="never" class="dash-card">
           <template #header>
             <div class="card-header">
-              <span>近24小时事件趋势</span>
+              <span>今日事件趋势(按小时)</span>
               <div class="card-legend">
                 <span v-for="s in series" :key="s.name" class="legend-item">
                   <span class="legend-dot" :style="{ background: s.color }"></span>
