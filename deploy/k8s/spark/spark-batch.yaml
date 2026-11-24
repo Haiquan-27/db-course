@@ -130,6 +130,12 @@ data:
       echo ""
       echo "=== [$(date -Is)] $JOB_CLASS dt=$dt (day $((i+1))/$DAYS) ==="
       # shellcheck disable=SC2086
+      # S3 侧：集群的 S3 是 rustfs（数据盘 NFS + 纠删集跨两个 pod）。它的批量删除接口
+      # (POST /?delete，即 S3A 的 MultiObjectDeleteSupport 清理 staging 目录时用的那条路)
+      # 会回 503 SlowDown: "Resource requested is unreadable, please reduce your request rate"。
+      # S3A 随后按 fs.s3a.attempts.maximum 反复重试，task 的 commit 永远完不成 —— 实测写阶段
+      # 8 个 task 跑 65 分钟 0 完成、executor CPU≈0（在等 S3）。关掉批量删除后由 S3A 逐个
+      # DELETE，同一组实验里 SlowDown 日志从 110 行降到 7 行。
       # 必须用 `bash <脚本>` 调用：run-driver.sh 来自 ConfigMap，挂进来是 0644，
       # 直接执行会 rc=126（Permission denied）。spark-crowd-compute.yaml 里那个
       # 单日 Job 也是这么调的。
@@ -155,6 +161,7 @@ data:
         --conf spark.hadoop.fs.s3a.access.key=dbcourse \
         --conf spark.hadoop.fs.s3a.secret.key=dbcourse \
         --conf spark.hadoop.fs.s3a.impl=org.apache.hadoop.fs.s3a.S3AFileSystem \
+        --conf spark.hadoop.fs.s3a.multiobjectdelete.enable=false \
         --conf spark.hadoop.hive.metastore.uris=thrift://hive-metastore-svc:9083 \
         --conf spark.hadoop.hbase.zookeeper.quorum=hbase-master-svc:2181 \
         --conf spark.hadoop.zookeeper.znode.parent=/hbase \
@@ -209,8 +216,9 @@ metadata:
     job: ods-load
 spec:
   backoffLimit: 0
-  # 4500 万事件要从 Kafka 单分区读出来再写 S3，给足 2 小时
-  activeDeadlineSeconds: 7200
+  # 4500 万事件要从 Kafka 单分区读出来再写 S3，给足 4 小时（rustfs 侧删除慢，
+  # 写阶段的 commit 比正常对象存储慢一个量级）
+  activeDeadlineSeconds: 14400
   template:
     metadata:
       labels:
