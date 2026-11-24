@@ -123,8 +123,17 @@ object KafkaToOdsJob {
       // Step 4: Write to Hive ODS using SQL INSERT OVERWRITE (POSITIONAL order).
       // ODS 表与 Kafka payload 同为 21 列完整埋点 schema，因此按表顺序选出全部数据列，
       // 再补分区列 dt/hour。
-      println(s"[KafkaToOdsJob] Writing to ${odsDb}.${odsTable} via INSERT OVERWRITE (dynamic dt/hour)")
-      windowed.createOrReplaceTempView("kafka_events_temp")
+      //
+      // DISTRIBUTE BY dt, hour 不是可有可无的优化：Kafka 只有 8 个分区，直接写的话
+      // 8 个 task 每个都要写它见到的**全部** 744 个 (dt,hour) 分区 → 744×8 ≈ 6000 个文件
+      // 落在 _temporary/<task>/dt=.../hour=.../ 下。提交阶段要逐文件 rename（S3 = copy+delete），
+      // 在这套 NFS 上的 rustfs 上实测约 0.7 个文件/分钟 —— 一个月回灌永远提交不完
+      // （曾观察到 8 个 task 27 分钟写完、提交 40 分钟只挪了 3 个文件）。
+      // 先按分区键打散，保证一个 (dt,hour) 只由一个 task 写 → 每个分区恰好 1 个文件（744 个），
+      // 提交量降一个数量级（实测 744 分区的写入+提交 ≈ 15 分钟）。
+      println(s"[KafkaToOdsJob] Writing to ${odsDb}.${odsTable} via INSERT OVERWRITE (dynamic dt/hour, repartition by dt,hour)")
+      // repartition(dt, hour) 等价于 SQL 的 DISTRIBUTE BY dt, hour：先打散再写。
+      windowed.repartition(col("dt"), col("hour")).createOrReplaceTempView("kafka_events_temp")
       spark.sql(s"""
         INSERT OVERWRITE TABLE ${odsDb}.${odsTable} PARTITION (dt, hour)
         SELECT event_id, device_id, user_id, session_id, event_type, page_url,
