@@ -198,7 +198,7 @@ object KafkaToOdsJob {
       raw
         .withColumn("__rn",
           row_number().over(Window.partitionBy("partition").orderBy("offset")))
-        .filter($"__rn" <= maxOffsets)
+        .filter(col("__rn") <= maxOffsets)
         .drop("__rn")
     }
   }
