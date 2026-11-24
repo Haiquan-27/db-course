@@ -120,6 +120,35 @@ data:
       )
     fi
 
+    # S3A committer（可选开关，默认关 = 老行为）。
+    #
+    # 老行为是 Hadoop 经典 FileOutputCommitter：任务先写 `_temporary/0/task_*/`，
+    # job 提交时**逐个文件 rename** 到 `.spark-staging-<uuid>/dt=/hour=/`，最后再逐个
+    # rename 到表根 `dt=/hour=/`。HDFS 上 rename 是元数据改名（毫秒），但在 S3 上
+    # rename = 服务端 COPY + DELETE 真拷；这台集群的 S3 是 rustfs（NFS 数据盘 + 跨两个
+    # pod 的纠删码），元数据操作还特别慢：实测整月 ODS 装载（744 个分区 / 561 个文件）
+    # 两轮 rename 花了 40+ 分钟，而读+写本身只有 22 分钟。
+    #
+    # S3A_COMMITTER=magic（推荐）：任务直接写最终 key 的 `.pending` 分片上传，提交时
+    # 用**最终 key** 完成 multipart（CompleteMultipartUpload），**没有任何 copy/rename**。
+    # 代价：依赖对象存储支持"用另一个 key 完成 MPU"（S3 语义，rustfs 实测可用）；
+    #       并且不能和"覆盖写同一个已存在文件"混用（我们的 INSERT OVERWRITE 是先清后写，
+    #       不冲突）。
+    # S3A_COMMITTER=directory：把暂存目录放在目标桶里，提交时仍是一次 copy —— 只省掉
+    # 中间那一轮，比 magic 保守，rustfs 的批量删除关着时也能跑。
+    COMMITTER_ARGS=()
+    case "${S3A_COMMITTER:-}" in
+      magic|directory)
+        COMMITTER_ARGS=(
+          --conf "spark.hadoop.mapreduce.outputcommitter.factory.scheme.s3a=org.apache.hadoop.fs.s3a.commit.S3ACommitterFactory"
+          --conf "spark.hadoop.fs.s3a.committer.name=${S3A_COMMITTER}"
+          --conf "spark.hadoop.fs.s3a.committer.magic.enabled=true"
+        )
+        echo " s3a committer: ${S3A_COMMITTER}";;
+      "") ;;
+      *) echo "!!! S3A_COMMITTER=${S3A_COMMITTER} 不认识（只认 magic / directory），按默认走";;
+    esac
+
     fails=0
     for i in $(seq 0 $((DAYS-1))); do
       dt="$(date -u -d "${START_DT:0:4}-${START_DT:4:2}-${START_DT:6:2} +$i day" +%Y%m%d)"
@@ -144,13 +173,17 @@ data:
         --deploy-mode client \
         --class "$JOB_CLASS" \
         "${IVY_ARGS[@]}" \
+        "${COMMITTER_ARGS[@]}" \
         --conf spark.kubernetes.namespace=advisor-bbt \
         --conf spark.kubernetes.container.image=harbor.bbt.sspu.edu.cn/dockerhub/library/eclipse-temurin:17-jre \
         --conf spark.kubernetes.authenticate.driver.serviceAccountName=spark \
         --conf spark.kubernetes.authenticate.executor.serviceAccountName=spark \
         --conf spark.kubernetes.executor.podTemplateFile=/opt/spark/podtemplate/executor.yaml \
         --conf spark.kubernetes.executor.podTemplateContainerName=spark-kubernetes-executor \
-        --conf spark.kubernetes.executor.deleteOnTermination=false \
+        # deleteOnTermination=true：app 结束后 executor pod 立刻回收。
+      # 之前是 false，结果 mysql-to-ods 跑完还留着 5 个 Running 的 executor，
+      # 在 ns-bbt-quota（limits.cpu 128）里白占 20 个核，下一批作业直接 403。
+      --conf spark.kubernetes.executor.deleteOnTermination=true \
         --conf spark.driver.extraClassPath=/s3jars/* \
         --conf spark.executor.extraClassPath=/s3jars/* \
         --conf spark.hadoop.fs.defaultFS=s3a://db-course \
@@ -325,6 +358,14 @@ spec:
               value: "1"
             - name: PACKAGES
               value: org.apache.spark:spark-sql-kafka-0-10_2.13:3.5.6
+            # ODS 整月装载是这条链路里唯一"一次写几百个文件"的作业（30 天 × 24 小时
+            # = 744 个分区）。经典 FileOutputCommitter 会在 rustfs 上做两轮逐文件
+            # rename（COPY + DELETE），实测 561 个文件要 40+ 分钟，比计算还久；
+            # 换成 S3A magic committer 后任务直接写最终 key 的 .pending 分片上传、提交时
+            # 用最终 key 完成 MPU，全程没有 copy/rename。A/B（120 个分区，同数据）：
+            # 245s -> 45s，落盘结果一致（120 文件 / 5 个 dt / 0 .pending 残留）。
+            - name: S3A_COMMITTER
+              value: magic
             # 8 个 executor × 2 core = 8 并行任务，正好对齐 track-raw 的 8 个分区
             # （写侧 30×24 个 dt/hour 分区也靠这 8 个槽位并行）。
             # 注意别调大：命名空间 LimitRange 的 default limits 是 cpu=2 / memory=4Gi，
@@ -716,6 +757,18 @@ spec:
             # 分片：run-batch.sh 用 JOB_COMPLETION_INDEX*SHARD_DAYS 偏移起算
             - name: SHARD_DAYS
               value: "10"
+            # 配额约束：ns-bbt-quota 的 limits.cpu 上限 128，基础服务常年占 ~63，
+            # 3 分片各开 8 个 executor（每个 limits.cpu=4）会直接被 quota 403
+            # （exceeded quota: limits.cpu=4, used=127, limited=128），executor 建不出来，
+            # driver 只会无限重试新的 exec-N。3 分片 × 3 executor × 4 核 + 3 driver × 4 = 48。
+            - name: EXEC_INSTANCES
+              value: "3"
+            - name: EXEC_CORES
+              value: "4"
+            - name: EXEC_MEM
+              value: "8g"
+            - name: DRIVER_MEM
+              value: "8g"
             - name: JOB_ARGS
               value: >-
                 --ods-db ods --dwd-db dwd
@@ -897,6 +950,18 @@ spec:
             # 分片：run-batch.sh 用 JOB_COMPLETION_INDEX*SHARD_DAYS 偏移起算
             - name: SHARD_DAYS
               value: "10"
+            # 配额约束：ns-bbt-quota 的 limits.cpu 上限 128，基础服务常年占 ~63，
+            # 3 分片各开 8 个 executor（每个 limits.cpu=4）会直接被 quota 403
+            # （exceeded quota: limits.cpu=4, used=127, limited=128），executor 建不出来，
+            # driver 只会无限重试新的 exec-N。3 分片 × 3 executor × 4 核 + 3 driver × 4 = 48。
+            - name: EXEC_INSTANCES
+              value: "3"
+            - name: EXEC_CORES
+              value: "4"
+            - name: EXEC_MEM
+              value: "8g"
+            - name: DRIVER_MEM
+              value: "8g"
             - name: JOB_ARGS
               value: >-
                 --hive-db dws --ods-db ods --dwd-db dwd
@@ -1078,6 +1143,18 @@ spec:
             # 分片：run-batch.sh 用 JOB_COMPLETION_INDEX*SHARD_DAYS 偏移起算
             - name: SHARD_DAYS
               value: "10"
+            # 配额约束：ns-bbt-quota 的 limits.cpu 上限 128，基础服务常年占 ~63，
+            # 3 分片各开 8 个 executor（每个 limits.cpu=4）会直接被 quota 403
+            # （exceeded quota: limits.cpu=4, used=127, limited=128），executor 建不出来，
+            # driver 只会无限重试新的 exec-N。3 分片 × 3 executor × 4 核 + 3 driver × 4 = 48。
+            - name: EXEC_INSTANCES
+              value: "3"
+            - name: EXEC_CORES
+              value: "4"
+            - name: EXEC_MEM
+              value: "8g"
+            - name: DRIVER_MEM
+              value: "8g"
             - name: JOB_ARGS
               value: >-
                 --hbase-namespace crowd --hbase-table crowd_packet
