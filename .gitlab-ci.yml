@@ -195,7 +195,9 @@ crowd-frontend-build:
   script:
     - cd db-course-crowd-frontend
     - npm ci --legacy-peer-deps
-    - npm run build
+    # 看板右上角「Grafana」按钮的跳转地址。不注入时 Vite 会退化成 http://localhost:3000，
+    # 线上点开是空白（集群 Grafana 在 grafana.bbt.sspu.edu.cn，dashboard uid 见 deploy/k8s/monitoring）。
+    - VITE_GRAFANA_URL="${VITE_GRAFANA_URL:-https://grafana.bbt.sspu.edu.cn}" npm run build
   artifacts:
     paths:
       - db-course-crowd-frontend/dist/
