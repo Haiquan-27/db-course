@@ -36,7 +36,13 @@ function randInt(min, max) {
   return Math.floor(rand() * (max - min + 1)) + min;
 }
 
-const BASE_DATE = new Date('2026-06-17');
+// 报表基准日 = 今天（原来写死 2026-06-17）。投放窗口由 inject-data.js 按"今天±14 天"生成，
+// 报表必须跟着"最近 7 天 + 今天 24 小时"走，否则报表页的时间轴和投放窗口对不上。
+const BASE_DATE = new Date();
+const TODAY_STR = (() => {
+  const p = (n) => String(n).padStart(2, '0');
+  return `${BASE_DATE.getFullYear()}-${p(BASE_DATE.getMonth() + 1)}-${p(BASE_DATE.getDate())}`;
+})();
 
 // --- Daily report ---
 const dailyValues = [];
@@ -71,7 +77,7 @@ const dailySql = [
 const hourlyValues = [];
 for (const campId of CAMPAIGN_IDS) {
   for (let h = 0; h < 24; h++) {
-    const hourStr = `2026-06-17 ${String(h).padStart(2, '0')}`;
+    const hourStr = `${TODAY_STR} ${String(h).padStart(2, '0')}`;
 
     // Realistic daily curve: low at night, peaks at lunch and dinner
     let hourFactor;

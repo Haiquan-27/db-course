@@ -3,9 +3,12 @@
 <mapper namespace="com.db.course.dining.mapper.AdCampaignMapper">
 
     <select id="selectActiveCampaignsWithAdvertiser" resultType="map">
+        <!-- restaurant_ids 是 JSON 数组字符串（["r_00000001","r_00000002"]），
+             原来用 SUBSTRING_INDEX(.., ',', 1) 取首项会带出 `["r_00000001"`（带方括号和引号），
+             首页广告横幅点进去跳到不存在的餐厅。这里正确解 JSON 数组的第 0 项。 -->
         SELECT c.campaign_id, c.ad_id, c.title, c.content_type,
                c.advertiser_id, a.brand AS advertiser_brand, a.name AS advertiser_name,
-               SUBSTRING_INDEX(a.restaurant_ids, ',', 1) AS restaurant_id
+               JSON_UNQUOTE(JSON_EXTRACT(a.restaurant_ids, '$[0]')) AS restaurant_id
         FROM t_ad_campaign c
         JOIN t_advertiser a ON c.advertiser_id = a.advertiser_id
         WHERE c.status = 1

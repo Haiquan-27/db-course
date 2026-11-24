@@ -271,6 +271,9 @@ async function injectSeedData(pool) {
   await conn.query('TRUNCATE TABLE t_menu_item');
   await conn.query('TRUNCATE TABLE t_menu_category');
   await conn.query('TRUNCATE TABLE t_restaurant');
+  // 广告主/投放两套库都有（crowd 给出价报表，dining 给首页广告位），一起清
+  await conn.query('TRUNCATE TABLE t_ad_campaign');
+  await conn.query('TRUNCATE TABLE t_advertiser');
   await conn.changeUser({ database: 'db_course_crowd' });
   await conn.query('TRUNCATE TABLE t_ad_campaign');
   await conn.query('TRUNCATE TABLE t_advertiser');
@@ -488,9 +491,13 @@ async function injectSeedData(pool) {
   console.log(`  Menu SKUs: ${skuCount.toLocaleString()}`);
 
   // ── Advertisers ──
+  // 同样双写：crowd 库给出价/定向/报表，dining 库给首页广告位（见下方 campaigns 注释）。
   const advWriter = new MysqlBatchWriter(pool, 't_advertiser',
     ['advertiser_id', 'name', 'brand', 'restaurant_ids', 'balance', 'status'],
     { batchSize: 200, database: 'db_course_crowd' });
+  const advWriterDining = new MysqlBatchWriter(pool, 't_advertiser',
+    ['advertiser_id', 'name', 'brand', 'restaurant_ids', 'balance', 'status'],
+    { batchSize: 200, database: 'db_course_dining' });
 
   let advSeq = 0;
   let advRestSeq = 0;
@@ -510,18 +517,39 @@ async function injectSeedData(pool) {
         }
       }
       const balance = Math.round(50000 + Math.random() * 500000);
-      await advWriter.add([advId, chain.brand + '餐饮集团', chain.brand, JSON.stringify(restIds), balance, 1]);
+      const row = [advId, chain.brand + '餐饮集团', chain.brand, JSON.stringify(restIds), balance, 1];
+      await advWriter.add(row);
+      await advWriterDining.add(row);
       advertiserList.push({ seq: advSeq, id: advId });
     }
   }
 
   const advCount = await advWriter.close();
+  await advWriterDining.close();
   console.log(`  Advertisers: ${advCount.toLocaleString()}`);
 
   // ── Ad Campaigns ──
+  // 投放窗口**相对今天**：start = 今天-14 天，end = 今天+14 天。
+  // 原来写死 2026-06-01..2026-06-30，演示日期一过这个窗口，
+  // 食客端首页广告位（dining-api /homepage/ads 的 Top-N 要求 start_time <= NOW() <= end_time）
+  // 就永远查不到任何投放，页面上的广告横幅一直是空的。
+  const campStart = new Date(Date.now() - 14 * 86400000);
+  const campEnd = new Date(Date.now() + 14 * 86400000);
+  const fmtTs = (d) => {
+    const p = (n) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+  };
+  const campStartStr = fmtTs(campStart);
+  const campEndStr = fmtTs(campEnd);
+
+  // 广告表两套库都要写：出价/定向/报表在 crowd 库（crowd-api 读），
+  // 首页广告位由 dining-api 读自己库里的 t_ad_campaign/t_advertiser（System A 不跨库读 System B）。
   const campWriter = new MysqlBatchWriter(pool, 't_ad_campaign',
     ['campaign_id', 'advertiser_id', 'ad_id', 'crowd_id', 'title', 'content_type', 'budget', 'start_time', 'end_time', 'status'],
     { batchSize: 200, database: 'db_course_crowd' });
+  const campWriterDining = new MysqlBatchWriter(pool, 't_ad_campaign',
+    ['campaign_id', 'advertiser_id', 'ad_id', 'crowd_id', 'title', 'content_type', 'budget', 'start_time', 'end_time', 'status'],
+    { batchSize: 200, database: 'db_course_dining' });
 
   const campaignTemplates = [
     { title: '新店开业满减', contentType: 'image', budget: 50000 },
@@ -537,17 +565,20 @@ async function injectSeedData(pool) {
       campSeq++;
       const campId = `camp_${padId(campSeq)}`;
       const adId = `ad_adv_${padId(adv.seq)}_camp_${padId(campSeq)}`;
-      const crowdId = `crowd_dinner_20260605_${campSeq.toString(16).padStart(4, '0')}`;
+      const crowdId = `crowd_dinner_${campStartStr.slice(0, 10).replace(/-/g, '')}_${campSeq.toString(16).padStart(4, '0')}`;
       const tmpl = campaignTemplates[(campSeq - 1) % campaignTemplates.length];
-      await campWriter.add([
+      const row = [
         campId, adv.id, adId, crowdId,
         `${tmpl.title}(${c === 0 ? '春季' : '夏季'})`, tmpl.contentType, tmpl.budget,
-        '2026-06-01 00:00:00', '2026-06-30 23:59:59', 1
-      ]);
+        campStartStr, campEndStr, 1
+      ];
+      await campWriter.add(row);
+      await campWriterDining.add(row);
     }
   }
 
   const campCount = await campWriter.close();
+  await campWriterDining.close();
   console.log(`  Ad campaigns: ${campCount.toLocaleString()}`);
 
   return { restCount, catCount, dishCount, skuCount, advCount, campCount, restaurantList };

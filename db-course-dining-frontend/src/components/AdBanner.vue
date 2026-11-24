@@ -12,15 +12,19 @@
           <el-button type="warning" size="small" round>立即查看</el-button>
         </div>
         <div class="ad-image">
+          <!-- 视频广告：poster 用同一张 banner 图；素材缺失（/video/ad/<ad_id>_promo.mp4 不存在）
+               时回退成静态图，而不是留一个空白框。 -->
           <video
-            v-if="adData?.content_type === 'video'"
+            v-if="adData?.content_type === 'video' && !videoFailed"
             :src="adData?.video_url"
+            :poster="adData?.image_url"
             class="ad-img"
             muted
             autoplay
             loop
             playsinline
             preload="metadata"
+            @error="videoFailed = true"
           />
           <el-image
             v-else
@@ -39,7 +43,7 @@
 </template>
 
 <script setup>
-import { inject } from 'vue'
+import { inject, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 
 const props = defineProps({
@@ -48,6 +52,11 @@ const props = defineProps({
 
 const tracker = inject('$tracker')
 const router = useRouter()
+
+// 视频素材不存在（/video/ad/<ad_id>_promo.mp4 未生成）时置 true → 回退显示 banner 静态图
+const videoFailed = ref(false)
+// 换了一条广告就重新给 video 一次机会（否则上一条的失败状态会粘住）
+watch(() => props.adData?.ad_id, () => { videoFailed.value = false })
 
 function handleClick() {
   tracker?.track('click', {
