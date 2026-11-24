@@ -8,7 +8,7 @@
       <div class="restaurant-header">
         <div class="header-bg">
           <el-image
-            :src="restaurant.image_url || '/img/restaurant/default.png'"
+            :src="restaurant.image_url || restaurantCover(restaurant.restaurant_id, restaurant.cuisine_type) || '/img/restaurant/default.svg'"
             fit="cover"
             class="header-bg-img"
           >
@@ -164,6 +164,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { ShoppingCart } from '@element-plus/icons-vue'
 import { getRestaurantDetail, getRestaurantMenu } from '@/api/restaurant'
 import { useCartStore } from '@/stores/cart'
+import { restaurantCover } from '@/utils/restaurantImage'
 import MenuItemCard from '@/components/MenuItemCard.vue'
 import OrderItem from '@/components/OrderItem.vue'
 

@@ -93,7 +93,14 @@ const defaultImage = computed(() => {
   const cuisine = props.item.cuisine_tag || ''
   const mapped = cuisineImageMap[cuisine]
   if (!mapped) return null
-  const num = String(Math.floor(Math.random() * 12) + 1).padStart(2, '0')
+  // 按 dish_id 稳定推导：以前用 Math.random()，同一张卡片每次重渲染都换图。
+  // 20 是各菜系图片张数的安全下界（/img/dish/<cuisine>-01..20.jpg 都有）。
+  const key = String(props.item.dish_id || props.item.name || cuisine)
+  let h = 5381
+  for (let i = 0; i < key.length; i++) {
+    h = ((h << 5) + h + key.charCodeAt(i)) >>> 0
+  }
+  const num = String((h % 20) + 1).padStart(2, '0')
   return `/img/dish/${mapped}-${num}.jpg`
 })
 </script>

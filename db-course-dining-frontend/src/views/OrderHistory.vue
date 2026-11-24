@@ -51,7 +51,7 @@
           <div class="order-card-body">
             <div class="order-restaurant">
               <el-image
-                :src="order.restaurant_image || '/img/restaurant/default.png'"
+                :src="order.restaurant_image || restaurantCover(order.restaurant_id, order.cuisine_type) || '/img/restaurant/default.svg'"
                 fit="cover"
                 class="order-restaurant-img"
               >
@@ -99,6 +99,7 @@ import { ElMessage } from 'element-plus'
 import { Shop } from '@element-plus/icons-vue'
 import { useUserStore } from '@/stores/user'
 import { getUserOrders } from '@/api/order'
+import { restaurantCover } from '@/utils/restaurantImage'
 
 const router = useRouter()
 const route = useRoute()
