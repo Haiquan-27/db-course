@@ -41,11 +41,20 @@ public class CampaignServiceImpl implements CampaignService {
         if (campaign.getCampaignId() == null || campaign.getCampaignId().isEmpty()) {
             campaign.setCampaignId("camp_" + System.currentTimeMillis() + "_" + Integer.toHexString(campaign.hashCode()).substring(0, 4));
         }
+        // ad_id 必须补上：投放列表/报表的效果列都是 LEFT JOIN t_ad_creative ON c.ad_id = ac.ad_id 取的，
+        // 新建表单里没有 ad_id 字段 → 不补就是 NULL → 自己新建的投放点进列表后
+        // 展示/点击/CTR/消耗全是 0 或 '-'，报表页也永远"暂无报表数据"（看着像刚建就坏了）。
+        // 命名沿用种子数据的约定：ad_<advertiser_id>_<campaign_id>。
+        if ((campaign.getAdId() == null || campaign.getAdId().isEmpty())
+                && campaign.getAdvertiserId() != null && !campaign.getAdvertiserId().isEmpty()) {
+            campaign.setAdId("ad_" + campaign.getAdvertiserId() + "_" + campaign.getCampaignId());
+        }
         if (campaign.getStatus() == null) {
             campaign.setStatus(1);
         }
         campaignMapper.insertCampaign(campaign);
-        log.info("Created campaign: campaignId={}, title={}", campaign.getCampaignId(), campaign.getTitle());
+        log.info("Created campaign: campaignId={}, title={}, adId={}",
+                campaign.getCampaignId(), campaign.getTitle(), campaign.getAdId());
         return campaign;
     }
 
