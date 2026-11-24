@@ -192,7 +192,10 @@ data:
 # 由改造后的 KafkaToOdsJob 按 event_time 派生 dt，一次 INSERT OVERWRITE 落出
 # 30 个 dt 分区并注册进 metastore。
 # 这是整条链上唯一能把"Flink 写进 S3 但不被 Hive 看见"的数据变成 Hive 可见的步骤。
-# --max-offsets-per-trigger 必须给大：默认 50 万会在 .limit() 上把整月截断。
+# --max-offsets-per-trigger 0 = 不设上限（整月一次性装载）。以前给 2 亿是为了躲开
+# 默认 50 万的上限，但那个上限走的是 DataFrame.limit()，在 Spark 里等于 GlobalLimit——
+# 把全部 Kafka 分区汇聚进 **一个** task，整月 7000 万行全压单核（实测 stage 卡 40 分钟
+# 不动、executor 反复被 OOM 杀掉）。现在 0 表示不加 limit，读仍按 Kafka 分区并行。
 # 一个月实测约 8900 万事件（周末 8.9 事件/用户/天、平日 ~4.7，50 万用户 × 30 天），
 # 给 2 亿留出余量 —— 给成 6000 万会**静默**只装一部分，且日志上看不出来。
 # PACKAGES：Kafka connector 不在 fat jar 里，从内网 Nexus 解析。
@@ -330,7 +333,7 @@ spec:
             - name: JOB_ARGS
               value: >-
                 --start-dt @START_DT@ --end-dt @END_DT@
-                --max-offsets-per-trigger 200000000
+                --max-offsets-per-trigger 0
                 --bootstrap-servers kafka-svc:9092 --topic track-raw --ods-db ods
                 --mysql-url jdbc:mysql://mysql-svc:3306/db_course_crowd?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Shanghai
                 --mysql-user root --mysql-password root

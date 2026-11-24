@@ -173,16 +173,34 @@ object KafkaToOdsJob {
 
   private def readKafka(spark: SparkSession, servers: String, topic: String, maxOffsets: Long): DataFrame = {
     // NOTE: maxOffsetsPerTrigger is streaming-only; in batch mode Spark reads
-    // ALL data from startingOffsets to endingOffsets. Use .limit() to cap the
-    // actual number of records processed (otherwise 32M messages → OOM/timeout).
-    spark.read.format("kafka")
+    // ALL data from startingOffsets to endingOffsets, so a cap has to be applied
+    // explicitly. maxOffsets <= 0 means "no cap" and is the normal case for the
+    // one-shot monthly load.
+    //
+    // If a cap IS given, do NOT use DataFrame.limit(): in Spark that is a
+    // GlobalLimit, which exchanges every partition into a SINGLE task. For a
+    // month of events (~70M rows) that funnels the entire read through one core
+    // and never finishes (observed: stage stuck >40min, executors cycling).
+    // Cap per Kafka partition instead, which keeps the read fully parallel.
+    val raw = spark.read.format("kafka")
       .option("kafka.bootstrap.servers", servers)
       .option("subscribe", topic)
       .option("startingOffsets", "earliest")
       .option("endingOffsets", "latest")
       .option("failOnDataLoss", "false")
       .load()
-      .limit(maxOffsets.toInt)
+
+    if (maxOffsets <= 0) {
+      raw
+    } else {
+      import org.apache.spark.sql.expressions.Window
+      import org.apache.spark.sql.functions.row_number
+      raw
+        .withColumn("__rn",
+          row_number().over(Window.partitionBy("partition").orderBy("offset")))
+        .filter($"__rn" <= maxOffsets)
+        .drop("__rn")
+    }
   }
 
   private def parseKafkaMessages(spark: SparkSession, kafkaDf: DataFrame): DataFrame = {

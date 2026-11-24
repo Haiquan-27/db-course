@@ -170,6 +170,18 @@ data:
               value: /s3jars/*
             - name: HADOOP_CLASSPATH
               value: /s3jars/*
+          # 显式 resources（requests 会被 Spark 自己按 executor memory 覆盖，
+          # 这里主要是给 **limits**）：模板不写 limits 时 advisor-bbt 的
+          # LimitRange 会注入默认 memory 4Gi，正好等于 executor 堆 4g，
+          # 堆外/网络/序列化一涨就被 OOMKilled（实测 exec-1/exec-7 反复被杀，
+          # 每挂一次 Spark 就整段重读 Kafka，作业永远跑不完）。
+          resources:
+            requests:
+              cpu: "2"
+              memory: 4Gi
+            limits:
+              cpu: "2"
+              memory: 8Gi
       volumes:
         - name: s3-jars
           emptyDir: {}
