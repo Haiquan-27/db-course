@@ -101,10 +101,12 @@
               <template #default="{ row }"> {{ row.spend?.toLocaleString() ?? '-' }} </template>
             </el-table-column>
             <el-table-column label="订单" width="80" align="right">
-              <template #default="{ row }"> {{ row.orders ?? Math.floor((row.clicks ?? 0) * 0.032) }} </template>
+              <template #default="{ row }"> {{ row.orders?.toLocaleString() ?? '-' }} </template>
             </el-table-column>
             <el-table-column label="ROI" width="80" align="right">
-              <template #default="{ row }"> {{ row.spend > 0 ? ((row.orders ?? Math.floor((row.clicks ?? 0) * 0.032)) * 85 / row.spend).toFixed(1) : '0.0' }}x </template>
+              <template #default="{ row }">
+                {{ roiText(row) }}
+              </template>
             </el-table-column>
           </el-table>
         </el-card>
@@ -128,6 +130,17 @@ const dashboardStore = useDashboardStore()
 
 function openGrafana() {
   window.open(getGrafanaDashboardUrl(GRAFANA_DASHBOARDS.realtimeOverview), '_blank')
+}
+
+// 订单 / ROI 只认接口返回的真实值。
+// 原来订单缺字段时回退成 Math.floor(clicks * 0.032)、ROI 再用这个编出来的订单算 ——
+// 于是「订单」和「ROI」两列在创意 stats 缺失时显示的是凭空生成的数字（看着像真的）。
+// 缺数据就显示 '-'，不猜。口径与报表页一致：客单价 85 元。
+const AVG_ORDER_VALUE = 85
+
+function roiText(row) {
+  if (!row?.spend || row.orders == null) return '-'
+  return (row.orders * AVG_ORDER_VALUE / row.spend).toFixed(1) + 'x'
 }
 
 // Unit selector for the crowd-size chart: auto / person / wan

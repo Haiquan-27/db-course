@@ -23,17 +23,25 @@
         <result property="ctr" column="ctr"/>
     </resultMap>
 
+    <sql id="campaignSelectColumns">
+            CAST(JSON_UNQUOTE(JSON_EXTRACT(IFNULL(ac.stats, '{}'), '$.impressions')) AS UNSIGNED) AS impressions,
+            CAST(JSON_UNQUOTE(JSON_EXTRACT(IFNULL(ac.stats, '{}'), '$.clicks')) AS UNSIGNED) AS clicks,
+            CAST(JSON_UNQUOTE(JSON_EXTRACT(IFNULL(ac.stats, '{}'), '$.orders')) AS UNSIGNED) AS orders,
+            CAST(JSON_UNQUOTE(JSON_EXTRACT(IFNULL(ac.stats, '{}'), '$.spend')) AS DECIMAL(12,2)) AS spend,
+            <!-- stats 里存的 ctr 是**小数**（clicks/impressions，如 0.0191），前端一律按
+                 「数值 + %」渲染。原样返回会让 1.91% 显示成 0.02%（报表页是 ×100 的真实百分比，
+                 同一活动两页差 100 倍）。这里统一换算成百分数，与 CampaignServiceImpl 的
+                 ctr = clicks * 100 / impressions 对齐。 -->
+            CAST(JSON_UNQUOTE(JSON_EXTRACT(IFNULL(ac.stats, '{}'), '$.ctr')) * 100 AS DECIMAL(6,2)) AS ctr
+    </sql>
+
     <select id="selectCampaignList" resultMap="campaignDTOMap">
         SELECT
             c.campaign_id, c.advertiser_id, a.name AS advertiser_name,
             c.ad_id, c.crowd_id, cm.name AS crowd_name,
             c.title, c.content_type, c.budget, c.status,
             c.start_time, c.end_time,
-            CAST(JSON_UNQUOTE(JSON_EXTRACT(IFNULL(ac.stats, '{}'), '$.impressions')) AS UNSIGNED) AS impressions,
-            CAST(JSON_UNQUOTE(JSON_EXTRACT(IFNULL(ac.stats, '{}'), '$.clicks')) AS UNSIGNED) AS clicks,
-            CAST(JSON_UNQUOTE(JSON_EXTRACT(IFNULL(ac.stats, '{}'), '$.orders')) AS UNSIGNED) AS orders,
-            CAST(JSON_UNQUOTE(JSON_EXTRACT(IFNULL(ac.stats, '{}'), '$.spend')) AS DECIMAL(12,2)) AS spend,
-            CAST(JSON_UNQUOTE(JSON_EXTRACT(IFNULL(ac.stats, '{}'), '$.ctr')) AS DECIMAL(6,2)) AS ctr
+            <include refid="campaignSelectColumns"/>
         FROM t_ad_campaign c
         LEFT JOIN t_advertiser a ON c.advertiser_id = a.advertiser_id
         LEFT JOIN t_crowd_meta cm ON c.crowd_id = cm.crowd_id
@@ -60,11 +68,7 @@
             c.ad_id, c.crowd_id, cm.name AS crowd_name,
             c.title, c.content_type, c.budget, c.status,
             c.start_time, c.end_time,
-            CAST(JSON_UNQUOTE(JSON_EXTRACT(IFNULL(ac.stats, '{}'), '$.impressions')) AS UNSIGNED) AS impressions,
-            CAST(JSON_UNQUOTE(JSON_EXTRACT(IFNULL(ac.stats, '{}'), '$.clicks')) AS UNSIGNED) AS clicks,
-            CAST(JSON_UNQUOTE(JSON_EXTRACT(IFNULL(ac.stats, '{}'), '$.orders')) AS UNSIGNED) AS orders,
-            CAST(JSON_UNQUOTE(JSON_EXTRACT(IFNULL(ac.stats, '{}'), '$.spend')) AS DECIMAL(12,2)) AS spend,
-            CAST(JSON_UNQUOTE(JSON_EXTRACT(IFNULL(ac.stats, '{}'), '$.ctr')) AS DECIMAL(6,2)) AS ctr
+            <include refid="campaignSelectColumns"/>
         FROM t_ad_campaign c
         LEFT JOIN t_advertiser a ON c.advertiser_id = a.advertiser_id
         LEFT JOIN t_crowd_meta cm ON c.crowd_id = cm.crowd_id

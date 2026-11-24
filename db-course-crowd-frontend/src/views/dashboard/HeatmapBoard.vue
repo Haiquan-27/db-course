@@ -276,9 +276,18 @@ function formatNumber(n) {
   return num.toLocaleString()
 }
 
+// 后端约定 endDate 是**开区间上界**（SQL 里是 dt < endDate），而日期选择器给的是包含式区间。
+// 直接透传会让"选到今天"这一天凭空消失（历史 bug：区间末日的点击/事件永远统计不到，
+// 只能靠把默认区间一路推到 today+7 来掩盖）。这里送上界的前一天。
+function toExclusiveEnd(end) {
+  const d = new Date(`${end}T00:00:00`)
+  d.setDate(d.getDate() + 1)
+  return localDate(d)
+}
+
 function getParams() {
   const [start, end] = dateRange.value.length === 2 ? dateRange.value : defaultRange()
-  return { startDate: start, endDate: end }
+  return { startDate: start, endDate: toExclusiveEnd(end) }
 }
 
 async function loadPageUrls() {

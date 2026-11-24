@@ -37,10 +37,17 @@
           AND event_type = 'page_view'
     </select>
 
+    <!-- Redis 不可用时的兜底：当前小时 t_track_stats_hourly 里 page_view 的 unique_devices。
+         原来这里查的是「今天 page_view 的去重设备数」，跟 selectActiveDeviceCount 是**同一条 SQL**
+         —— 于是「在线设备」和「活跃设备」永远显示同一个数字（看着像两个指标，其实一个）。
+         Redis HLL 的 key 也是按小时切的（track:online:<yyyyMMddHH>），口径本来就是"当前小时在线"，
+         这里对齐同一口径。注意：按 page_url 求和的去重设备会略微高估（同一设备访问多页会被多次计入），
+         它只是 Redis 挂掉时的近似值。 -->
     <select id="selectOnlineDeviceCount" resultType="long">
         SELECT COALESCE(SUM(unique_devices), 0)
-        FROM db_course_dining.t_track_stats_daily
+        FROM db_course_dining.t_track_stats_hourly
         WHERE dt = CURDATE()
+          AND stat_hour = HOUR(NOW())
           AND event_type = 'page_view'
     </select>
 
