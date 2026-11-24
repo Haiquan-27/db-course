@@ -36,9 +36,11 @@
 #   org.apache.hadoop.fs.impl.prefetch 整包剔除了；hadoop-aws-3.3.6 的
 #   S3AInputStreamStatistics / S3ACachingBlockManager 引用了该包（S3A 预读是 3.3.6
 #   才有的功能）。同 minor 但 ABI 不兼容 —— 实测：读 Kafka/算 shuffle 都正常，一写
-#   S3 就 NoClassDefFoundError: …/fs/impl/prefetch/PrefetchingStatistics。所以 init
-#   container 统一从内网 Nexus 取 hadoop-aws-3.3.4 + aws-java-sdk-bundle-1.12.262
-#   （后者是 hadoop-project-3.3.4.pom 钉的版本）。
+#   S3 才 NoClassDefFoundError: …/fs/impl/prefetch/PrefetchingStatistics。所以 init
+#   container 统一取 hadoop-aws-3.3.4 + aws-java-sdk-bundle-1.12.262（后者是
+#   hadoop-project-3.3.4.pom 钉的版本），两个 jar 已放在 s3a://db-course/jars/，
+#   优先从 S3 取、失败回退内网 Nexus —— 节点 g6 到不了 Nexus（curl: (7) No route
+#   to host），而同一个节点上用 hadoop CLI 从 S3 拉 410MB 是成功的。
 # =============================================================================
 apiVersion: v1
 kind: ConfigMap
@@ -217,20 +219,40 @@ spec:
       initContainers:
         - name: s3-aws-jars
           image: apache/hadoop:3.3.6
+          env:
+            - name: S3_ACCESS_KEY
+              valueFrom: { secretKeyRef: { name: db-course-secrets, key: s3-access-key } }
+            - name: S3_SECRET_KEY
+              valueFrom: { secretKeyRef: { name: db-course-secrets, key: s3-secret-key } }
           command:
             - sh
             - -c
             - |
               set -e
-              # 必须钉在 hadoop-aws-3.3.4（Spark 3.5 发行包的 shaded hadoop-client-runtime
-              # 就是 3.3.4）。理由见本文件头"hadoop-aws 版本"一节。
+              # hadoop-aws 必须钉 3.3.4（不能 3.3.6）：Spark 3.5 发行包带的是 shaded
+              # hadoop-client-runtime-3.3.4，它把 org.apache.hadoop.fs.impl.prefetch 整包剔除了；
+              # hadoop-aws-3.3.6 的 S3AInputStreamStatistics 引用了该包 → 一写 S3 就
+              # NoClassDefFoundError: …/fs/impl/prefetch/PrefetchingStatistics。
+              # 取包顺序：先 S3（每个节点都通），失败再回退内网 Nexus —— g6 到不了 Nexus
+              # （curl: (7) Failed connect to repo.bbt.sspu.edu.cn:80; No route to host），
+              # 而同一节点上 spark-dist 用 hadoop CLI 从 S3 拉 410MB 是成功的。
               NEXUS=http://repo.bbt.sspu.edu.cn/repository/maven-public
-              mkdir -p /s3jars
-              curl -fsSkL -o /s3jars/hadoop-aws-3.3.4.jar \
-                "$NEXUS/org/apache/hadoop/hadoop-aws/3.3.4/hadoop-aws-3.3.4.jar"
-              # aws-java-sdk-bundle 用 hadoop-3.3.4 钉的 1.12.262（hadoop-project-3.3.4.pom）
-              curl -fsSkL -o /s3jars/aws-java-sdk-bundle-1.12.262.jar \
-                "$NEXUS/com/amazonaws/aws-java-sdk-bundle/1.12.262/aws-java-sdk-bundle-1.12.262.jar"
+              mkdir -p /s3jars /tmp/s3cli
+              cat > /tmp/s3cli/core-site.xml <<XML
+              <?xml version="1.0"?>
+              <configuration>
+                <property><name>fs.s3a.endpoint</name><value>http://s3.bbt.sspu.edu.cn</value></property>
+                <property><name>fs.s3a.path.style.access</name><value>true</value></property>
+                <property><name>fs.s3a.connection.ssl.enabled</name><value>false</value></property>
+                <property><name>fs.s3a.access.key</name><value>${S3_ACCESS_KEY}</value></property>
+                <property><name>fs.s3a.secret.key</name><value>${S3_SECRET_KEY}</value></property>
+              </configuration>
+              XML
+              export HADOOP_CLASSPATH=/opt/hadoop/share/hadoop/tools/lib/*
+              hadoop --config /tmp/s3cli fs -copyToLocal -f s3a://db-course/jars/hadoop-aws-3.3.4.jar /s3jars/ \
+                || curl -fsSkL -o /s3jars/hadoop-aws-3.3.4.jar "$NEXUS/org/apache/hadoop/hadoop-aws/3.3.4/hadoop-aws-3.3.4.jar"
+              hadoop --config /tmp/s3cli fs -copyToLocal -f s3a://db-course/jars/aws-java-sdk-bundle-1.12.262.jar /s3jars/ \
+                || curl -fsSkL -o /s3jars/aws-java-sdk-bundle-1.12.262.jar "$NEXUS/com/amazonaws/aws-java-sdk-bundle/1.12.262/aws-java-sdk-bundle-1.12.262.jar"
               chmod 0644 /s3jars/*.jar
               ls -l /s3jars
           volumeMounts:
@@ -292,14 +314,17 @@ spec:
               value: "1"
             - name: PACKAGES
               value: org.apache.spark:spark-sql-kafka-0-10_2.13:3.5.6
-            # 整月 4500 万行，Kafka 侧只有 1 个分区（读阶段是单任务），
-            # 写侧（30 dt × 24 hour 分区）靠这几个 executor 并行
+            # 8 个 executor × 2 core = 8 并行任务，正好对齐 track-raw 的 8 个分区
+            # （写侧 30×24 个 dt/hour 分区也靠这 8 个槽位并行）。
+            # 注意别调大：命名空间 LimitRange 的 default limits 是 cpu=2 / memory=4Gi，
+            # Spark 只设 requests 不设 limits，一旦 --executor-cores>2 或 memory>4g，
+            # 建 executor pod 就会 422：requests cpu 4 > limit 2。
             - name: EXEC_INSTANCES
-              value: "4"
+              value: "8"
             - name: EXEC_CORES
-              value: "4"
+              value: "2"
             - name: EXEC_MEM
-              value: "8g"
+              value: "4g"
             - name: DRIVER_MEM
               value: "4g"
             - name: JOB_ARGS
@@ -391,20 +416,40 @@ spec:
       initContainers:
         - name: s3-aws-jars
           image: apache/hadoop:3.3.6
+          env:
+            - name: S3_ACCESS_KEY
+              valueFrom: { secretKeyRef: { name: db-course-secrets, key: s3-access-key } }
+            - name: S3_SECRET_KEY
+              valueFrom: { secretKeyRef: { name: db-course-secrets, key: s3-secret-key } }
           command:
             - sh
             - -c
             - |
               set -e
-              # 必须钉在 hadoop-aws-3.3.4（Spark 3.5 发行包的 shaded hadoop-client-runtime
-              # 就是 3.3.4）。理由见本文件头"hadoop-aws 版本"一节。
+              # hadoop-aws 必须钉 3.3.4（不能 3.3.6）：Spark 3.5 发行包带的是 shaded
+              # hadoop-client-runtime-3.3.4，它把 org.apache.hadoop.fs.impl.prefetch 整包剔除了；
+              # hadoop-aws-3.3.6 的 S3AInputStreamStatistics 引用了该包 → 一写 S3 就
+              # NoClassDefFoundError: …/fs/impl/prefetch/PrefetchingStatistics。
+              # 取包顺序：先 S3（每个节点都通），失败再回退内网 Nexus —— g6 到不了 Nexus
+              # （curl: (7) Failed connect to repo.bbt.sspu.edu.cn:80; No route to host），
+              # 而同一节点上 spark-dist 用 hadoop CLI 从 S3 拉 410MB 是成功的。
               NEXUS=http://repo.bbt.sspu.edu.cn/repository/maven-public
-              mkdir -p /s3jars
-              curl -fsSkL -o /s3jars/hadoop-aws-3.3.4.jar \
-                "$NEXUS/org/apache/hadoop/hadoop-aws/3.3.4/hadoop-aws-3.3.4.jar"
-              # aws-java-sdk-bundle 用 hadoop-3.3.4 钉的 1.12.262（hadoop-project-3.3.4.pom）
-              curl -fsSkL -o /s3jars/aws-java-sdk-bundle-1.12.262.jar \
-                "$NEXUS/com/amazonaws/aws-java-sdk-bundle/1.12.262/aws-java-sdk-bundle-1.12.262.jar"
+              mkdir -p /s3jars /tmp/s3cli
+              cat > /tmp/s3cli/core-site.xml <<XML
+              <?xml version="1.0"?>
+              <configuration>
+                <property><name>fs.s3a.endpoint</name><value>http://s3.bbt.sspu.edu.cn</value></property>
+                <property><name>fs.s3a.path.style.access</name><value>true</value></property>
+                <property><name>fs.s3a.connection.ssl.enabled</name><value>false</value></property>
+                <property><name>fs.s3a.access.key</name><value>${S3_ACCESS_KEY}</value></property>
+                <property><name>fs.s3a.secret.key</name><value>${S3_SECRET_KEY}</value></property>
+              </configuration>
+              XML
+              export HADOOP_CLASSPATH=/opt/hadoop/share/hadoop/tools/lib/*
+              hadoop --config /tmp/s3cli fs -copyToLocal -f s3a://db-course/jars/hadoop-aws-3.3.4.jar /s3jars/ \
+                || curl -fsSkL -o /s3jars/hadoop-aws-3.3.4.jar "$NEXUS/org/apache/hadoop/hadoop-aws/3.3.4/hadoop-aws-3.3.4.jar"
+              hadoop --config /tmp/s3cli fs -copyToLocal -f s3a://db-course/jars/aws-java-sdk-bundle-1.12.262.jar /s3jars/ \
+                || curl -fsSkL -o /s3jars/aws-java-sdk-bundle-1.12.262.jar "$NEXUS/com/amazonaws/aws-java-sdk-bundle/1.12.262/aws-java-sdk-bundle-1.12.262.jar"
               chmod 0644 /s3jars/*.jar
               ls -l /s3jars
           volumeMounts:
@@ -464,8 +509,11 @@ spec:
               value: "today"
             - name: DAYS
               value: "1"
-            # 整月 4500 万行，Kafka 侧只有 1 个分区（读阶段是单任务），
-            # 写侧（30 dt × 24 hour 分区）靠这几个 executor 并行
+            # 8 个 executor × 2 core = 8 并行任务，正好对齐 track-raw 的 8 个分区
+            # （写侧 30×24 个 dt/hour 分区也靠这 8 个槽位并行）。
+            # 注意别调大：命名空间 LimitRange 的 default limits 是 cpu=2 / memory=4Gi，
+            # Spark 只设 requests 不设 limits，一旦 --executor-cores>2 或 memory>4g，
+            # 建 executor pod 就会 422：requests cpu 4 > limit 2。
             - name: EXEC_INSTANCES
               value: "1"
             - name: EXEC_CORES
@@ -563,20 +611,40 @@ spec:
       initContainers:
         - name: s3-aws-jars
           image: apache/hadoop:3.3.6
+          env:
+            - name: S3_ACCESS_KEY
+              valueFrom: { secretKeyRef: { name: db-course-secrets, key: s3-access-key } }
+            - name: S3_SECRET_KEY
+              valueFrom: { secretKeyRef: { name: db-course-secrets, key: s3-secret-key } }
           command:
             - sh
             - -c
             - |
               set -e
-              # 必须钉在 hadoop-aws-3.3.4（Spark 3.5 发行包的 shaded hadoop-client-runtime
-              # 就是 3.3.4）。理由见本文件头"hadoop-aws 版本"一节。
+              # hadoop-aws 必须钉 3.3.4（不能 3.3.6）：Spark 3.5 发行包带的是 shaded
+              # hadoop-client-runtime-3.3.4，它把 org.apache.hadoop.fs.impl.prefetch 整包剔除了；
+              # hadoop-aws-3.3.6 的 S3AInputStreamStatistics 引用了该包 → 一写 S3 就
+              # NoClassDefFoundError: …/fs/impl/prefetch/PrefetchingStatistics。
+              # 取包顺序：先 S3（每个节点都通），失败再回退内网 Nexus —— g6 到不了 Nexus
+              # （curl: (7) Failed connect to repo.bbt.sspu.edu.cn:80; No route to host），
+              # 而同一节点上 spark-dist 用 hadoop CLI 从 S3 拉 410MB 是成功的。
               NEXUS=http://repo.bbt.sspu.edu.cn/repository/maven-public
-              mkdir -p /s3jars
-              curl -fsSkL -o /s3jars/hadoop-aws-3.3.4.jar \
-                "$NEXUS/org/apache/hadoop/hadoop-aws/3.3.4/hadoop-aws-3.3.4.jar"
-              # aws-java-sdk-bundle 用 hadoop-3.3.4 钉的 1.12.262（hadoop-project-3.3.4.pom）
-              curl -fsSkL -o /s3jars/aws-java-sdk-bundle-1.12.262.jar \
-                "$NEXUS/com/amazonaws/aws-java-sdk-bundle/1.12.262/aws-java-sdk-bundle-1.12.262.jar"
+              mkdir -p /s3jars /tmp/s3cli
+              cat > /tmp/s3cli/core-site.xml <<XML
+              <?xml version="1.0"?>
+              <configuration>
+                <property><name>fs.s3a.endpoint</name><value>http://s3.bbt.sspu.edu.cn</value></property>
+                <property><name>fs.s3a.path.style.access</name><value>true</value></property>
+                <property><name>fs.s3a.connection.ssl.enabled</name><value>false</value></property>
+                <property><name>fs.s3a.access.key</name><value>${S3_ACCESS_KEY}</value></property>
+                <property><name>fs.s3a.secret.key</name><value>${S3_SECRET_KEY}</value></property>
+              </configuration>
+              XML
+              export HADOOP_CLASSPATH=/opt/hadoop/share/hadoop/tools/lib/*
+              hadoop --config /tmp/s3cli fs -copyToLocal -f s3a://db-course/jars/hadoop-aws-3.3.4.jar /s3jars/ \
+                || curl -fsSkL -o /s3jars/hadoop-aws-3.3.4.jar "$NEXUS/org/apache/hadoop/hadoop-aws/3.3.4/hadoop-aws-3.3.4.jar"
+              hadoop --config /tmp/s3cli fs -copyToLocal -f s3a://db-course/jars/aws-java-sdk-bundle-1.12.262.jar /s3jars/ \
+                || curl -fsSkL -o /s3jars/aws-java-sdk-bundle-1.12.262.jar "$NEXUS/com/amazonaws/aws-java-sdk-bundle/1.12.262/aws-java-sdk-bundle-1.12.262.jar"
               chmod 0644 /s3jars/*.jar
               ls -l /s3jars
           volumeMounts:
@@ -724,20 +792,40 @@ spec:
       initContainers:
         - name: s3-aws-jars
           image: apache/hadoop:3.3.6
+          env:
+            - name: S3_ACCESS_KEY
+              valueFrom: { secretKeyRef: { name: db-course-secrets, key: s3-access-key } }
+            - name: S3_SECRET_KEY
+              valueFrom: { secretKeyRef: { name: db-course-secrets, key: s3-secret-key } }
           command:
             - sh
             - -c
             - |
               set -e
-              # 必须钉在 hadoop-aws-3.3.4（Spark 3.5 发行包的 shaded hadoop-client-runtime
-              # 就是 3.3.4）。理由见本文件头"hadoop-aws 版本"一节。
+              # hadoop-aws 必须钉 3.3.4（不能 3.3.6）：Spark 3.5 发行包带的是 shaded
+              # hadoop-client-runtime-3.3.4，它把 org.apache.hadoop.fs.impl.prefetch 整包剔除了；
+              # hadoop-aws-3.3.6 的 S3AInputStreamStatistics 引用了该包 → 一写 S3 就
+              # NoClassDefFoundError: …/fs/impl/prefetch/PrefetchingStatistics。
+              # 取包顺序：先 S3（每个节点都通），失败再回退内网 Nexus —— g6 到不了 Nexus
+              # （curl: (7) Failed connect to repo.bbt.sspu.edu.cn:80; No route to host），
+              # 而同一节点上 spark-dist 用 hadoop CLI 从 S3 拉 410MB 是成功的。
               NEXUS=http://repo.bbt.sspu.edu.cn/repository/maven-public
-              mkdir -p /s3jars
-              curl -fsSkL -o /s3jars/hadoop-aws-3.3.4.jar \
-                "$NEXUS/org/apache/hadoop/hadoop-aws/3.3.4/hadoop-aws-3.3.4.jar"
-              # aws-java-sdk-bundle 用 hadoop-3.3.4 钉的 1.12.262（hadoop-project-3.3.4.pom）
-              curl -fsSkL -o /s3jars/aws-java-sdk-bundle-1.12.262.jar \
-                "$NEXUS/com/amazonaws/aws-java-sdk-bundle/1.12.262/aws-java-sdk-bundle-1.12.262.jar"
+              mkdir -p /s3jars /tmp/s3cli
+              cat > /tmp/s3cli/core-site.xml <<XML
+              <?xml version="1.0"?>
+              <configuration>
+                <property><name>fs.s3a.endpoint</name><value>http://s3.bbt.sspu.edu.cn</value></property>
+                <property><name>fs.s3a.path.style.access</name><value>true</value></property>
+                <property><name>fs.s3a.connection.ssl.enabled</name><value>false</value></property>
+                <property><name>fs.s3a.access.key</name><value>${S3_ACCESS_KEY}</value></property>
+                <property><name>fs.s3a.secret.key</name><value>${S3_SECRET_KEY}</value></property>
+              </configuration>
+              XML
+              export HADOOP_CLASSPATH=/opt/hadoop/share/hadoop/tools/lib/*
+              hadoop --config /tmp/s3cli fs -copyToLocal -f s3a://db-course/jars/hadoop-aws-3.3.4.jar /s3jars/ \
+                || curl -fsSkL -o /s3jars/hadoop-aws-3.3.4.jar "$NEXUS/org/apache/hadoop/hadoop-aws/3.3.4/hadoop-aws-3.3.4.jar"
+              hadoop --config /tmp/s3cli fs -copyToLocal -f s3a://db-course/jars/aws-java-sdk-bundle-1.12.262.jar /s3jars/ \
+                || curl -fsSkL -o /s3jars/aws-java-sdk-bundle-1.12.262.jar "$NEXUS/com/amazonaws/aws-java-sdk-bundle/1.12.262/aws-java-sdk-bundle-1.12.262.jar"
               chmod 0644 /s3jars/*.jar
               ls -l /s3jars
           volumeMounts:
@@ -885,20 +973,40 @@ spec:
       initContainers:
         - name: s3-aws-jars
           image: apache/hadoop:3.3.6
+          env:
+            - name: S3_ACCESS_KEY
+              valueFrom: { secretKeyRef: { name: db-course-secrets, key: s3-access-key } }
+            - name: S3_SECRET_KEY
+              valueFrom: { secretKeyRef: { name: db-course-secrets, key: s3-secret-key } }
           command:
             - sh
             - -c
             - |
               set -e
-              # 必须钉在 hadoop-aws-3.3.4（Spark 3.5 发行包的 shaded hadoop-client-runtime
-              # 就是 3.3.4）。理由见本文件头"hadoop-aws 版本"一节。
+              # hadoop-aws 必须钉 3.3.4（不能 3.3.6）：Spark 3.5 发行包带的是 shaded
+              # hadoop-client-runtime-3.3.4，它把 org.apache.hadoop.fs.impl.prefetch 整包剔除了；
+              # hadoop-aws-3.3.6 的 S3AInputStreamStatistics 引用了该包 → 一写 S3 就
+              # NoClassDefFoundError: …/fs/impl/prefetch/PrefetchingStatistics。
+              # 取包顺序：先 S3（每个节点都通），失败再回退内网 Nexus —— g6 到不了 Nexus
+              # （curl: (7) Failed connect to repo.bbt.sspu.edu.cn:80; No route to host），
+              # 而同一节点上 spark-dist 用 hadoop CLI 从 S3 拉 410MB 是成功的。
               NEXUS=http://repo.bbt.sspu.edu.cn/repository/maven-public
-              mkdir -p /s3jars
-              curl -fsSkL -o /s3jars/hadoop-aws-3.3.4.jar \
-                "$NEXUS/org/apache/hadoop/hadoop-aws/3.3.4/hadoop-aws-3.3.4.jar"
-              # aws-java-sdk-bundle 用 hadoop-3.3.4 钉的 1.12.262（hadoop-project-3.3.4.pom）
-              curl -fsSkL -o /s3jars/aws-java-sdk-bundle-1.12.262.jar \
-                "$NEXUS/com/amazonaws/aws-java-sdk-bundle/1.12.262/aws-java-sdk-bundle-1.12.262.jar"
+              mkdir -p /s3jars /tmp/s3cli
+              cat > /tmp/s3cli/core-site.xml <<XML
+              <?xml version="1.0"?>
+              <configuration>
+                <property><name>fs.s3a.endpoint</name><value>http://s3.bbt.sspu.edu.cn</value></property>
+                <property><name>fs.s3a.path.style.access</name><value>true</value></property>
+                <property><name>fs.s3a.connection.ssl.enabled</name><value>false</value></property>
+                <property><name>fs.s3a.access.key</name><value>${S3_ACCESS_KEY}</value></property>
+                <property><name>fs.s3a.secret.key</name><value>${S3_SECRET_KEY}</value></property>
+              </configuration>
+              XML
+              export HADOOP_CLASSPATH=/opt/hadoop/share/hadoop/tools/lib/*
+              hadoop --config /tmp/s3cli fs -copyToLocal -f s3a://db-course/jars/hadoop-aws-3.3.4.jar /s3jars/ \
+                || curl -fsSkL -o /s3jars/hadoop-aws-3.3.4.jar "$NEXUS/org/apache/hadoop/hadoop-aws/3.3.4/hadoop-aws-3.3.4.jar"
+              hadoop --config /tmp/s3cli fs -copyToLocal -f s3a://db-course/jars/aws-java-sdk-bundle-1.12.262.jar /s3jars/ \
+                || curl -fsSkL -o /s3jars/aws-java-sdk-bundle-1.12.262.jar "$NEXUS/com/amazonaws/aws-java-sdk-bundle/1.12.262/aws-java-sdk-bundle-1.12.262.jar"
               chmod 0644 /s3jars/*.jar
               ls -l /s3jars
           volumeMounts:
