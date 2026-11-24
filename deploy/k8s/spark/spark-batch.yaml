@@ -200,6 +200,11 @@ data:
         --conf spark.hadoop.fs.s3a.impl=org.apache.hadoop.fs.s3a.S3AFileSystem \
         --conf spark.hadoop.fs.s3a.multiobjectdelete.enable=false \
         --conf spark.hadoop.hive.metastore.uris=thrift://hive-metastore-svc:9083 \
+        # metastore 客户端重试：多分片并发时 HMS 的 Thrift 连接会断
+        # （实测 TTransportException: Cannot write to null outputStream 出现在
+        # InsertIntoHadoopFsRelationCommand.run → listPartitions），该条 INSERT 中止 → 那天 0 行。
+        --conf spark.hadoop.hive.metastore.failure.retries=5 \
+        --conf spark.hadoop.hive.metastore.client.connect.retry.delay=2 \
         --conf spark.hadoop.hbase.zookeeper.quorum=hbase-master-svc:2181 \
         --conf spark.hadoop.zookeeper.znode.parent=/hbase \
         --conf spark.sql.catalogImplementation=hive \
