@@ -1156,12 +1156,15 @@ spec:
             # 分片：run-batch.sh 用 JOB_COMPLETION_INDEX*SHARD_DAYS 偏移起算
             - name: SHARD_DAYS
               value: "10"
-            # 配额约束：ns-bbt-quota 的 limits.cpu 上限 128，基础服务常年占 ~63，
+            # 配额约束：ns-bbt-quota 的 limits.cpu 上限 128，基础服务常年占 ~53，
             # 3 分片各开 8 个 executor（每个 limits.cpu=4）会直接被 quota 403
             # （exceeded quota: limits.cpu=4, used=127, limited=128），executor 建不出来，
-            # driver 只会无限重试新的 exec-N。3 分片 × 3 executor × 4 核 + 3 driver × 4 = 48。
+            # driver 只会无限重试新的 exec-N。
+            # 3 分片 × 4 executor × 4 核 + 3 driver × 4 = 60，留 ~15 的余量：
+            # HBase 写入改成 executor 并行（见 CrowdComputeJob.writeToHBase）后，
+            # 每天的墙钟时间由"executor 核数"决定，所以这里从 3 提到 4。
             - name: EXEC_INSTANCES
-              value: "3"
+              value: "4"
             - name: EXEC_CORES
               value: "4"
             - name: EXEC_MEM
@@ -1173,6 +1176,7 @@ spec:
                 --hbase-namespace crowd --hbase-table crowd_packet
                 --hbase-zookeeper-quorum hbase-master-svc:2181
                 --zookeeper-znode-parent /hbase
+
                 --mysql-url jdbc:mysql://mysql-svc:3306/db_course_crowd?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Shanghai
                 --mysql-user root --mysql-password root
                 --hive-db dws --ads-db ads
