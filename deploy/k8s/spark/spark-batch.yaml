@@ -1043,13 +1043,16 @@ metadata:
     app: spark-job
     job: crowd-compute-month
 spec:
-  # 30 天切 3 片并行（每片 10 天）。三份清单必须用同样的切法，
-  # 否则标签作业会去读别人那段的 dwd 分区。
+  # 30 天切 5 片并行（每片 6 天）。
+  # 为什么不是"少分片 + 多 executor"：本作业每天的成本主要由**串行**步骤决定
+  # （38 个人群包的 MySQL t_crowd_user 回填是 driver 上一条 DELETE+批量 INSERT 的循环，
+  # 见 CrowdComputeJob.backfillCrowdUsersToMysql），核数再多也不会让这一天变快；
+  # 墙钟只能靠"并行更多天"来压：5 片 × 6 天 ≈ 3 片 × 10 天的 0.6 倍。
+  # 分片必须按同样的规则切，否则标签作业会去读别人那段的 dwd 分区。
   completionMode: Indexed
-  completions: 3
-  parallelism: 3
+  completions: 5
+  parallelism: 5
   backoffLimit: 0
-  # HBase 逐日写入较慢（每天一张包表 + 多个人群包行），给足 6 小时
   activeDeadlineSeconds: 21600
   template:
     metadata:
@@ -1155,16 +1158,13 @@ spec:
               value: "30"
             # 分片：run-batch.sh 用 JOB_COMPLETION_INDEX*SHARD_DAYS 偏移起算
             - name: SHARD_DAYS
-              value: "10"
+              value: "6"
             # 配额约束：ns-bbt-quota 的 limits.cpu 上限 128，基础服务常年占 ~53，
-            # 3 分片各开 8 个 executor（每个 limits.cpu=4）会直接被 quota 403
-            # （exceeded quota: limits.cpu=4, used=127, limited=128），executor 建不出来，
-            # driver 只会无限重试新的 exec-N。
-            # 3 分片 × 4 executor × 4 核 + 3 driver × 4 = 60，留 ~15 的余量：
-            # HBase 写入改成 executor 并行（见 CrowdComputeJob.writeToHBase）后，
-            # 每天的墙钟时间由"executor 核数"决定，所以这里从 3 提到 4。
+            # 分片数 × executor 数 × 4 核 + 分片数 × driver 核 要留在 128 以内，
+            # 否则 executor 建不出来被 403，而 Pending 的 executor 自己还占额度 → 自锁。
+            # 5 分片 × 2 executor × 4 核 + 5 driver × 2 = 50，总占用 ~103。
             - name: EXEC_INSTANCES
-              value: "4"
+              value: "2"
             - name: EXEC_CORES
               value: "4"
             - name: EXEC_MEM
@@ -1207,8 +1207,8 @@ spec:
             # （比值 6）**pod 根本创建不出来**，报
             # "memory max limit to request ratio per Container is 4"，
             # 而 Job 上只会显示 FailedCreate、pods 列表里可能连记录都没有。
-            requests: { cpu: "4", memory: 6Gi }
-            limits: { cpu: "4", memory: 12Gi }
+            requests: { cpu: "2", memory: 6Gi }
+            limits: { cpu: "2", memory: 12Gi }
       volumes:
         - name: app
           emptyDir: {}

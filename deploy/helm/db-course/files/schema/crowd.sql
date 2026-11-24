@@ -20,7 +20,14 @@ CREATE TABLE IF NOT EXISTS t_crowd_user (
     user_id VARCHAR(64) NOT NULL,
     device_id VARCHAR(64),
     tags VARCHAR(1024),
-    add_time DATETIME
+    add_time DATETIME,
+    -- 批作业每写一个人群包先 DELETE FROM t_crowd_user WHERE crowd_id = ?（重跑幂等），
+    -- 面板的"人群包明细"也是 WHERE crowd_id = ? ORDER BY user_id LIMIT/OFFSET。
+    -- 没有这个索引时每条 DELETE 都是全表扫描：实测 672 万行 / 38 个包 × ~3.5s ≈ 2 分钟/天，
+    -- 纯浪费（CrowdComputeJob 每天的墙钟里它一度是最大头）。
+    -- 只索引 crowd_id、不建 (crowd_id,user_id)：ORDER BY user_id 仍要 filesort，
+    -- 保留"MySQL 分页比 HBase 慢"这个教学对照。
+    KEY idx_crowd_id (crowd_id)
 );
 
 CREATE TABLE IF NOT EXISTS t_user_graph_edge (
