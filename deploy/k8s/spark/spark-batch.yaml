@@ -172,6 +172,15 @@ data:
       # 必须用 `bash <脚本>` 调用：run-driver.sh 来自 ConfigMap，挂进来是 0644，
       # 直接执行会 rc=126（Permission denied）。spark-crowd-compute.yaml 里那个
       # 单日 Job 也是这么调的。
+      # 两个坑的说明放在命令外面（**不能**写在 \ 续行的命令中间：bash 先合并续行、再识别注释，
+      # 夹在中间的 '#' 会把后半条命令整段注释掉，后面每个 --conf 都会变成独立命令 →
+      # 'run-batch.sh: line 151: --conf: command not found'，rc=127，作业全挂。实测确认过）：
+      #  1) deleteOnTermination=true：app 结束后 executor pod 立刻回收。原来 false，mysql-to-ods
+      #     跑完还留着 5 个 Running executor，在 ns-bbt-quota（limits.cpu 128）白占 20 核，下一批直接 403。
+      #  2) hive.metastore.failure.retries：多分片并发时 HMS 的 Thrift 连接会断
+      #     （TTransportException: Cannot write to null outputStream，出现在
+      #     InsertIntoHadoopFsRelationCommand.run → listPartitions），那条 INSERT 直接中止 →
+      #     当天写 0 行而作业仍记 OK（JobRunStatsWriter in=1352700 out=0）。默认只重试 1 次。
       /bin/bash /opt/sparkctl/run-driver.sh \
         --master k8s://https://kubernetes.default.svc \
         --deploy-mode client \
@@ -184,9 +193,6 @@ data:
         --conf spark.kubernetes.authenticate.executor.serviceAccountName=spark \
         --conf spark.kubernetes.executor.podTemplateFile=/opt/spark/podtemplate/executor.yaml \
         --conf spark.kubernetes.executor.podTemplateContainerName=spark-kubernetes-executor \
-        # deleteOnTermination=true：app 结束后 executor pod 立刻回收。
-      # 之前是 false，结果 mysql-to-ods 跑完还留着 5 个 Running 的 executor，
-      # 在 ns-bbt-quota（limits.cpu 128）里白占 20 个核，下一批作业直接 403。
       --conf spark.kubernetes.executor.deleteOnTermination=true \
         --conf spark.driver.extraClassPath=/s3jars/* \
         --conf spark.executor.extraClassPath=/s3jars/* \
@@ -200,9 +206,6 @@ data:
         --conf spark.hadoop.fs.s3a.impl=org.apache.hadoop.fs.s3a.S3AFileSystem \
         --conf spark.hadoop.fs.s3a.multiobjectdelete.enable=false \
         --conf spark.hadoop.hive.metastore.uris=thrift://hive-metastore-svc:9083 \
-        # metastore 客户端重试：多分片并发时 HMS 的 Thrift 连接会断
-        # （实测 TTransportException: Cannot write to null outputStream 出现在
-        # InsertIntoHadoopFsRelationCommand.run → listPartitions），该条 INSERT 中止 → 那天 0 行。
         --conf spark.hadoop.hive.metastore.failure.retries=5 \
         --conf spark.hadoop.hive.metastore.client.connect.retry.delay=2 \
         --conf spark.hadoop.hbase.zookeeper.quorum=hbase-master-svc:2181 \
