@@ -5,6 +5,15 @@
 #   kubectl apply -f deploy/k8s/offline-dataset-standard.yaml   # 先跑分片
 #   kubectl wait --for=condition=complete job/offline-dataset-standard -n advisor-bbt --timeout=8h
 #   kubectl apply -f deploy/k8s/offline-dataset-finalize.yaml   # 再收尾
+#
+# 为什么要收尾：8 个 pod 各按**自己那一片**的行数渲染 README/概览表，上传时互相覆盖，
+# 所以 S3 上那份 README 只描述 1/8 的数据；_manifest-part-NN.json 也是分散的 8 份。
+# 这一步把 8 份 manifest 取回来 merge 成 manifest.json，再按合并后的行数重渲染文档。
+#
+# 为什么是两个容器：merge/docs 是 node（data-generator 镜像里没有 hadoop），
+# 取/传文件是 hadoop（apache/hadoop:3.3.6 + 挂在 /tmp/s3conf 的 core-site.xml，
+# 与 spark 作业同一份）——和 gen/standard 两个 Job 同一套 sidecar 模式，
+# 中间靠 /work 上的标记文件握手。
 # =============================================================================
 apiVersion: batch/v1
 kind: Job
@@ -16,8 +25,9 @@ metadata:
     job: offline-dataset
     profile: finalize
 spec:
-  backoffLimit: 1
+  backoffLimit: 0
   activeDeadlineSeconds: 1800
+  ttlSecondsAfterFinished: 86400
   template:
     metadata:
       labels:
@@ -27,10 +37,42 @@ spec:
     spec:
       restartPolicy: Never
       containers:
+        # ── node：等分片 manifest 落在 /work/m，合并 + 重渲染文档 ──
         - name: finalize
           image: harbor.bbt.sspu.edu.cn/sspu/data-generator:latest
           imagePullPolicy: Always
           workingDir: /app
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              set -e
+              mkdir -p /work/m
+              echo "waiting for shard manifests to be fetched ..."
+              for i in $(seq 1 180); do [ -f /work/m/.fetched ] && break; sleep 10; done
+              [ -f /work/m/.fetched ] || { echo "s3cli never fetched the shard manifests"; exit 1; }
+              ls -l /work/m
+              node generate-dataset.js merge --root /work/m
+              node generate-dataset.js docs --out /work/m --manifest /work/m/manifest.json
+              # 上传标记：只有 merge + docs 都成功才创建，s3cli 等它
+              touch /work/m/.merged
+          env:
+            - name: TZ
+              value: "UTC"
+            - name: SEED
+              value: "42"
+          resources:
+            requests:
+              cpu: "200m"
+              memory: 512Mi
+            limits:
+              cpu: "1"
+              memory: 1Gi
+          volumeMounts:
+            - name: work
+              mountPath: /work
+        # ── hadoop：取回分片 manifest + 根级文档，然后把合并后的文档传上去 ──
+        - name: s3cli
+          image: apache/hadoop:3.3.6
           command: ["/bin/sh", "-c"]
           args:
             - |
@@ -40,20 +82,23 @@ spec:
               S3="hadoop --config /tmp/s3conf fs"
               mkdir -p /work/m
               echo "--- fetch shard manifests ---"
+              # 只有 manifest（KB 级）+ 根级文档，数据本体不下载
               $S3 -get -f "$DEST/_manifest-part-*.json" /work/m/ || true
-              ls -l /work/m
-              # 也取回各分片写的根级文档，好让 writeSplits/README 覆盖它们
               for f in README.md DATA_DICTIONARY.md COLUMN_MAPPING.md _SUCCESS; do
                 $S3 -get -f "$DEST/$f" /work/m/ || true
               done
-              node generate-dataset.js merge --root /work/m
-              node generate-dataset.js docs --out /work/m --manifest /work/m/manifest.json
+              ls -l /work/m
+              touch /work/m/.fetched
+              echo "waiting for merge + docs ..."
+              for i in $(seq 1 180); do [ -f /work/m/.merged ] && break; sleep 10; done
+              [ -f /work/m/.merged ] || { echo "merge/docs never finished"; exit 1; }
               echo "--- upload merged manifest + docs ---"
               for f in manifest.json README.md DATA_DICTIONARY.md COLUMN_MAPPING.md _SUCCESS; do
                 [ -f "/work/m/$f" ] && $S3 -put -f "/work/m/$f" "$DEST/"
               done
               [ -d /work/m/splits ] && $S3 -put -f /work/m/splits "$DEST/"
-              $S3 -ls "$DEST"
+              echo "--- finalised ---"
+              $S3 -ls "$DEST" | head -30
           env:
             - name: TZ
               value: "UTC"
