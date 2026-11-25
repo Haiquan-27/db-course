@@ -23,8 +23,16 @@
 #   - fs.s3a.multiobjectdelete.enable=false：rustfs 在 NFS 上，批量删除会 SlowDown。
 #   - magic committer：多分区写提交是瓶颈（实测 245s → 45s）。
 #   - spark.sql.session.timeZone=UTC：数据集全 UTC，不能落到 driver JVM 默认时区上。
-#   - catalogImplementation=inmemory：表只活在这次会话里，别往共享 Hive metastore
-#     里注册教学数据集的临时表（数据文件走显式 LOCATION，不需要 metastore）。
+#   - Hive 侧：**`spark.sql.catalogImplementation=inmemory` 在 spark-sql CLI 上是无效的** ——
+#     CLI（SparkSQLCLIDriver）自己会调 enableHiveSupport()，把 catalog 强制成 hive。
+#     实测证据：driver 里出现了 /metastore_db 与 /derby.log（内嵌 Derby），且日志有
+#     "Set by MetaStore UNKNOWN@<podIP>"，若真是 inmemory catalog 根本不会有这些。
+#     现在之所以没污染共享 metastore，纯粹是因为本 pod 没有 hive-site.xml，Derby 落在
+#     容器自己的可写层、随 pod 消失 —— 也就是说隔离是"撞上的"，不是"要来的"：哪天有人
+#     给这个 pod 挂上共享 hive-site.xml，parquet_users…parquet_events 就会静静注册进
+#     教学用的共享 metastore。所以下面用 spark.hadoop.* 把 Derby **显式钉**在 pod 的
+#     /tmp 里（spark.hadoop.* 优先于 hive-site.xml），让隔离变成有意为之。
+#     注：这不影响 Parquet 产物本身，改动只决定元数据落在哪儿。
 #
 # 规模：smoke 全量 1 分钟级；standard（70 万... 见 generate-dataset.js PROFILES，
 # 100 万用户/365 天、gzip ≈71 GB）约 1–2 小时，靠 EXEC_INSTANCES 调。
@@ -78,6 +86,12 @@ data:
       --conf spark.hadoop.fs.s3a.committer.magic.enabled=true \
       --conf spark.sql.session.timeZone=UTC \
       --conf spark.sql.catalogImplementation=inmemory \
+      --conf spark.sql.warehouse.dir=/tmp/warehouse \
+      --conf "spark.hadoop.javax.jdo.option.ConnectionURL=jdbc:derby:;databaseName=/tmp/metastore_db;create=true" \
+      --conf spark.hadoop.javax.jdo.option.ConnectionDriverName=org.apache.derby.jdbc.EmbeddedDriver \
+      --conf spark.hadoop.hive.metastore.warehouse.dir=/tmp/warehouse \
+      --conf spark.hadoop.datanucleus.autoCreateSchema=true \
+      --conf spark.hadoop.datanucleus.fixedDatastore=false \
       --conf spark.sql.cli.printHeader=false \
       --conf "spark.executor.instances=${EXEC_INSTANCES}" \
       --conf "spark.executor.cores=${EXEC_CORES}" \
