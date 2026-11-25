@@ -47,12 +47,15 @@
 #   requests 侧不紧张（requests.cpu 256 用 32；requests.memory 3Ti 用 112Gi）。
 #
 # 输出文件数（"把 partition 合并好"落在 lib/parquet.js 里，不在这份 manifest）：
-#   每条 INSERT 都带 /*+ REPARTITION(n) */ 提示，AQE 再按 256 MB 的目标把上游 partition
-#   合并成大文件。不加提示的话 `SELECT … FROM csv_view` 没有 exchange，写出的文件数
-#   会等于**读进来的 CSV 文件数**（每天 8 片 ⇒ 每天 8 个 ~25 MB 的 parquet），
-#   而 spark.sql.shuffle.partitions 对这种计划毫无作用。
-#   对应地还改了两个非默认开关：parallelismFirst=false（否则目标大小被无视，
-#   退化成朝 1 MB 合并）与 minPartitionNum=1（默认是集群并行度，会在 64 分区处停手）。
+#   每条 INSERT 的目标分区数由 lib/parquet.js 从 manifest 的字节数算出（files 目标
+#   256 MB），写成 /*+ COALESCE(n) */ 或 /*+ REPARTITION(n) */。
+#   不加提示的话 `SELECT … FROM csv_view` 没有 exchange，写出的文件数会等于**读进来的
+#   CSV 文件数**（每天 8 片 ⇒ 每天 8 个 parquet），而 spark.sql.shuffle.partitions 对这种
+#   计划毫无作用。AQE 那条路**实测无效**：advisoryPartitionSizeInBytes=256m +
+#   parallelismFirst=false + minPartitionNum=1 三个开关都被 driver 的 SET 回显确认生效，
+#   20,000 行的 users 仍写出 32 个 30 KB 文件，所以那三行 SET 已删掉，不再依赖 AQE。
+#   events 另按 ~8 GB/批 分天写入动态分区：一条 INSERT 一次的语句开销实测 40–70 s，
+#   365 天各写一条就是 6 小时纯开销（见 lib/parquet.js 的 EVENT_BATCH_BYTES）。
 #
 # 用法：
 #   kubectl apply -f deploy/k8s/dataset-parquet.yaml
