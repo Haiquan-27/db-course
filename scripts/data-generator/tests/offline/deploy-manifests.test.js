@@ -25,9 +25,22 @@ import { fileURLToPath } from 'node:url';
 import YAML from 'yaml';
 
 import { s3RootOf } from '../../lib/parquet.js';
+import { renderKaggleMetadata } from '../../lib/kaggle.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const MANIFEST_DIR = path.resolve(__dirname, '../../../../deploy/k8s');
+
+/**
+ * Just enough manifest to render `dataset-metadata.json`. The cross-check below only reads
+ * the description's file list, so the scale numbers here are placeholders — the real ones
+ * come from the dataset being published.
+ */
+const MANIFEST = {
+  days: { count: 30, start: '2026-10-26', end: '2026-11-24' },
+  users: { count: 20000 },
+  tables: { users: { rows: 20000 }, events: { rows: 2433000 } },
+  totals: { raw_bytes: 1.19e9 },
+};
 
 /** Every `.yaml`/`.yml` under a directory, recursively, in a stable order. */
 function yamlFiles(dir) {
@@ -267,5 +280,28 @@ test('every manifest points at the dataset root the generator writes to', () => 
     [...literalSeeds.keys()].filter((s) => s !== expectedSeed),
     [],
     `a literal seed other than ${expectedSeed} sends a job at a prefix no generator writes`
+  );
+});
+
+test('the Kaggle page promises exactly the directories the upload ships', () => {
+  // The upload's init container decides what readers actually get; the description in
+  // `dataset-metadata.json` decides what they expect. Nothing links the two, so they drift:
+  // `sample/` was advertised in the README's Files table and listed in the description while
+  // the fetch step copied `parquet/` and `splits/` only — a published dataset whose own
+  // documentation points at a directory that does not exist in it. (Same class as the merge
+  // bug that described 7 of the dataset's 8 shards.)
+  const file = path.join(MANIFEST_DIR, 'dataset-kaggle-upload.yaml');
+  const job = YAML.parse(fs.readFileSync(file, 'utf8'), { uniqueKeys: true });
+  const fetch = job.spec.template.spec.initContainers.find((c) => c.name === 'fetch');
+  const script = [fetch.command, fetch.args].flat().filter((x) => typeof x === 'string').join('\n');
+  const copied = new Set([...script.matchAll(/\$DEST\/([a-z_]+)/g)].map((m) => m[1]));
+  assert.ok(copied.size >= 2, `only found ${[...copied]} in the fetch step — did the parsing stop working?`);
+
+  const described = new Set(
+    [...renderKaggleMetadata(MANIFEST).description.matchAll(/`([a-z_]+)\//g)].map((m) => m[1])
+  );
+  assert.deepEqual(
+    [...copied].sort(), [...described].sort(),
+    `uploaded directories ${[...copied].sort()} vs advertised ${[...described].sort()}`
   );
 });

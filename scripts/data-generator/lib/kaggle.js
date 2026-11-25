@@ -76,6 +76,8 @@ export function renderKaggleMetadata(manifest, { owner = KAGGLE_OWNER } = {}) {
     '- `splits/` — `train.txt` / `test.txt`, one `YYYY-MM-DD` per line. The split is',
     '  temporal, never random: a user appears in both halves, which is what makes',
     '  next-order prediction a meaningful task.',
+    '- `sample/` — 1,000 uncompressed rows of every table, for a quick look without',
+    '  downloading the Parquet.',
     '',
     '### Timestamps and identifiers',
     '',

@@ -70,6 +70,15 @@ export function renderReadme(manifest, opts = {}) {
   lines.push('shards in part order reproduces the table. Event files are partitioned by day, so a');
   lines.push('range scan only touches the days it needs.');
   lines.push('');
+  lines.push('## Parquet form');
+  lines.push('');
+  lines.push('Every table above also exists as zstd Parquet under `parquet/`, and that is the copy');
+  lines.push('published to Kaggle — the paths in the quick start below are the CSV ones, so on Kaggle');
+  lines.push('read `parquet/<table>` instead. `parquet/events` is Hive-partitioned by `event_date`,');
+  lines.push('one directory per day, the same days as the CSV `dt=` partitions, and it prunes on them');
+  lines.push('the same way. `parquet.sql` (shipped alongside) rebuilds the whole Parquet form from the');
+  lines.push('CSVs: `spark-sql -f parquet.sql`.');
+  lines.push('');
   // The example uses the manifest's own paths: a single-shard run publishes
   // `users/users.csv.gz`, a sharded one `users/users-part-NN.csv.gz`, and an example
   // that hardcodes the wrong one wastes the reader's first five minutes.
@@ -104,6 +113,12 @@ export function renderReadme(manifest, opts = {}) {
   lines.push('');
   lines.push('> `user_id`, `phone` and every `*_id` are opaque strings — read them with an explicit');
   lines.push('> string dtype, otherwise pandas will turn `u_00000000002A`-style values into lossy numbers.');
+  lines.push('');
+  lines.push('```python');
+  lines.push('# Parquet form — same tables, no shard/part bookkeeping');
+  lines.push('users = pd.read_parquet("parquet/users")');
+  lines.push('events = pd.read_parquet("parquet/events")  # every day; pass filters=[...] to prune');
+  lines.push('```');
   lines.push('');
   lines.push('## Splits');
   lines.push('');

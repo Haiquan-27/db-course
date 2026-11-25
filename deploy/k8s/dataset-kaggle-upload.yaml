@@ -21,7 +21,8 @@
 # 上传什么（**只传 Parquet 形态 + 文档，不传几十 GB 的 gzip CSV**）：
 #   Kaggle 单数据集 200 GB、单文件也有上限，而 Parquet 形态本来就小一个量级；
 #   用户要的是"压缩过的、Spark 转好的 Parquet"，CSV 那侧留在 S3 上按需取。
-#   目录结构：根下若干文档 + `parquet/` + `splits/`。
+#   目录结构：根下若干文档 + `parquet/` + `splits/` + `sample/`（README 里那张
+#   Files 表写的就是这套结构，少传一个目录就是文档与产物对不上）。
 #
 # -r tar 而不是默认的 skip/zip：
 #   CLI 的 dir_mode 默认 `skip` = **静默丢掉所有子目录**（那样就只传上去几个 md，
@@ -83,7 +84,10 @@ spec:
               for f in dataset-metadata.json README.md DATA_DICTIONARY.md COLUMN_MAPPING.md manifest.json parquet.sql; do
                 $S3 -copyToLocal -f "$DEST/$f" "/work/ds/$f" || echo "!!! 缺 $f"
               done
+              # sample/ 也必须传：README 里那张 Files 表列了 `sample/*_head1000.csv`，
+              # 只传 parquet/splits 的话，读者按 README 去找会发现目录不存在。
               $S3 -copyToLocal -f "$DEST/splits" /work/ds/splits || true
+              $S3 -copyToLocal -f "$DEST/sample" /work/ds/sample || true
               echo "--- 本地清单 ---"
               du -sh /work/ds/* 2>/dev/null
               echo "parquet 文件数: $(find /work/ds/parquet -name '*.parquet' | wc -l)"
