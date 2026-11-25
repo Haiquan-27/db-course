@@ -42,6 +42,10 @@ spec:
           image: harbor.bbt.sspu.edu.cn/sspu/data-generator:latest
           imagePullPolicy: Always
           workingDir: /app
+          # 两个容器**都**写 /work/m，所以 uid 必须显式对齐（见 s3cli 那段的长注释）。
+          securityContext:
+            runAsUser: 0
+            runAsGroup: 0
           command: ["/bin/sh", "-c"]
           args:
             - |
@@ -73,6 +77,18 @@ spec:
         # ── hadoop：取回分片 manifest + 根级文档，然后把合并后的文档传上去 ──
         - name: s3cli
           image: apache/hadoop:3.3.6
+          # apache/hadoop:3.3.6 默认 uid 1000(hadoop)，而 /work 下这层目录是 node 容器
+          # （root）建的 —— 0755，hadoop 用户往里写就是 `Permission denied`：
+          #   get: /work/m/_manifest-part-00.json._COPYING_ (Permission denied)
+          #   touch: cannot touch '/work/m/.fetched': Permission denied
+          # 生成作业里的同名 sidecar 没这个毛病，因为它**只读** /work/out；这个收尾
+          # sidecar 必须往共享卷里写（分片清单要落下来给 node 合并），所以显式对齐到
+          # root，与 node 容器同 uid。（不靠 `chmod 777` 或 fsGroup：/work/m 是两个容器
+          # 启动**之后**才建的，kubelet 的 fsGroup 只管卷根，谁先建谁定 owner，会随机
+          # 失败。把 uid 钉死才是无竞态的。）
+          securityContext:
+            runAsUser: 0
+            runAsGroup: 0
           command: ["/bin/sh", "-c"]
           args:
             - |

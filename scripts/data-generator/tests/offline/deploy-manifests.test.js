@@ -151,6 +151,83 @@ test('a sharded job never lets every pod upload the same key', () => {
   assert.deepEqual(problems, [], `shared keys need a single writer, per-shard keys need all of them:\n  ${problems.join('\n  ')}`);
 });
 
+test('containers that write into one shared volume run as the same uid', () => {
+  // Two containers share an `emptyDir`, both write into it, and the images disagree about
+  // their default uid: `data-generator` runs as root, `apache/hadoop:3.3.6` runs as
+  // uid 1000(hadoop). Whoever creates a subdirectory first decides its owner and mode, so
+  // the other one gets `Permission denied` on every create — the v1 finalize Job died
+  // exactly this way, after the eight-shard generation it was there to finish:
+  //   get: /work/m/_manifest-part-00.json._COPYING_ (Permission denied)
+  //   touch: cannot touch '/work/m/.fetched': Permission denied
+  // Neither `fsGroup` nor a `chmod 777` fixes it: /work/m is created *after* both
+  // containers start, so kubelet's fsGroup pass (volume root only) never sees it, and the
+  // chmod races the first write. Pinning the uid does, which is what this demands.
+  //
+  // The image defaults are invisible to a manifest reader, so the check is not "the uids
+  // match the images" but the only statically decidable consequence: a writable volume
+  // with more than one writer must pin every writer to the same explicit `runAsUser`.
+  // Read-only sidecars (`-put` reading /work, `-ls`) don't count — the generation jobs
+  // pass on that basis alone.
+  const WRITE_CMD = /(^|\s)(mkdir|touch|tee|chmod|chown)\b|\s-(get|copyToLocal|moveFromLocal)\b|>>?[^&=]/;
+  const problems = [];
+  let shared = 0;
+  for (const file of yamlFiles(MANIFEST_DIR)) {
+    const rel = path.relative(MANIFEST_DIR, file);
+    for (const doc of YAML.parseAllDocuments(fs.readFileSync(file, 'utf8'), { uniqueKeys: true })) {
+      const job = doc.toJS();
+      const spec = job && job.spec && job.spec.template && job.spec.template.spec;
+      if (!spec) continue;
+      const readOnlyVolumes = new Set(
+        (spec.volumes || [])
+          .filter((v) => v.configMap || v.secret || v.projected || v.downwardAPI)
+          .map((v) => v.name)
+      );
+      const podUid = spec.securityContext && spec.securityContext.runAsUser;
+      // volume name → [{ container, mountPath, uid }]
+      const mounters = new Map();
+      for (const c of [...(spec.initContainers || []), ...(spec.containers || [])]) {
+        for (const m of c.volumeMounts || []) {
+          if (m.readOnly || readOnlyVolumes.has(m.name)) continue;
+          if (!mounters.has(m.name)) mounters.set(m.name, []);
+          mounters.get(m.name).push({
+            name: c.name,
+            mountPath: m.mountPath,
+            uid: (c.securityContext && c.securityContext.runAsUser) !== undefined
+              ? c.securityContext.runAsUser
+              : podUid,
+            script: [c.command, c.args]
+              .flat()
+              .filter((x) => typeof x === 'string')
+              .join('\n')
+              .split('\n')
+              .filter((l) => !/^\s*#/.test(l)) // the explanations name these very paths
+              .join('\n'),
+          });
+        }
+      }
+      for (const [volume, all] of mounters) {
+        if (all.length < 2) continue;
+        const writers = all.filter((m) =>
+          m.script.split('\n').some((line) => line.includes(m.mountPath) && !/\s-put\b/.test(line) && WRITE_CMD.test(line))
+        );
+        if (writers.length < 2) continue;
+        shared++;
+        const uids = new Set(writers.map((w) => w.uid));
+        const where = `${rel} ${job.metadata.name} volume ${volume} (${writers.map((w) => w.name).join(', ')})`;
+        if (uids.has(undefined)) {
+          problems.push(`${where}: ${writers.filter((w) => w.uid === undefined).map((w) => w.name).join(', ')} write it without pinning runAsUser`);
+        } else if (uids.size > 1) {
+          problems.push(`${where}: writers disagree on uid (${writers.map((w) => `${w.name}=${w.uid}`).join(', ')})`);
+        }
+      }
+    }
+  }
+  // The finalize Job is the one that must trip this. If the detector stops seeing it, the
+  // test has gone blind rather than the manifests having got safer.
+  assert.ok(shared > 0, 'no shared-volume writers detected — did the mount parsing stop working?');
+  assert.deepEqual(problems, [], `one volume, one uid:\n  ${problems.join('\n  ')}`);
+});
+
 test('every manifest points at the dataset root the generator writes to', () => {
   // Each job hard-codes its prefix three or four times (DEST, S3_ROOT, the source of a
   // `-copyToLocal`, the target of an `-ls`). They are compared as text here rather than
