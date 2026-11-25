@@ -29,6 +29,9 @@
     "realtime": "node realtime-generator.js",
     "browser-sim": "node browser-simulator.js",
     "validate": "node validate-data.js",
-    "test": "node --test"
+    "offline-dataset": "node generate-dataset.js",
+    "test": "TZ=UTC node --test",
+    "test:parity": "TZ=UTC node --test tests/parity/",
+    "test:offline": "TZ=UTC node --test tests/offline/"
   }
 }

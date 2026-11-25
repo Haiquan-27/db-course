@@ -1,0 +1,79 @@
+---
+# =============================================================================
+# 收尾：合并分片 manifest → manifest.json，并重渲染 README / 数据字典 / 划分文件
+# 8 个分片**都上传完成后**再 apply：
+#   kubectl apply -f deploy/k8s/offline-dataset-standard.yaml   # 先跑分片
+#   kubectl wait --for=condition=complete job/offline-dataset-standard -n advisor-bbt --timeout=8h
+#   kubectl apply -f deploy/k8s/offline-dataset-finalize.yaml   # 再收尾
+# =============================================================================
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: offline-dataset-finalize
+  namespace: advisor-bbt
+  labels:
+    app: data-generator
+    job: offline-dataset
+    profile: finalize
+spec:
+  backoffLimit: 1
+  activeDeadlineSeconds: 1800
+  template:
+    metadata:
+      labels:
+        app: data-generator
+        job: offline-dataset
+        profile: finalize
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: finalize
+          image: harbor.bbt.sspu.edu.cn/sspu/data-generator:latest
+          imagePullPolicy: Always
+          workingDir: /app
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              set -e
+              DEST="s3a://db-course/datasets/dining-user-behavior/v1/seed=${SEED}"
+              export HADOOP_CLASSPATH=/opt/hadoop/share/hadoop/tools/lib/*
+              S3="hadoop --config /tmp/s3conf fs"
+              mkdir -p /work/m
+              echo "--- fetch shard manifests ---"
+              $S3 -get -f "$DEST/_manifest-part-*.json" /work/m/ || true
+              ls -l /work/m
+              # 也取回各分片写的根级文档，好让 writeSplits/README 覆盖它们
+              for f in README.md DATA_DICTIONARY.md COLUMN_MAPPING.md _SUCCESS; do
+                $S3 -get -f "$DEST/$f" /work/m/ || true
+              done
+              node generate-dataset.js merge --root /work/m
+              node generate-dataset.js docs --out /work/m --manifest /work/m/manifest.json
+              echo "--- upload merged manifest + docs ---"
+              for f in manifest.json README.md DATA_DICTIONARY.md COLUMN_MAPPING.md _SUCCESS; do
+                [ -f "/work/m/$f" ] && $S3 -put -f "/work/m/$f" "$DEST/"
+              done
+              [ -d /work/m/splits ] && $S3 -put -f /work/m/splits "$DEST/"
+              $S3 -ls "$DEST"
+          env:
+            - name: TZ
+              value: "UTC"
+            - name: SEED
+              value: "42"
+          resources:
+            requests:
+              cpu: "200m"
+              memory: 512Mi
+            limits:
+              cpu: "1"
+              memory: 1Gi
+          volumeMounts:
+            - name: work
+              mountPath: /work
+            - name: s3conf
+              mountPath: /tmp/s3conf
+      volumes:
+        - name: work
+          emptyDir: {}
+        - name: s3conf
+          configMap:
+            name: spark-s3-conf

@@ -14,6 +14,9 @@ RUN apt-get update -qq && apt-get install -y -qq default-mysql-client > /dev/nul
 # Copy app code
 COPY *.js *.cjs ./
 
+# Shared algorithm layer (offline dataset generator + online simulators both use it)
+COPY lib/ ./lib/
+
 # Copy seed data
 COPY seed/ ./seed/
 

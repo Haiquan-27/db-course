@@ -15,6 +15,9 @@ RUN npm config set registry http://mirrors.bbt.sspu.edu.cn/repository/npm && \
 # Copy app code
 COPY scripts/data-generator/*.js scripts/data-generator/*.cjs ./
 
+# Shared algorithm layer (offline dataset generator + online simulators both use it)
+COPY scripts/data-generator/lib/ ./lib/
+
 # Copy seed data
 COPY scripts/data-generator/seed/ ./seed/
 

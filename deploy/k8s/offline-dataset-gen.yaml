@@ -1,0 +1,163 @@
+# =============================================================================
+# 离线公开数据集生成 —— dining-user-behavior v1（CSV，落 S3）
+# =============================================================================
+# 与 data-generator-month.yaml（走真实 HTTP 打生产端点）的区别：
+#   这条链路**不碰任何线上服务**，纯离线批量算：一台 pod 自己生成事件/订单/评价/
+#   广告行，直接写成本地 CSV（gzip），verify 通过后由 sidecar 上传 S3。
+#   因此 pod 不需要 Spark/410MB 发行包 —— 只要 data-generator 镜像（node），启动近瞬时。
+#
+# 为什么是 Indexed Job：
+#   分片单位是**用户区间 + 餐厅区间**（不是日期，日期维度每个分片都要覆盖，否则
+#   events/dt=* 会缺天）。每个 pod 拿到 JOB_COMPLETION_INDEX，用它算自己的
+#   --part-index；行内容 = f(seed, 实体索引)——**与进程、并发、别的分片无关**，
+#   所以某个 pod 挂了重跑它一个，产出与原来逐字节相同（tests/offline/dataset.test.js
+#   里 "a shard is a pure function of its own index" 就是钉这条）。
+#
+# 上传为什么用 sidecar 而不是 aws-sdk：
+#   镜像里没有 S3 客户端；集群已有的通道是 apache/hadoop:3.3.6 + 挂在
+#   /tmp/s3conf 的 core-site.xml（spark-s3-conf，与 spark 作业同一份）。generator
+#   跑完 touch /work/out/.generated，sidecar 轮询到标记再 hadoop fs -put，
+#   两边共享同一个 emptyDir。
+#
+# 规模（profile 见 generate-dataset.js 的 PROFILES）：
+#   smoke    : 2 万用户 / 30 天 / 1 分片        —— 分钟级，先跑它验整条链路
+#   standard : 100 万用户 / 365 天 / 8 分片     —— 事件 ≈2.15B 行、原始 ≈700 GB、gzip ≈71 GB
+#   full     : 1000 万用户 / 720 天 / 16 分片   —— gzip ≈1.3 TB（单独决策再用）
+#
+# 用法：
+#   kubectl apply -f deploy/k8s/offline-dataset-gen.yaml        # smoke（1 pod，分钟级）
+#   kubectl logs -f job/offline-dataset-smoke -n advisor-bbt
+#   # 确认 S3 上的数据无误后，再单独 apply standard（100 万用户/365 天，8 pod）：
+#   kubectl apply -f deploy/k8s/offline-dataset-standard.yaml
+#
+# 本文件**只有 smoke 一个 Job**：standard 拆到单独文件，避免一条 apply 就误触发
+# 700 GB 量级的长跑（它还会真往 S3 写）。
+#
+# 注意：
+#   - **TZ=UTC 必须设**：dt 分区、时间戳、manifest 都按 UTC 落；生成器启动时会
+#     requireUtc() 自检，非 UTC 直接退出（本机 UTC+8 跑出来的 dt 会与时间戳错位一天）。
+#   - backoffLimit: 0 —— 失败重跑会往 S3 覆盖同名文件（内容相同，但会掩盖真问题），
+#     失败就人工看日志后单独补那一段。
+#   - verify 在 pod 内先跑（校验 sha256 + 行数 + 抽样真实性），不过就不上传。
+# =============================================================================
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: offline-dataset-smoke
+  namespace: advisor-bbt
+  labels:
+    app: data-generator
+    job: offline-dataset
+    profile: smoke
+spec:
+  completionMode: Indexed
+  completions: 1
+  parallelism: 1
+  backoffLimit: 0
+  activeDeadlineSeconds: 3600
+  ttlSecondsAfterFinished: 86400
+  template:
+    metadata:
+      labels:
+        app: data-generator
+        job: offline-dataset
+        profile: smoke
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: generator
+          image: harbor.bbt.sspu.edu.cn/sspu/data-generator:latest
+          imagePullPolicy: Always
+          workingDir: /app
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              set -e
+              IDX="${JOB_COMPLETION_INDEX:-0}"
+              echo "shard ${IDX}/${SHARDS} profile=${PROFILE} seed=${SEED}"
+              node generate-dataset.js generate \
+                --profile "$PROFILE" \
+                --seed "$SEED" \
+                --part-index "$IDX" --part-count "$SHARDS" \
+                --out /work/out
+              if [ "$SHARDS" = "1" ]; then M=manifest.json; else M=_manifest-part-$(printf %02d "$IDX").json; fi
+              echo "--- verify ${M} ---"
+              node generate-dataset.js verify --root /work/out --manifest "$M"
+              # 上传标记：只有 verify 通过才会创建，sidecar 等它
+              touch /work/out/.generated
+          env:
+            - name: TZ
+              value: "UTC"
+            - name: PROFILE
+              value: "smoke"
+            - name: SHARDS
+              value: "1"
+            - name: SEED
+              value: "42"
+            - name: NODE_OPTIONS
+              value: "--max-old-space-size=3072"
+          resources:
+            requests:
+              cpu: "2"
+              memory: 3Gi
+            limits:
+              cpu: "4"
+              memory: 5Gi
+          volumeMounts:
+            - name: work
+              mountPath: /work
+        - name: s3cli
+          image: apache/hadoop:3.3.6
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              set -e
+              IDX="${JOB_COMPLETION_INDEX:-0}"
+              DEST="s3a://db-course/datasets/dining-user-behavior/v1/seed=${SEED}"
+              echo "waiting for /work/out/.generated ..."
+              for i in $(seq 1 3600); do [ -f /work/out/.generated ] && break; sleep 10; done
+              [ -f /work/out/.generated ] || { echo "generator never finished"; exit 1; }
+              export HADOOP_CLASSPATH=/opt/hadoop/share/hadoop/tools/lib/*
+              S3="hadoop --config /tmp/s3conf fs"
+              $S3 -mkdir -p "$DEST"
+              # 每张表一个目录（分片号在文件名里，多 pod 各写各的 part-NN.csv.gz）。
+              # 只上传本 pod 产出的东西：本地目录里只有自己的文件。
+              for d in users restaurants menu_items orders order_items reviews \
+                       ad_impressions ad_clicks events splits sample; do
+                if [ -d "/work/out/$d" ]; then
+                  echo "upload $d/"
+                  $S3 -put -f "/work/out/$d" "$DEST/"
+                fi
+              done
+              # 根级文档 + manifest + _SUCCESS
+              for f in /work/out/*.json /work/out/*.md /work/out/_SUCCESS; do
+                [ -f "$f" ] || continue
+                echo "upload $(basename "$f")"
+                $S3 -put -f "$f" "$DEST/"
+              done
+              echo "--- uploaded shard ${IDX} ---"
+              $S3 -ls "$DEST" | head -30
+          env:
+            - name: TZ
+              value: "UTC"
+            - name: SEED
+              value: "42"
+          resources:
+            requests:
+              cpu: "200m"
+              memory: 512Mi
+            limits:
+              cpu: "1"
+              memory: 1Gi
+          volumeMounts:
+            - name: work
+              mountPath: /work
+            - name: s3conf
+              mountPath: /tmp/s3conf
+      volumes:
+        - name: work
+          emptyDir: {}
+        - name: s3conf
+          configMap:
+            name: spark-s3-conf
+

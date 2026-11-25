@@ -1,0 +1,137 @@
+# =============================================================================
+# 离线数据集 standard 档 —— 100 万用户 / 365 天，8 分片 + 收尾
+# =============================================================================
+# 单独一个文件（不在 offline-dataset-gen.yaml 里），是故意的：一条
+#   kubectl apply -f deploy/k8s/offline-dataset-gen.yaml
+# 只能起 smoke；standard 要显式点这个文件才会跑。它会真往 S3 写 ≈71 GB（gzip）。
+#
+# 先决条件：
+#   1. smoke 已经跑通（S3 上数据的 verify 全 PASS）；
+#   2. advisor-bbt 的 ResourceQuota 够（8 pod × requests 2 CPU / 4Gi）；
+#   3. S3 有 ≈80 GB 空间（rustfs 桶 db-course）。
+#
+# 收尾（finalize，等所有分片上传完再 apply）：
+#   - 各分片各写一份 _manifest-part-NN.json，README 是各 pod 按**自己那一片**的行数
+#     渲染的，所以合并后要重渲染一次，否则公开的 README 只描述 1/8 的数据。
+#   - 下载的只是 manifest（KB 级）+ 重渲染的文档，不下载数据本体。
+# =============================================================================
+---
+# =============================================================================
+# standard 档：100 万用户 / 365 天，8 分片并行（≈45 分钟 + 上传）
+# 应用方式（避免误触发大任务）：单独 apply 这一段
+#   kubectl apply -f deploy/k8s/offline-dataset-gen.yaml        # smoke
+#   kubectl apply -f deploy/k8s/offline-dataset-standard.yaml   # （从本文件里拆出来）
+# =============================================================================
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: offline-dataset-standard
+  namespace: advisor-bbt
+  labels:
+    app: data-generator
+    job: offline-dataset
+    profile: standard
+spec:
+  completionMode: Indexed
+  completions: 8
+  parallelism: 8
+  backoffLimit: 0
+  activeDeadlineSeconds: 28800
+  ttlSecondsAfterFinished: 86400
+  template:
+    metadata:
+      labels:
+        app: data-generator
+        job: offline-dataset
+        profile: standard
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: generator
+          image: harbor.bbt.sspu.edu.cn/sspu/data-generator:latest
+          imagePullPolicy: Always
+          workingDir: /app
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              set -e
+              IDX="${JOB_COMPLETION_INDEX:-0}"
+              echo "shard ${IDX}/${SHARDS} profile=${PROFILE} seed=${SEED}"
+              node generate-dataset.js generate \
+                --profile "$PROFILE" \
+                --seed "$SEED" \
+                --part-index "$IDX" --part-count "$SHARDS" \
+                --out /work/out
+              if [ "$SHARDS" = "1" ]; then M=manifest.json; else M=_manifest-part-$(printf %02d "$IDX").json; fi
+              echo "--- verify ${M} ---"
+              node generate-dataset.js verify --root /work/out --manifest "$M"
+              touch /work/out/.generated
+          env:
+            - name: TZ
+              value: "UTC"
+            - name: PROFILE
+              value: "standard"
+            - name: SHARDS
+              value: "8"
+            - name: SEED
+              value: "42"
+            - name: NODE_OPTIONS
+              value: "--max-old-space-size=6144"
+          resources:
+            requests:
+              cpu: "2"
+              memory: 4Gi
+            limits:
+              cpu: "4"
+              memory: 8Gi
+          volumeMounts:
+            - name: work
+              mountPath: /work
+        - name: s3cli
+          image: apache/hadoop:3.3.6
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              set -e
+              IDX="${JOB_COMPLETION_INDEX:-0}"
+              DEST="s3a://db-course/datasets/dining-user-behavior/v1/seed=${SEED}"
+              for i in $(seq 1 7200); do [ -f /work/out/.generated ] && break; sleep 10; done
+              [ -f /work/out/.generated ] || { echo "generator never finished"; exit 1; }
+              export HADOOP_CLASSPATH=/opt/hadoop/share/hadoop/tools/lib/*
+              S3="hadoop --config /tmp/s3conf fs"
+              $S3 -mkdir -p "$DEST"
+              for d in users restaurants menu_items orders order_items reviews \
+                       ad_impressions ad_clicks events splits sample; do
+                if [ -d "/work/out/$d" ]; then
+                  echo "upload $d/"
+                  $S3 -put -f "/work/out/$d" "$DEST/"
+                fi
+              done
+              for f in /work/out/*.json /work/out/*.md /work/out/_SUCCESS; do
+                [ -f "$f" ] || continue
+                $S3 -put -f "$f" "$DEST/"
+              done
+              echo "--- uploaded shard ${IDX} ---"
+          env:
+            - name: TZ
+              value: "UTC"
+            - name: SEED
+              value: "42"
+          resources:
+            requests:
+              cpu: "200m"
+              memory: 512Mi
+            limits:
+              cpu: "1"
+              memory: 1Gi
+          volumeMounts:
+            - name: work
+              mountPath: /work
+            - name: s3conf
+              mountPath: /tmp/s3conf
+      volumes:
+        - name: work
+          emptyDir: {}
+        - name: s3conf
+          configMap:
+            name: spark-s3-conf

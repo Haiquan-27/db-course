@@ -154,6 +154,39 @@ backend-test:
     - if: $CI_COMMIT_BRANCH == "master"
     - if: $CI_MERGE_REQUEST_IID
 
+# ---------- data-generator 单元测试 + 确定性守门 ----------
+# 离线数据集生成器的算法都在 scripts/data-generator/lib/。两个门槛：
+#   1. lib/ 里不许出现裸 Math.random（默认参数 `rng = Math.random` 除外）——
+#      共享层一旦裸调随机数，同 seed 两次跑出的 sha256 就不一样，整个数据集不可复现。
+#   2. tests/parity 证明重构没改线上模拟器的行为；tests/offline 证明数据集本身的
+#      确定性、引用完整性、CSV 往返、模板图无死路。这些跑在秒级，不需要生成数据。
+data-generator-test:
+  stage: build
+  image: $NODE_IMAGE
+  before_script:
+    - npm config set registry http://mirrors.bbt.sspu.edu.cn/repository/npm
+  script:
+    - cd scripts/data-generator
+    - npm ci --omit=dev
+    # A *call* — `Math.random()` — is the problem; a bare reference (`rng = Math.random`)
+    # is the default-parameter form the shared layer is supposed to use. Comments are
+    # excluded so the rule can be documented in the very files it governs.
+    - |
+      bad=$(grep -rn "Math\.random(" lib/ | grep -vE ":[0-9]+: *(\*|//)" || true)
+      if [ -n "$bad" ]; then
+        echo "ERROR: scripts/data-generator/lib/ must not call Math.random() directly:"
+        echo "$bad"
+        echo "       Take a trailing 'rng = Math.random' parameter instead — a bare call"
+        echo "       makes the dataset non-reproducible for a given seed."
+        exit 1
+      fi
+    - TZ=UTC npm test
+  rules:
+    - if: $CI_COMMIT_BRANCH == "master"
+    - if: $CI_MERGE_REQUEST_IID
+      changes:
+        - scripts/data-generator/**/*
+
 # ---------- 前端: dining-frontend ----------
 dining-frontend-build:
   stage: build
