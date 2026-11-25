@@ -28,8 +28,8 @@
 #   而且不报错）。所以必须显式 `-r`。选 tar 而不是 zip：Parquet 本身已压缩，
 #   zip 只会白烧几十分钟 CPU 换来 0% 体积收益。
 #
-# 幂等：`create` 在 slug 已存在时会报 "already in use"，改动重传用 `version`。
-#   首次：MODE=create（默认）；之后：MODE=version 且给 MESSAGE。
+# 幂等：`create` 在 slug 已存在时会报 "already in use"，改动重传用 `version`（本文件
+#   现在就是 version —— 2026-11-25 首次 create 已成功）。
 #
 # 用法：
 #   kubectl apply -f deploy/k8s/dataset-kaggle-upload.yaml
@@ -187,10 +187,14 @@ spec:
               echo "--- 结果 ---"
               kaggle datasets list --mine --page-size 5 2>&1 | redact
           env:
+            # 2026-11-25 首次 `create` 已成功（slug 已占用，私有数据集已存在），所以这里
+            # 走 `version`：`create` 对已存在的 slug 会报 "already in use"。
+            # `--delete-old-versions` 让每次重建都只留最新一版，不会把上百 GB 的历史版本
+            # 一直堆在 Kaggle 上。要重新建库（换 slug）才把它改回 create。
             - name: MODE
-              value: "create"
+              value: "version"
             - name: MESSAGE
-              value: "initial upload"
+              value: "v1: Parquet rebuilt from the regenerated CSV dataset"
             # ── 为什么必须走代理 ──
             # kaggle 的签名上传 URL 打的是 **www.googleapis.com**
             # （kagglesdk/blobs 的 ApiStartBlobUploadRequest 返回 createUrl =

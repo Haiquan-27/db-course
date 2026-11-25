@@ -212,8 +212,10 @@ spec:
               export HADOOP_CLASSPATH=/opt/hadoop/share/hadoop/tools/lib/*
               S3="hadoop --config /tmp/s3conf fs"
               $S3 -copyToLocal -f "$S3_ROOT/parquet.sql" /app/parquet.sql
-              # 自己的 log4j2 配置：集群默认 appender 会往 Kafka 写
-              printf 'rootLogger.level=WARN\nrootLogger.appenderRef.console.ref=ConsoleAppender\nappender.console.name=ConsoleAppender\nappender.console.type=CONSOLE\nappender.console.layout.type=PatternLayout\nappender.console.layout.pattern=%%d{yy/MM/dd HH:MM:ss} %%p %%c{1}: %%m%%n\n' > /app/spark-log4j2.properties
+              # 自己的 log4j2 配置：集群默认 appender 会往 Kafka 写。
+              # 注意 `HH:mm:ss` 的小写 mm 才是分钟：写成 `HH:MM:ss` 会印出**月份**，
+              # driver 日志的"分钟"于是恒等于 11，读日志时没法判断先后（踩过一次）。
+              printf 'rootLogger.level=WARN\nrootLogger.appenderRef.console.ref=ConsoleAppender\nappender.console.name=ConsoleAppender\nappender.console.type=CONSOLE\nappender.console.layout.type=PatternLayout\nappender.console.layout.pattern=%%d{yy/MM/dd HH:mm:ss} %%p %%c{1}: %%m%%n\n' > /app/spark-log4j2.properties
               wc -l /app/parquet.sql
           volumeMounts:
             - name: app
