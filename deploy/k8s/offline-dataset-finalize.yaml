@@ -107,6 +107,11 @@ spec:
               mkdir -p /work/m
               echo "--- fetch shard manifests ---"
               # 只有 manifest（KB 级）+ 根级文档，数据本体不下载
+              # `-get` 的 glob 是 hadoop 侧展开的，实测有效（3 个 *.md 一次取回、逐个落进
+              # 目标目录）。同一个 glob 在 finalize 时若一个都没匹配（比如分片清单没传上去），
+              # hadoop 会以 `No such file or directory` **非零退出**，不会假装成功 —— 所以这里
+              # 的 `|| true` 不是在吞错误，而是让下面的 node 容器抛出更有信息量的那句
+              # "no _manifest-part-*.json under /work/m"。
               $S3 -get -f "$DEST/_manifest-part-*.json" /work/m/ || true
               for f in README.md DATA_DICTIONARY.md COLUMN_MAPPING.md _SUCCESS; do
                 $S3 -get -f "$DEST/$f" /work/m/ || true

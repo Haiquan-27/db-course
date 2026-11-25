@@ -653,6 +653,10 @@ function cmdMerge(opts) {
         }, file.path);
       }
     }
+    // First shard wins. That is not a merge but a copy, and it is correct only because
+    // the split day list is derived from `allDts` (the whole range) in every shard, so
+    // the per-shard `splits` objects are identical. Take them from `myDts` (a pod's own
+    // slice) and this line silently publishes a fraction of the days.
     for (const [k, v] of Object.entries(m.splits || {})) if (!merged.splits[k]) merged.splits[k] = v;
   }
   writeManifest(path.join(root, 'manifest.json'), merged);
