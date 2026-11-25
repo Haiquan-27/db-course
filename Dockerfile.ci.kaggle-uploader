@@ -18,7 +18,17 @@ FROM python:3.12-slim
 
 RUN pip install --no-cache-dir -i https://pypi.tuna.tsinghua.edu.cn/simple \
       "kaggle==2.2.5" \
+      "six==1.17.0" \
  && pip cache purge
+
+# 为什么显式装 six：kaggle 2.2.5 的生成代码 kaggle/models/upload_file.py 里有
+# `import six`，但它的 METADATA 并没有把 six 列为依赖，pip 也就不会装。后果不是某个
+# 冷门功能不可用，而是 `kaggle` 这个入口一加载就 ModuleNotFoundError：连
+# `kaggle --version` 都起不来，`datasets create|version` 更是在第一行就死 —— 而在此之前
+# fetch 侧已经把整份 Parquet（smoke 档 115MB）白搬了一趟。six 是纯 Python、无依赖，
+# 钉 1.17.0（它的最后一个版本）。
+# 已用探针在镜像内扫过 site-packages 的全部顶层 import：kaggle/kagglesdk 自身缺的只有
+# 这一个，其余命中都是 tqdm/jupytext/jsonschema/pip 里用不到的懒加载可选依赖。
 
 # CLI 会往 $HOME/.kaggle 写缓存；给个存在的目录，避免以 root 跑时告警
 ENV KAGGLE_CONFIG_DIR=/root/.kaggle
