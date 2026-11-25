@@ -95,6 +95,12 @@ spec:
               set -e
               DEST="s3a://db-course/datasets/dining-user-behavior/v1/seed=${SEED}"
               export HADOOP_CLASSPATH=/opt/hadoop/share/hadoop/tools/lib/*
+              # 这个镜像里的 java 是 **1.8.0_212**：不认识 cgroup，`hadoop fs` 的 JVM
+              # 按节点物理内存给自己开 30 GiB 堆（初始 2 GiB），而容器上限只有 1–4 GiB
+              # —— 传小文件侥幸没事、传大文件必被 OOMKilled(137)。把堆钉死：
+              #   HADOOP_CLIENT_OPTS="-Xmx512m -XX:+PrintFlagsFinal" → MaxHeapSize=512 MiB
+              # 实测记录见 offline-dataset-gen.yaml 文件头。
+              export HADOOP_CLIENT_OPTS="-Xms256m -Xmx1024m"
               # rustfs 在 NFS 上：批量删除（Overwrite 时先删后写）会 SlowDown，退化成逐个删。
               # 与 spark 作业里的 fs.s3a.multiobjectdelete.enable=false 同一个原因。
               S3="hadoop --config /tmp/s3conf fs -Dfs.s3a.multiobjectdelete.enable=false"
@@ -135,12 +141,15 @@ spec:
             - name: SEED
               value: "42"
           resources:
+            # 上限必须**大于**上面钉死的 1 GiB 堆（还要装 metaspace/direct/线程栈）：
+            # 堆 1 GiB 而上限也是 1 GiB 的话，容器会在堆用满之前先被 cgroup 杀掉。
+            # （finalize 那个 node 容器不需要这条：V8 认 cgroup，会自己按上限收敛。）
             requests:
               cpu: "200m"
               memory: 512Mi
             limits:
               cpu: "1"
-              memory: 1Gi
+              memory: 2Gi
           volumeMounts:
             - name: work
               mountPath: /work

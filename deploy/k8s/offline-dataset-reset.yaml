@@ -56,6 +56,12 @@ spec:
               set -e
               DEST="s3a://db-course/datasets/dining-user-behavior/v1/seed=${SEED}"
               export HADOOP_CLASSPATH=/opt/hadoop/share/hadoop/tools/lib/*
+              # 这个镜像里的 java 是 **1.8.0_212**：不认识 cgroup，`hadoop fs` 的 JVM
+              # 按节点物理内存给自己开 30 GiB 堆（初始 2 GiB），而容器上限只有 1–4 GiB
+              # —— 传小文件侥幸没事、传大文件必被 OOMKilled(137)。把堆钉死：
+              #   HADOOP_CLIENT_OPTS="-Xmx512m -XX:+PrintFlagsFinal" → MaxHeapSize=512 MiB
+              # 实测记录见 offline-dataset-gen.yaml 文件头。
+              export HADOOP_CLIENT_OPTS="-Xms256m -Xmx1024m"
               # rustfs 在 NFS 上：批量删除会 SlowDown，退化成逐个删（同 spark 作业里的
               # fs.s3a.multiobjectdelete.enable=false）。
               S3="hadoop --config /tmp/s3conf fs -Dfs.s3a.multiobjectdelete.enable=false"

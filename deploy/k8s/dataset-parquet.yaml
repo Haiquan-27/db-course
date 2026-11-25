@@ -154,7 +154,10 @@ spec:
               valueFrom: { secretKeyRef: { name: db-course-secrets, key: s3-access-key } }
             - name: S3_SECRET_KEY
               valueFrom: { secretKeyRef: { name: db-course-secrets, key: s3-secret-key } }
-          command: ["sh", "-c", "set -e; export HADOOP_CLASSPATH=/opt/hadoop/share/hadoop/tools/lib/*; hadoop --config /tmp/s3conf fs -copyToLocal -f s3a://db-course/spark/spark-3.5.9-bin-hadoop3-scala2.13.tgz /tmp/dist.tgz && tar -xzf /tmp/dist.tgz -C /opt/sparkdist && rm -f /tmp/dist.tgz"]
+          # HADOOP_CLIENT_OPTS：这个 410 MB 的发行包是**单个大文件**的 copyToLocal，
+          # 正是会把"JVM 按节点内存给自己开 30 GiB 堆"这个坑踩响的形状（镜像里是
+          # java 1.8.0_212，不认 cgroup；实测记录见 offline-dataset-gen.yaml 文件头）。
+          command: ["sh", "-c", "set -e; export HADOOP_CLASSPATH=/opt/hadoop/share/hadoop/tools/lib/*; export HADOOP_CLIENT_OPTS='-Xms256m -Xmx1024m'; hadoop --config /tmp/s3conf fs -copyToLocal -f s3a://db-course/spark/spark-3.5.9-bin-hadoop3-scala2.13.tgz /tmp/dist.tgz && tar -xzf /tmp/dist.tgz -C /opt/sparkdist && rm -f /tmp/dist.tgz"]
           volumeMounts:
             - name: sparkdist
               mountPath: /opt/sparkdist
@@ -181,6 +184,12 @@ spec:
               </configuration>
               XML
               export HADOOP_CLASSPATH=/opt/hadoop/share/hadoop/tools/lib/*
+              # 这个镜像里的 java 是 **1.8.0_212**：不认识 cgroup，`hadoop fs` 的 JVM
+              # 按节点物理内存给自己开 30 GiB 堆（初始 2 GiB），而容器上限只有 1–4 GiB
+              # —— 传小文件侥幸没事、传大文件必被 OOMKilled(137)。把堆钉死：
+              #   HADOOP_CLIENT_OPTS="-Xmx512m -XX:+PrintFlagsFinal" → MaxHeapSize=512 MiB
+              # 实测记录见 offline-dataset-gen.yaml 文件头。
+              export HADOOP_CLIENT_OPTS="-Xms256m -Xmx1024m"
               hadoop --config /tmp/s3cli fs -copyToLocal -f s3a://db-course/jars/hadoop-aws-3.3.4.jar /s3jars/ \
                 || curl -fsSkL -o /s3jars/hadoop-aws-3.3.4.jar "$NEXUS/org/apache/hadoop/hadoop-aws/3.3.4/hadoop-aws-3.3.4.jar"
               hadoop --config /tmp/s3cli fs -copyToLocal -f s3a://db-course/jars/aws-java-sdk-bundle-1.12.262.jar /s3jars/ \
@@ -213,6 +222,12 @@ spec:
             - |
               set -e
               export HADOOP_CLASSPATH=/opt/hadoop/share/hadoop/tools/lib/*
+              # 这个镜像里的 java 是 **1.8.0_212**：不认识 cgroup，`hadoop fs` 的 JVM
+              # 按节点物理内存给自己开 30 GiB 堆（初始 2 GiB），而容器上限只有 1–4 GiB
+              # —— 传小文件侥幸没事、传大文件必被 OOMKilled(137)。把堆钉死：
+              #   HADOOP_CLIENT_OPTS="-Xmx512m -XX:+PrintFlagsFinal" → MaxHeapSize=512 MiB
+              # 实测记录见 offline-dataset-gen.yaml 文件头。
+              export HADOOP_CLIENT_OPTS="-Xms256m -Xmx1024m"
               S3="hadoop --config /tmp/s3conf fs"
               $S3 -copyToLocal -f "$S3_ROOT/parquet.sql" /app/parquet.sql
               # 自己的 log4j2 配置：集群默认 appender 会往 Kafka 写。

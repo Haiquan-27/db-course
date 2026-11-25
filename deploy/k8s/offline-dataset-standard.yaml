@@ -66,11 +66,18 @@ spec:
               set -e
               IDX="${JOB_COMPLETION_INDEX:-0}"
               echo "shard ${IDX}/${SHARDS} profile=${PROFILE} seed=${SEED}"
-              node generate-dataset.js generate \
-                --profile "$PROFILE" \
-                --seed "$SEED" \
-                --part-index "$IDX" --part-count "$SHARDS" \
-                --out /work/out
+              if [ -f /work/out/.generated ]; then
+                # 容器被重启后续跑：emptyDir 在同 pod 的容器重启后依然存在，`.generated`
+                # 就是"这一片已经生成完"的凭据。没有这个判断的话，s3cli 那侧的一次 OOM
+                # 重启（restartPolicy: OnFailure）会把 3 小时的生成重做一遍。
+                echo "已存在 .generated，跳过生成（容器重启续跑）"
+              else
+                node generate-dataset.js generate \
+                  --profile "$PROFILE" \
+                  --seed "$SEED" \
+                  --part-index "$IDX" --part-count "$SHARDS" \
+                  --out /work/out
+              fi
               if [ "$SHARDS" = "1" ]; then M=manifest.json; else M=_manifest-part-$(printf %02d "$IDX").json; fi
               echo "--- verify ${M} ---"
               node generate-dataset.js verify --root /work/out --manifest "$M"
@@ -114,9 +121,21 @@ spec:
               for i in $(seq 1 7200); do [ -f /work/out/.generated ] && break; sleep 10; done
               [ -f /work/out/.generated ] || { echo "generator never finished"; exit 1; }
               export HADOOP_CLASSPATH=/opt/hadoop/share/hadoop/tools/lib/*
+              # 这个镜像里的 java 是 **1.8.0_212**：不认识 cgroup，`hadoop fs` 的 JVM
+              # 按节点物理内存给自己开 30 GiB 堆（初始 2 GiB），而容器上限只有 1–4 GiB
+              # —— 传小文件侥幸没事、传大文件必被 OOMKilled(137)。把堆钉死：
+              #   HADOOP_CLIENT_OPTS="-Xmx512m -XX:+PrintFlagsFinal" → MaxHeapSize=512 MiB
+              # 实测记录见 offline-dataset-gen.yaml 文件头。
+              export HADOOP_CLIENT_OPTS="-Xms256m -Xmx1024m"
               # rustfs 在 NFS 上：批量删除（Overwrite 时先删后写）会 SlowDown，退化成逐个删。
               # 与 spark 作业里的 fs.s3a.multiobjectdelete.enable=false 同一个原因。
-              S3="hadoop --config /tmp/s3conf fs -Dfs.s3a.multiobjectdelete.enable=false"
+              # fast.upload.buffer=disk 是顺手的保险（分块缓冲不占堆），**不是主因**：
+              # 真正的原因是上面 HADOOP_CLIENT_OPTS 那段 —— JVM 不认 cgroup、给自己开
+              # 30 GiB 堆。详见 offline-dataset-gen.yaml 文件头的实测记录。
+              S3="hadoop --config /tmp/s3conf fs \
+                -Dfs.s3a.multiobjectdelete.enable=false \
+                -Dfs.s3a.fast.upload.buffer=disk \
+                -Dfs.s3a.fast.upload.active.blocks=4"
               $S3 -mkdir -p "$DEST"
               for d in users restaurants menu_items orders order_items reviews \
                        ad_impressions ad_clicks events; do
@@ -162,12 +181,21 @@ spec:
             - name: SEED
               value: "42"
           resources:
+            # 为什么 s3cli 要 4Gi（原来 1Gi）—— 2026-11-25 实测的一次整份作业失败：
+            #   ad_impressions 在每个分片里是**一个约 1.7 GB 的文件**，`hadoop fs -put`
+            #   它时 s3cli 被 OOMKilled（exit 137）。机制不是"文件比上限大"，而是这个
+            #   镜像里的 java 1.8.0_212 **不认识 cgroup**：它按节点物理内存给自己开
+            #   30 GiB 的堆（初始就 2 GiB），容器那 1 GiB 是唯一真实约束，堆一长过线
+            #   就被内核杀掉；前面六张小表侥幸没长过线，smoke 档整份数据才 118 MB，
+            #   更暴露不了。
+            #   修法：堆钉死（HADOOP_CLIENT_OPTS，见上面的 s3cli 脚本）+ 上限留出
+            #   堆之外的余量（metaspace/direct/线程栈）。
             requests:
               cpu: "200m"
-              memory: 512Mi
+              memory: 1Gi
             limits:
               cpu: "1"
-              memory: 1Gi
+              memory: 4Gi
           volumeMounts:
             - name: work
               mountPath: /work
