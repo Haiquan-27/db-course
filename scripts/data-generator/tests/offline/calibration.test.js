@@ -12,47 +12,79 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { UserJourneyGenerator } from '../../lib/journey.js';
+import { coveredCities, loadAllSeedData } from '../../lib/geo.js';
+import { buildRestaurants, buildAds } from '../../lib/catalog.js';
+import { createDayContext, generateUserDay } from '../../lib/day.js';
 import { OFFLINE_JOURNEY_TEMPLATES } from '../../lib/markov.js';
-import { POWER_LAW_TIERS, JOURNEY_YIELD, activityOf, journeyCountFor } from '../../lib/user-profile.js';
+import { POWER_LAW_TIERS, JOURNEY_YIELD, activityOf, journeyCountFor, deriveUser, journeyProfile } from '../../lib/user-profile.js';
 import { RATING_BASE, pickRating } from '../../lib/reviews.js';
+import { dirtyPolicy } from '../../lib/dirty.js';
 import { makeRng, hashString, rngFor } from '../../lib/rng.js';
 
 const templates = OFFLINE_JOURNEY_TEMPLATES.journeys;
 const SEED = 20261125;
+const DT = '2026-01-01';
 
-/** Walk one journey per sample with the real generator and return the event counts. */
-function measureYield(samples = 4000) {
-  const gen = new UserJourneyGenerator(
-    { templates, restaurants: [], cities: [], mealWeights: [], priceSensitivity: new Map() },
-    { deterministicTime: true, exposeState: true }
-  );
-  const user = { city: '上海', cuisinePrefs: { 火锅: 0.4, 川菜: 0.3 }, priceLevel: 3 };
-  const per = new Map();
-  let total = 0;
-  for (let i = 0; i < samples; i++) {
-    const t = templates[i % templates.length];
-    const events = gen.walkMarkovChain(t, user, i, new Date(Date.UTC(2026, 0, 1)), rngFor(SEED, 'calib', i));
-    total += events.length;
-    per.set(t.name, (per.get(t.name) || 0) + events.length);
+/**
+ * `generateUserDay` writes rows through a sink; the counters it returns are what the
+ * measurement needs, so the rows themselves go nowhere.
+ */
+const NULL_SINK = Object.fromEntries(
+  ['event', 'order', 'orderItem', 'review', 'impression', 'click'].map((m) => [m, () => {}])
+);
+
+/**
+ * Walk real user-days and count the events they actually produce.
+ *
+ * This goes through `generateUserDay` rather than calling `walkMarkovChain` directly.
+ * An earlier version of this test called the walk with `(template, user, i, date, rng)`
+ * — the real signature is `(template, profile, restaurant, date, mealType, mealHour)`,
+ * so it was passing a number where a restaurant belongs and never set `generator.rng`
+ * (which is what `day.js` does at line ~172). The draws then fell through to the
+ * `Math.random` default: the measurement wandered between runs (6.70 … 6.84) and
+ * measured a code path the generator never takes.
+ *
+ * @param {number} [users] - How many user-days to walk.
+ * @returns {{events: number, journeys: number, yield: number, counters: object}} Totals.
+ */
+function measureYield(users = 1500) {
+  const seedData = loadAllSeedData();
+  const restaurants = buildRestaurants({ seed: SEED, scale: 1, geo: seedData.geo, seeds: seedData.restaurantSeeds, ratingMissing: 0.035 });
+  const { campaigns } = buildAds({ seed: SEED, restaurants, chains: seedData.restaurantSeeds.chains, totalDays: 30 });
+  const ctx = createDayContext({ seed: SEED, seedData, restaurants, campaigns, policy: dirtyPolicy('realistic'), totalDays: 30 });
+  const date = new Date(Date.UTC(2026, 0, 1));
+
+  // Users must be drawn from cities that actually have restaurants, exactly as the CLI
+  // does it: a user in a city with an empty pool produces no journeys at all. Skipping
+  // this drops ~40% of users and makes the measured yield look far too low.
+  const { cityWeights, totalCityWeight } = coveredCities(restaurants, seedData.geo);
+
+  let events = 0;
+  let journeys = 0;
+  const counters = { orders: 0, reviews: 0, impressions: 0, clicks: 0 };
+  for (let i = 0; i < users; i++) {
+    const user = deriveUser({ seed: SEED, index: i, seedData, datasetStartMs: date.getTime(), totalDays: 30, restaurantCount: restaurants.length, cityWeights, totalCityWeight });
+    journeys += journeyCountFor(rngFor(SEED, 'journey', DT, i), user.eventsPerDay);
+    const out = generateUserDay(ctx, { user, profile: journeyProfile(user), date, dt: DT, dayIdx: 0, isRecentDay: false, sink: NULL_SINK });
+    events += out.events;
+    for (const k of Object.keys(counters)) counters[k] += out[k];
   }
-  return { mean: total / samples, per, samples };
+  return { events, journeys, yield: events / journeys, counters, users };
 }
 
 test('JOURNEY_YIELD matches the template set', () => {
-  const { mean, per, samples } = measureYield();
-  const detail = [...per].map(([n, s]) => `${n}=${(s / (samples / templates.length)).toFixed(2)}`).join(' ');
+  const { yield: measured, events, journeys } = measureYield();
   assert.ok(
-    Math.abs(mean - JOURNEY_YIELD) < 0.15,
-    `JOURNEY_YIELD is ${JOURNEY_YIELD} but the templates average ${mean.toFixed(3)} events/journey (${detail})`
+    Math.abs(measured - JOURNEY_YIELD) < 0.15,
+    `JOURNEY_YIELD is ${JOURNEY_YIELD} but ${events} events over ${journeys} journeys average ${measured.toFixed(3)} events/journey`
   );
 });
 
 test('a journey averages fewer events than the 15-step cap', () => {
   // The cap is what silently truncates long journeys; if the mean creeps towards it the
   // template set has grown too many detours.
-  const { mean } = measureYield();
-  assert.ok(mean < 10, `mean journey length ${mean.toFixed(2)} is close to the 15-step cap`);
+  const { yield: measured } = measureYield(400);
+  assert.ok(measured < 10, `mean journey length ${measured.toFixed(2)} is close to the 15-step cap`);
 });
 
 test('activity tiers follow the power law and are hash-assigned', () => {

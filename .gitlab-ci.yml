@@ -387,6 +387,23 @@ data-generator-image:
         --destination=${REGISTRY}/data-generator:latest
   rules: *package-rules
 
+# ---------- kaggle-uploader 镜像 (离线数据集 → Kaggle) ----------
+# 集群里没有 kaggle CLI，上传又要从集群内发起（见 Dockerfile.ci.kaggle-uploader）。
+kaggle-uploader-image:
+  stage: package
+  image:
+    name: $KANIKO_IMAGE
+    entrypoint: [""]
+  extends: .kaniko_harbor_auth
+  script:
+    - /kaniko/executor
+        --skip-tls-verify
+        --context=${CI_PROJECT_DIR}
+        --dockerfile=Dockerfile.ci.kaggle-uploader
+        --destination=${REGISTRY}/kaggle-uploader:${CI_COMMIT_TAG:-$CI_COMMIT_SHORT_SHA}
+        --destination=${REGISTRY}/kaggle-uploader:latest
+  rules: *package-rules
+
 # ---------- openresty-prometheus 基础镜像 (frontend/assets 共享, lua-resty-prometheus) ----------
 # frontend (Dockerfile.ci.*) 与 assets-server (helm) FROM ${REGISTRY}/openresty-prometheus:latest。
 # 用 --context=deploy/openresty 子目录构建（避开根 .dockerignore 排除 deploy/）。

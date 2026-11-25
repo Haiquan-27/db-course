@@ -1,0 +1,144 @@
+# =============================================================================
+# 把离线数据集推到 Kaggle —— dining-user-behavior v1
+# =============================================================================
+# 前提：
+#   1. S3 上已有 `/parquet`（由 deploy/k8s/dataset-parquet.yaml 生成）；
+#   2. Secret `kaggle-credentials`（key `access_token`，KGAT_ 开头的 token）。
+#      创建方式（token 不进仓库、不进镜像、不进本文件的字面量）：
+#        kubectl -n advisor-bbt create secret generic kaggle-credentials \
+#          --from-file=access_token=$HOME/.kaggle/access_token
+#
+# 为什么在集群里跑：数据在集群的 S3 上，几十 GB。在本地跑要么先把数据拉下来，
+# 要么让上传占满自己的上行带宽。集群到 kaggle.com 是通的（已实测 /api/v1/hello 200），
+# 出网走的就是 pod 默认网关。
+#
+# 上传什么（**只传 Parquet 形态 + 文档，不传 71 GB 的 gzip CSV**）：
+#   Kaggle 单数据集 200 GB、单文件也有上限，而 Parquet 形态本来就小一个量级；
+#   用户要的是"压缩过的、Spark 转好的 Parquet"，CSV 那侧留在 S3 上按需取。
+#   目录结构：根下若干文档 + `parquet/` + `splits/`。
+#
+# -r tar 而不是默认的 skip/zip：
+#   CLI 的 dir_mode 默认 `skip` = **静默丢掉所有子目录**（那样就只传上去几个 md，
+#   而且不报错）。所以必须显式 `-r`。选 tar 而不是 zip：Parquet 本身已压缩，
+#   zip 只会白烧几十分钟 CPU 换来 0% 体积收益。
+#
+# 幂等：`create` 在 slug 已存在时会报 "already in use"，改动重传用 `version`。
+#   首次：MODE=create（默认）；之后：MODE=version 且给 MESSAGE。
+#
+# 用法：
+#   kubectl apply -f deploy/k8s/dataset-kaggle-upload.yaml
+#   kubectl logs -f job/dataset-kaggle-upload -n advisor-bbt
+# 重跑前先删：kubectl delete job dataset-kaggle-upload -n advisor-bbt
+# =============================================================================
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: dataset-kaggle-upload
+  namespace: advisor-bbt
+  labels:
+    app: dataset-publish
+    job: kaggle-upload
+spec:
+  backoffLimit: 0
+  # 12 小时：上传是长尾任务（外网带宽），超时说明链路有问题而不是"还差一点"
+  activeDeadlineSeconds: 43200
+  ttlSecondsAfterFinished: 86400
+  template:
+    metadata:
+      labels:
+        app: dataset-publish
+        job: kaggle-upload
+    spec:
+      restartPolicy: Never
+      initContainers:
+        # S3 → 本地 /work/ds（tar 归档要落在同一块盘上，这里给 100Gi）
+        - name: fetch
+          image: apache/hadoop:3.3.6
+          # spark-s3-conf 用 ${env.S3_ACCESS_KEY} 取凭据：容器必须提供这两个变量，
+          # 否则 hadoop --config /tmp/s3conf 一上来就是 403 Forbidden。
+          env:
+            - name: S3_ACCESS_KEY
+              valueFrom: { secretKeyRef: { name: db-course-secrets, key: s3-access-key } }
+            - name: S3_SECRET_KEY
+              valueFrom: { secretKeyRef: { name: db-course-secrets, key: s3-secret-key } }
+          command:
+            - sh
+            - -c
+            - |
+              set -e
+              export HADOOP_CLASSPATH=/opt/hadoop/share/hadoop/tools/lib/*
+              S3="hadoop --config /tmp/s3conf fs"
+              mkdir -p /work/ds
+              echo "--- parquet ---"
+              $S3 -copyToLocal -f "$DEST/parquet" /work/ds/parquet
+              echo "--- docs ---"
+              for f in dataset-metadata.json README.md DATA_DICTIONARY.md COLUMN_MAPPING.md manifest.json parquet.sql; do
+                $S3 -copyToLocal -f "$DEST/$f" "/work/ds/$f" || echo "!!! 缺 $f"
+              done
+              $S3 -copyToLocal -f "$DEST/splits" /work/ds/splits || true
+              echo "--- 本地清单 ---"
+              du -sh /work/ds/* 2>/dev/null
+              echo "parquet 文件数: $(find /work/ds/parquet -name '*.parquet' | wc -l)"
+          env:
+            - name: DEST
+              value: "s3a://db-course/datasets/dining-user-behavior/v1/seed=42"
+          volumeMounts:
+            - name: work
+              mountPath: /work
+            - name: s3conf
+              mountPath: /tmp/s3conf
+          resources:
+            requests: { cpu: "500m", memory: 1Gi }
+            limits: { cpu: "2", memory: 2Gi }
+      containers:
+        - name: upload
+          image: harbor.bbt.sspu.edu.cn/sspu/kaggle-uploader:latest
+          imagePullPolicy: Always
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              set -e
+              cd /work/ds
+              echo "--- kaggle cli ---"
+              kaggle --version
+              echo "--- 认证 ---"
+              # kgat token：CLI 自己拿它去 /api/v1/hello 反查 username
+              kaggle datasets list --mine --page-size 5 2>&1 | head -5 || true
+              echo "--- 上传前自检（-r skip 会静默丢掉子目录，这里先拦住）---"
+              test -d parquet || { echo "!!! 没有 parquet/ 目录"; exit 1; }
+              cnt=$(find parquet -name '*.parquet' | wc -l)
+              [ "$cnt" -gt 0 ] || { echo "!!! parquet/ 里没有 .parquet 文件"; exit 1; }
+              echo "parquet 文件 $cnt 个，$(du -sh parquet | cut -f1)"
+              test -f dataset-metadata.json || { echo "!!! 没有 dataset-metadata.json"; exit 1; }
+              python3 -c "import json;m=json.load(open('dataset-metadata.json'));print('slug:',m['id']);print('title:',m['title'])"
+              MODE="${MODE:-create}"
+              echo "--- kaggle datasets $MODE -r tar ---"
+              if [ "$MODE" = "version" ]; then
+                kaggle datasets version -p /work/ds -r tar -m "${MESSAGE:-refresh}" --delete-old-versions
+              else
+                kaggle datasets create -p /work/ds -r tar
+              fi
+              echo "--- 结果 ---"
+              kaggle datasets list --mine --page-size 5
+          env:
+            - name: KAGGLE_API_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: kaggle-credentials
+                  key: access_token
+            - name: MODE
+              value: "create"
+            - name: MESSAGE
+              value: "initial upload"
+          volumeMounts:
+            - name: work
+              mountPath: /work
+          resources:
+            requests: { cpu: "1", memory: 2Gi }
+            limits: { cpu: "4", memory: 4Gi }
+      volumes:
+        - name: work
+          emptyDir: {}
+        - name: s3conf
+          configMap:
+            name: spark-s3-conf

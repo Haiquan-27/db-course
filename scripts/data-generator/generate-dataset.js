@@ -25,7 +25,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { Command } from 'commander';
 
-import { loadAllSeedData } from './lib/geo.js';
+import { coveredCities, loadAllSeedData } from './lib/geo.js';
 import { buildAds, buildMenuForRestaurant, buildRestaurants, menuItemRow, SIZE_VARIANTS } from './lib/catalog.js';
 import { POWER_LAW_TIERS, deriveUser, journeyProfile, userRow } from './lib/user-profile.js';
 import { createDayContext, generateUserDay } from './lib/day.js';
@@ -35,6 +35,8 @@ import { DATASET, TABLES, columnsOf, tablePath } from './lib/dataset-schema.js';
 import { dirtyPolicy, describeDirtyProfile } from './lib/dirty.js';
 import { GENERATOR_VERSION, addFile, createManifest, readManifest, timeSplit, writeManifest } from './lib/manifest.js';
 import { formatFindings, verifyRealism } from './lib/verify.js';
+import { renderParquetSql, s3RootOf } from './lib/parquet.js';
+import { renderKaggleMetadata } from './lib/kaggle.js';
 import {
   extractSample,
   renderColumnMapping,
@@ -81,25 +83,6 @@ function todayUtc() {
   return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
 }
 
-/**
- * Cities that have at least one restaurant, weighted by population.
- *
- * @param {object[]} restaurants - Restaurant pool.
- * @param {object} geo - Result of `loadGeo()`.
- * @returns {{cityWeights: Array<{city: string, weight: number}>, totalCityWeight: number, covered: number, uncovered: number}}
- */
-function coveredCities(restaurants, geo) {
-  const have = new Set();
-  for (const r of restaurants) have.add(r.city);
-  const cityWeights = geo.cityWeights.filter((c) => have.has(c.city));
-  const totalCityWeight = cityWeights.reduce((s, c) => s + c.weight, 0);
-  return {
-    cityWeights,
-    totalCityWeight,
-    covered: cityWeights.length,
-    uncovered: geo.cityWeights.length - cityWeights.length,
-  };
-}
 
 /** First existing ancestor of a path (so `--dry-run` can report free disk before mkdir). */function nearestExisting(dir) {
   let p = path.resolve(dir);
@@ -147,6 +130,9 @@ async function cmdGenerate(opts) {
   const outRoot = path.resolve(opts.out);
   const gzipLevel = parseInt(opts.gzipLevel, 10);
   const policy = dirtyPolicy(opts.dirty);
+  // Where this dataset will live once uploaded. The generated `parquet.sql` names the
+  // source paths, so it has to know the S3 root, not the local /work/out.
+  const s3Root = opts.s3Root || s3RootOf(seed);
 
   if (partCount < 1 || partIndex < 0 || partIndex >= partCount) {
     throw new Error(`bad shard: index ${partIndex} of ${partCount}`);
@@ -416,6 +402,25 @@ async function cmdGenerate(opts) {
 
   writeDocs(outRoot, manifest, opts);
 
+  // The Spark SQL that rebuilds this dataset as Parquet. Written by every shard, so
+  // per-shard row counts are only quoted in the single-shard case — otherwise the
+  // comments would differ between shards and the last upload would win arbitrarily.
+  // `docs --manifest` re-renders it from the merged manifest with the real totals.
+  fs.writeFileSync(
+    path.join(outRoot, 'dataset-metadata.json'),
+    JSON.stringify(renderKaggleMetadata(manifest), null, 2) + '\n',
+    'utf-8'
+  );
+  fs.writeFileSync(
+    path.join(outRoot, 'parquet.sql'),
+    renderParquetSql({
+      root: s3Root,
+      dts: allDts,
+      rowsOf: partCount === 1 && !gapFill ? tableRowCounts(manifest) : null,
+    }),
+    'utf-8'
+  );
+
   if (partIndex === 0 && !gapFill) {
     await writeSamples(outRoot, relPaths, opts, tablePath('events', { dt: myDts[0], partIndex, partCount }));
   }
@@ -434,6 +439,23 @@ async function cmdGenerate(opts) {
 
 /** Round to 3 decimals for manifest rates. */
 const round3 = (v) => Math.round(v * 1000) / 1000;
+
+/** Table key → row count, for the comments in the generated `parquet.sql`. */
+function tableRowCounts(manifest) {
+  const out = {};
+  for (const [key, info] of Object.entries(manifest.tables || {})) out[key] = info.rows;
+  return out;
+}
+
+/** Every `YYYY-MM-DD` in a manifest's (contiguous) day range. */
+function dtsOf(manifest) {
+  const days = manifest.days || {};
+  if (!days.start || !days.count) throw new Error('manifest has no day range');
+  const startMs = parseDt(days.start).getTime();
+  const out = [];
+  for (let i = 0; i < days.count; i++) out.push(dtString(new Date(startMs + i * DAY_MS)));
+  return out;
+}
 
 /** Row sinks shared by the day loop; tracks backpressure from the writers. */
 function makeSink(writers, eventsWriter, policy) {
@@ -562,6 +584,20 @@ function cmdDocs(opts) {
     const reproduce = `node generate-dataset.js generate --profile ${manifest.profile} --seed ${manifest.seed} ` +
       `--start-dt ${manifest.days.start} --dirty ${manifest.dirty_profile} --part-count ${manifest.shard.count}`;
     fs.writeFileSync(path.join(out, 'README.md'), renderReadme(manifest, { reproduceCommand: reproduce }), 'utf-8');
+    // Same manifest → the authoritative `parquet.sql`: whole-dataset row counts and a
+    // day list that covers every shard, not just the one this pod happened to write.
+    fs.writeFileSync(
+      path.join(out, 'parquet.sql'),
+      renderParquetSql({ root: s3RootOf(manifest.seed), dts: dtsOf(manifest), rowsOf: tableRowCounts(manifest) }),
+      'utf-8'
+    );
+    // Same reason as the README: each shard only knows its own row counts, so the
+    // published description must be re-rendered once the manifests are merged.
+    fs.writeFileSync(
+      path.join(out, 'dataset-metadata.json'),
+      JSON.stringify(renderKaggleMetadata(manifest), null, 2) + '\n',
+      'utf-8'
+    );
     if (manifest.splits) writeSplits(out, manifest.splits);
   }
   fs.writeFileSync(path.join(out, 'DATA_DICTIONARY.md'), renderDataDictionary(), 'utf-8');
@@ -678,6 +714,7 @@ program
   .option('--restaurant-scale <n>', 'restaurant multiplier (default: derived from --users)')
   .option('--dirty <profile>', 'realistic | none', 'realistic')
   .option('--out <dir>', 'output directory', './out')
+  .option('--s3-root <uri>', 'where this dataset will live (names the paths in parquet.sql)')
   .option('--gzip-level <n>', '0 disables compression', '6')
   .option('--test-days <n>', 'trailing days in the test split')
   .option('--valid-days <n>', 'days before test used as validation (default 0)', '0')

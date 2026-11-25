@@ -100,6 +100,12 @@ spec:
               echo "--- finalised ---"
               $S3 -ls "$DEST" | head -30
           env:
+            # spark-s3-conf 里的 access/secret 写的是 ${env.S3_ACCESS_KEY}，
+            # 必须由容器环境提供（否则 hadoop fs 直接 403 Forbidden）。
+            - name: S3_ACCESS_KEY
+              valueFrom: { secretKeyRef: { name: db-course-secrets, key: s3-access-key } }
+            - name: S3_SECRET_KEY
+              valueFrom: { secretKeyRef: { name: db-course-secrets, key: s3-secret-key } }
             - name: TZ
               value: "UTC"
             - name: SEED

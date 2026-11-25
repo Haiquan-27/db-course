@@ -256,3 +256,27 @@ export function loadAllSeedData() {
     dishesByCuisine: loadDishesByCuisine(),
   };
 }
+
+/**
+ * Cities that have at least one restaurant, weighted by population.
+ *
+ * Shared by the generator (drawing users) and the calibration test (measuring the
+ * journey yield): a user in a city with no restaurants produces no journeys at all,
+ * which silently cuts event volume by ~40%.
+ *
+ * @param {object[]} restaurants - Restaurant pool.
+ * @param {object} geo - Result of `loadGeo()`.
+ * @returns {{cityWeights: Array<{city: string, weight: number}>, totalCityWeight: number, covered: number, uncovered: number}}
+ */
+export function coveredCities(restaurants, geo) {
+  const have = new Set();
+  for (const r of restaurants) have.add(r.city);
+  const cityWeights = geo.cityWeights.filter((c) => have.has(c.city));
+  const totalCityWeight = cityWeights.reduce((s, c) => s + c.weight, 0);
+  return {
+    cityWeights,
+    totalCityWeight,
+    covered: cityWeights.length,
+    uncovered: geo.cityWeights.length - cityWeights.length,
+  };
+}

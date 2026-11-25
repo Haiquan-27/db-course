@@ -1,0 +1,243 @@
+# =============================================================================
+# 把 CSV 数据集转成 Parquet（Spark SQL）—— dining-user-behavior v1
+# =============================================================================
+# 输入：s3a://db-course/datasets/dining-user-behavior/v1/seed=<SEED>/  （gzip CSV）
+# 输出：同前缀下 parquet/                                     （zstd Parquet）
+#
+# 为什么跑 SQL 而不是新增一个 Scala 作业：
+#   列名与列型必须与 dataset-schema.js 逐字一致，而这份 SQL 就是**由它渲染出来的**
+#   （generate-dataset.js 生成数据集时一并写出 parquet.sql）。手抄 200 个列名进
+#   ConfigMap 的话，加一列就悄悄错位。顺带的好处：这份 SQL 随数据集一起发布，
+#   任何拿到 CSV 的人 `spark-sql -f parquet.sql` 就能自己重建 Parquet 形态。
+#
+# 前置（已由 deploy/k8s/spark/spark-crowd-compute.yaml 建好，本文件不重复）：
+#   ServiceAccount/Role/RoleBinding `spark`、ConfigMap `spark-pod-templates`
+#   （executor pod 模板：tini 垫片 + 从 S3 拉 410MB Spark 发行包 + 注入 s3a jar）、
+#   ConfigMap `spark-s3-conf`、ConfigMap `spark-driver-scripts`。
+#   所以 apply 顺序上，那份文件必须已经 apply 过。
+#
+# 关键 conf（照抄 spark-batch.yaml，都是有实测原因的，别改）：
+#   - hadoop-aws 钉 3.3.4：Spark 3.5 带的 shaded hadoop-client-runtime 剔除了
+#     org.apache.hadoop.fs.impl.prefetch，3.3.6 的 hadoop-aws 引用它 → 一写 S3 就
+#     NoClassDefFoundError。init 容器从 s3a://db-course/jars/ 取。
+#   - fs.s3a.multiobjectdelete.enable=false：rustfs 在 NFS 上，批量删除会 SlowDown。
+#   - magic committer：多分区写提交是瓶颈（实测 245s → 45s）。
+#   - spark.sql.session.timeZone=UTC：数据集全 UTC，不能落到 driver JVM 默认时区上。
+#   - catalogImplementation=inmemory：表只活在这次会话里，别往共享 Hive metastore
+#     里注册教学数据集的临时表（数据文件走显式 LOCATION，不需要 metastore）。
+#
+# 规模：smoke 全量 1 分钟级；standard（70 万... 见 generate-dataset.js PROFILES，
+# 100 万用户/365 天、gzip ≈71 GB）约 1–2 小时，靠 EXEC_INSTANCES 调。
+#
+# 用法：
+#   kubectl apply -f deploy/k8s/dataset-parquet.yaml
+#   kubectl logs -f job/dataset-parquet -n advisor-bbt | tail -50
+# 重跑：先 delete job（parquet 每张表都是 INSERT OVERWRITE，重跑幂等）。
+# =============================================================================
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: dataset-parquet-scripts
+  namespace: advisor-bbt
+data:
+  run-sql.sh: |
+    #!/bin/bash
+    # 与 spark-driver-scripts/run-driver.sh 同一套：client 模式下 executor 要回连
+    # driver，而裸 pod 名解析不到，所以 driver.host 必须显式设成 POD_IP。
+    set -euo pipefail
+    SPARK_HOME=/opt/sparkdist/spark-3.5.9-bin-hadoop3-scala2.13
+    SQL=/app/parquet.sql
+    [ -s "$SQL" ] || { echo "!!! $SQL 不存在或为空"; exit 1; }
+    echo "=== parquet.sql: $(grep -c '^INSERT OVERWRITE' "$SQL") INSERT 语句, $(wc -c <"$SQL") 字节 ==="
+    exec "$SPARK_HOME/bin/spark-sql" \
+      --master k8s://https://kubernetes.default.svc \
+      --deploy-mode client \
+      --name "dining-user-behavior-csv2parquet" \
+      --conf "spark.driver.host=${POD_IP}" \
+      --conf "spark.driver.bindAddress=0.0.0.0" \
+      --conf spark.kubernetes.namespace=advisor-bbt \
+      --conf spark.kubernetes.container.image=harbor.bbt.sspu.edu.cn/dockerhub/library/eclipse-temurin:17-jre \
+      --conf spark.kubernetes.authenticate.driver.serviceAccountName=spark \
+      --conf spark.kubernetes.authenticate.executor.serviceAccountName=spark \
+      --conf spark.kubernetes.executor.podTemplateFile=/opt/spark/podtemplate/executor.yaml \
+      --conf spark.kubernetes.executor.podTemplateContainerName=spark-kubernetes-executor \
+      --conf spark.kubernetes.executor.deleteOnTermination=true \
+      --conf spark.driver.extraClassPath=/s3jars/* \
+      --conf spark.executor.extraClassPath=/s3jars/* \
+      --conf spark.hadoop.fs.defaultFS=s3a://db-course \
+      --conf spark.hadoop.fs.s3a.endpoint=http://s3.bbt.sspu.edu.cn \
+      --conf spark.hadoop.fs.s3a.path.style.access=true \
+      --conf spark.hadoop.fs.s3a.connection.ssl.enabled=false \
+      --conf spark.hadoop.fs.s3a.aws.credentials.provider=org.apache.hadoop.fs.s3a.SimpleAWSCredentialsProvider \
+      --conf spark.hadoop.fs.s3a.access.key=dbcourse \
+      --conf spark.hadoop.fs.s3a.secret.key=dbcourse \
+      --conf spark.hadoop.fs.s3a.impl=org.apache.hadoop.fs.s3a.S3AFileSystem \
+      --conf spark.hadoop.fs.s3a.multiobjectdelete.enable=false \
+      --conf spark.hadoop.mapreduce.outputcommitter.factory.scheme.s3a=org.apache.hadoop.fs.s3a.commit.S3ACommitterFactory \
+      --conf spark.hadoop.fs.s3a.committer.name=magic \
+      --conf spark.hadoop.fs.s3a.committer.magic.enabled=true \
+      --conf spark.sql.session.timeZone=UTC \
+      --conf spark.sql.catalogImplementation=inmemory \
+      --conf spark.sql.cli.printHeader=false \
+      --conf "spark.executor.instances=${EXEC_INSTANCES}" \
+      --conf "spark.executor.cores=${EXEC_CORES}" \
+      --conf "spark.executor.memory=${EXEC_MEM}" \
+      --conf "spark.executor.memoryOverhead=${EXEC_OVERHEAD}" \
+      --conf "spark.driver.memory=${DRIVER_MEM}" \
+      --conf spark.driver.extraJavaOptions=-Dlog4j2.configurationFile=file:///app/spark-log4j2.properties \
+      --conf spark.executor.extraJavaOptions=-Dlog4j2.configurationFile=file:///app/spark-log4j2.properties \
+      -f "$SQL"
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: dataset-parquet
+  namespace: advisor-bbt
+  labels:
+    app: spark-job
+    job: dataset-parquet
+spec:
+  backoffLimit: 0
+  # 8 小时；standard 档实测应远小于此，超时说明卡住了而不是"慢"
+  activeDeadlineSeconds: 28800
+  ttlSecondsAfterFinished: 86400
+  template:
+    metadata:
+      labels:
+        app: spark-job
+        job: dataset-parquet
+    spec:
+      serviceAccountName: spark
+      restartPolicy: Never
+      initContainers:
+        # Spark 发行包（410MB，从 S3 取；节点到不了公网 Maven）
+        - name: spark-dist
+          image: apache/hadoop:3.3.6
+          # spark-s3-conf 用 ${env.S3_ACCESS_KEY} 取凭据：容器必须提供这两个变量，
+          # 否则 hadoop --config /tmp/s3conf 一上来就是 403 Forbidden。
+          env:
+            - name: S3_ACCESS_KEY
+              valueFrom: { secretKeyRef: { name: db-course-secrets, key: s3-access-key } }
+            - name: S3_SECRET_KEY
+              valueFrom: { secretKeyRef: { name: db-course-secrets, key: s3-secret-key } }
+          command: ["sh", "-c", "set -e; export HADOOP_CLASSPATH=/opt/hadoop/share/hadoop/tools/lib/*; hadoop --config /tmp/s3conf fs -copyToLocal -f s3a://db-course/spark/spark-3.5.9-bin-hadoop3-scala2.13.tgz /tmp/dist.tgz && tar -xzf /tmp/dist.tgz -C /opt/sparkdist && rm -f /tmp/dist.tgz"]
+          volumeMounts:
+            - name: sparkdist
+              mountPath: /opt/sparkdist
+            - name: s3conf
+              mountPath: /tmp/s3conf
+        # s3a jar（hadoop-aws 必须 3.3.4，见文件头注释）
+        - name: s3-aws-jars
+          image: apache/hadoop:3.3.6
+          command:
+            - sh
+            - -c
+            - |
+              set -e
+              NEXUS=http://repo.bbt.sspu.edu.cn/repository/maven-public
+              mkdir -p /s3jars /tmp/s3cli
+              cat > /tmp/s3cli/core-site.xml <<XML
+              <?xml version="1.0"?>
+              <configuration>
+                <property><name>fs.s3a.endpoint</name><value>http://s3.bbt.sspu.edu.cn</value></property>
+                <property><name>fs.s3a.path.style.access</name><value>true</value></property>
+                <property><name>fs.s3a.connection.ssl.enabled</name><value>false</value></property>
+                <property><name>fs.s3a.access.key</name><value>${S3_ACCESS_KEY}</value></property>
+                <property><name>fs.s3a.secret.key</name><value>${S3_SECRET_KEY}</value></property>
+              </configuration>
+              XML
+              export HADOOP_CLASSPATH=/opt/hadoop/share/hadoop/tools/lib/*
+              hadoop --config /tmp/s3cli fs -copyToLocal -f s3a://db-course/jars/hadoop-aws-3.3.4.jar /s3jars/ \
+                || curl -fsSkL -o /s3jars/hadoop-aws-3.3.4.jar "$NEXUS/org/apache/hadoop/hadoop-aws/3.3.4/hadoop-aws-3.3.4.jar"
+              hadoop --config /tmp/s3cli fs -copyToLocal -f s3a://db-course/jars/aws-java-sdk-bundle-1.12.262.jar /s3jars/ \
+                || curl -fsSkL -o /s3jars/aws-java-sdk-bundle-1.12.262.jar "$NEXUS/com/amazonaws/aws-java-sdk-bundle/1.12.262/aws-java-sdk-bundle-1.12.262.jar"
+              chmod 0644 /s3jars/*.jar
+              ls -l /s3jars
+          env:
+            - name: S3_ACCESS_KEY
+              valueFrom: { secretKeyRef: { name: db-course-secrets, key: s3-access-key } }
+            - name: S3_SECRET_KEY
+              valueFrom: { secretKeyRef: { name: db-course-secrets, key: s3-secret-key } }
+          volumeMounts:
+            - name: s3-jars
+              mountPath: /s3jars
+        # 要转换的 SQL（由 generate-dataset.js 随数据集一起放在 S3 根目录）
+        - name: fetch-sql
+          image: apache/hadoop:3.3.6
+          # spark-s3-conf 用 ${env.S3_ACCESS_KEY} 取凭据：容器必须提供这两个变量，
+          # 否则 hadoop --config /tmp/s3conf 一上来就是 403 Forbidden。
+          env:
+            - name: S3_ACCESS_KEY
+              valueFrom: { secretKeyRef: { name: db-course-secrets, key: s3-access-key } }
+            - name: S3_SECRET_KEY
+              valueFrom: { secretKeyRef: { name: db-course-secrets, key: s3-secret-key } }
+          command:
+            - sh
+            - -c
+            - |
+              set -e
+              export HADOOP_CLASSPATH=/opt/hadoop/share/hadoop/tools/lib/*
+              S3="hadoop --config /tmp/s3conf fs"
+              $S3 -copyToLocal -f "$S3_ROOT/parquet.sql" /app/parquet.sql
+              # 自己的 log4j2 配置：集群默认 appender 会往 Kafka 写
+              printf 'rootLogger.level=WARN\nrootLogger.appenderRef.console.ref=ConsoleAppender\nappender.console.name=ConsoleAppender\nappender.console.type=CONSOLE\nappender.console.layout.type=PatternLayout\nappender.console.layout.pattern=%%d{yy/MM/dd HH:MM:ss} %%p %%c{1}: %%m%%n\n' > /app/spark-log4j2.properties
+              wc -l /app/parquet.sql
+          env:
+            - name: S3_ROOT
+              value: "s3a://db-course/datasets/dining-user-behavior/v1/seed=42"
+          volumeMounts:
+            - name: app
+              mountPath: /app
+            - name: s3conf
+              mountPath: /tmp/s3conf
+      containers:
+        - name: spark-sql
+          image: harbor.bbt.sspu.edu.cn/dockerhub/library/eclipse-temurin:17-jre
+          command: ["/bin/bash", "/opt/sparkctl/run-sql.sh"]
+          env:
+            - name: POD_IP
+              valueFrom: { fieldRef: { fieldPath: status.podIP } }
+            - name: EXEC_INSTANCES
+              value: "4"
+            - name: EXEC_CORES
+              value: "4"
+            - name: EXEC_MEM
+              value: "8g"
+            - name: EXEC_OVERHEAD
+              value: "2g"
+            - name: DRIVER_MEM
+              value: "4g"
+            - name: HADOOP_CLASSPATH
+              value: "/s3jars/*:/opt/spark/jars/*"
+          volumeMounts:
+            - name: app
+              mountPath: /app
+            - name: s3-jars
+              mountPath: /s3jars
+            - name: sparkdist
+              mountPath: /opt/sparkdist
+            - name: s3conf
+              mountPath: /tmp/s3conf
+            - name: podtemplates
+              mountPath: /opt/spark/podtemplate
+            - name: drvscripts
+              mountPath: /opt/sparkctl
+          resources:
+            requests: { cpu: "2", memory: 5Gi }
+            limits: { cpu: "4", memory: 8Gi }
+      volumes:
+        - name: app
+          emptyDir: {}
+        - name: s3-jars
+          emptyDir: {}
+        - name: sparkdist
+          emptyDir: {}
+        - name: s3conf
+          configMap:
+            name: spark-s3-conf
+        - name: podtemplates
+          configMap:
+            name: spark-pod-templates
+        - name: drvscripts
+          configMap:
+            name: dataset-parquet-scripts

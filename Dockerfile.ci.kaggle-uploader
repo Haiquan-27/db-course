@@ -1,0 +1,30 @@
+# =============================================================================
+# Kaggle 上传器 —— 只做一件事：把数据集目录推到 Kaggle
+# =============================================================================
+# 为什么单独一个镜像：集群里的 node / hadoop / spark 镜像都没有 kaggle CLI，
+# 而**不要在本地跑上传**（几十 GB 走家里/办公室带宽，且用户要求集群内执行）。
+# 所以做成一个瘦镜像，由 CI 构建推到 harbor，再由 deploy/k8s/dataset-kaggle-upload.yaml
+# 在集群里跑。
+#
+# 认证用新的 API token（KGAT_ 开头，settings 界面下载的那个）：
+#   kaggle>=2.0 会读 KAGGLE_API_TOKEN 环境变量或 ~/.kaggle/access_token，
+#   并自己向 /api/v1/hello 反查 username（所以不需要 kaggle.json 里的 username/key）。
+#   token 由 K8s Secret `kaggle-credentials` 注入，绝不进镜像、绝不进仓库。
+#
+# pip 走清华镜像：与 db-course-asset-gen / s3-gateway 两个镜像一致（内网构建机
+# 到不了 PyPI 源站）。版本钉死，上传行为要可复现。
+# =============================================================================
+FROM python:3.12-slim
+
+RUN pip install --no-cache-dir -i https://pypi.tuna.tsinghua.edu.cn/simple \
+      "kaggle==2.2.5" \
+ && pip cache purge
+
+# CLI 会往 $HOME/.kaggle 写缓存；给个存在的目录，避免以 root 跑时告警
+ENV KAGGLE_CONFIG_DIR=/root/.kaggle
+
+WORKDIR /work
+
+# 默认只打印版本；真正的子命令由 Job 覆盖
+ENTRYPOINT ["kaggle"]
+CMD ["--version"]

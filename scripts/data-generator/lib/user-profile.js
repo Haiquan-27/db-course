@@ -30,20 +30,24 @@ export const POWER_LAW_TIERS = [
 /**
  * Average number of events in one Markov journey.
  *
- * Measured against `OFFLINE_JOURNEY_TEMPLATES` and the real restaurant pool, not
- * guessed: `browse` yields ≈5.6 events, `recommend_order` ≈6.7, `reorder` ≈7.0 and
- * `search_order` ≈7.4, averaging **6.68**. `tests/offline/calibration.test.js`
- * re-measures it and fails if this constant drifts, because a wrong value shows up
- * directly as a broken power-law share (the daily journey count is
- * `eventsPerDay / JOURNEY_YIELD`).
+ * Measured, not guessed — `tests/offline/calibration.test.js` walks real user-days
+ * through `generateUserDay` and re-measures it, failing if this constant drifts,
+ * because a wrong value shows up directly as a broken power-law share (the daily
+ * journey count is `eventsPerDay / JOURNEY_YIELD`).
  *
- * Sanity check: at 6.68 events/journey the chain reaches the order form in ≈34% of
+ * Re-measured at **6.92** (6501 events over 939 journeys). An earlier 6.68 came from a
+ * harness that called `walkMarkovChain` with the wrong argument shape and no
+ * `generator.rng`, so its draws fell through to `Math.random` and it measured a path
+ * the generator never takes. At 6.68 users were quietly handed ~3.5% more events than
+ * their tier budget asks for.
+ *
+ * Sanity check: at ≈6.9 events/journey the chain reaches the order form in ≈34% of
  * journeys and pays in ≈20%, so the mean `POWER_LAW_TIERS` budget (4.65
  * events/user/day) yields ≈4 orders/user/month for an average user.
  * `manifest.json` records the realised rates of each run so the published numbers can
  * be read off rather than assumed.
  */
-export const JOURNEY_YIELD = 6.68;
+export const JOURNEY_YIELD = 6.92;
 
 /** Hard cap on journeys per user-day; the `very_active` tier needs ≈34. */
 export const MAX_JOURNEYS_PER_DAY = 48;
