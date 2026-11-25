@@ -79,7 +79,9 @@ spec:
               set -e
               DEST="s3a://db-course/datasets/dining-user-behavior/v1/seed=${SEED}"
               export HADOOP_CLASSPATH=/opt/hadoop/share/hadoop/tools/lib/*
-              S3="hadoop --config /tmp/s3conf fs"
+              # rustfs 在 NFS 上：批量删除（Overwrite 时先删后写）会 SlowDown，退化成逐个删。
+              # 与 spark 作业里的 fs.s3a.multiobjectdelete.enable=false 同一个原因。
+              S3="hadoop --config /tmp/s3conf fs -Dfs.s3a.multiobjectdelete.enable=false"
               mkdir -p /work/m
               echo "--- fetch shard manifests ---"
               # 只有 manifest（KB 级）+ 根级文档，数据本体不下载

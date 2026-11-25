@@ -98,7 +98,9 @@ spec:
               for i in $(seq 1 7200); do [ -f /work/out/.generated ] && break; sleep 10; done
               [ -f /work/out/.generated ] || { echo "generator never finished"; exit 1; }
               export HADOOP_CLASSPATH=/opt/hadoop/share/hadoop/tools/lib/*
-              S3="hadoop --config /tmp/s3conf fs"
+              # rustfs 在 NFS 上：批量删除（Overwrite 时先删后写）会 SlowDown，退化成逐个删。
+              # 与 spark 作业里的 fs.s3a.multiobjectdelete.enable=false 同一个原因。
+              S3="hadoop --config /tmp/s3conf fs -Dfs.s3a.multiobjectdelete.enable=false"
               $S3 -mkdir -p "$DEST"
               for d in users restaurants menu_items orders order_items reviews \
                        ad_impressions ad_clicks events splits sample; do
