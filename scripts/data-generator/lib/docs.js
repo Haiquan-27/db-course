@@ -54,7 +54,12 @@ export function renderReadme(manifest, opts = {}) {
   for (const [key, table] of Object.entries(TABLES)) {
     const info = t[key];
     if (!info) continue;
-    const file = key === 'events' ? 'events/dt=YYYY-MM-DD/part-NN.csv.gz' : `${key}/${path.basename(info.files[0].path)}`;
+    // The Rows column is the table total, so the path has to be the *pattern*, not one
+    // concrete shard: printing `users/users-part-00.csv.gz | 20,000` tells a reader that
+    // file holds 20,000 rows when it holds 2,500 of them.
+    const file = key === 'events'
+      ? 'events/dt=YYYY-MM-DD/part-NN.csv.gz'
+      : `${key}/${path.basename(info.files[0].path).replace(/part-\d+/, 'part-NN')}`;
     lines.push(`| \`${file}\` | ${fmt(info.rows)} | ${table.desc} |`);
   }
   lines.push('| `splits/train.txt`, `splits/test.txt` | — | One `YYYY-MM-DD` per line. Split by time, never at random. |');
@@ -72,12 +77,23 @@ export function renderReadme(manifest, opts = {}) {
   const eventsPath = (t.events && t.events.files.length ? t.events.files[0].path : 'events/dt=YYYY-MM-DD/part-00.csv.gz');
   const eventsTemplate = eventsPath.replace(/dt=[^/]+/, 'dt={dt}').replace(/part-\d+/, 'part-{part:02d}');
   const shards = Math.max(1, manifest.shard ? manifest.shard.count : 1);
+  // Every shard of a dimension table reads as *the* table only if all of them are read:
+  // `read_csv("users/users-part-00.csv.gz")` silently hands back an eighth of the users,
+  // and every order in the file then points at a user the reader does not have.
+  const usersSharded = shards > 1 && /part-\d+/.test(usersPath);
   lines.push('## Quick start');
   lines.push('');
   lines.push('```python');
   lines.push('import pandas as pd');
   lines.push('');
-  lines.push(`users = pd.read_csv("${usersPath}", dtype={"user_id": "string", "phone": "string"})`);
+  if (usersSharded) {
+    lines.push('users = pd.concat([');
+    lines.push(`    pd.read_csv(f"${usersPath.replace(/part-\d+/, 'part-{part:02d}')}", dtype={"user_id": "string", "phone": "string"})`);
+    lines.push(`    for part in range(${shards})`);
+    lines.push('], ignore_index=True)');
+  } else {
+    lines.push(`users = pd.read_csv("${usersPath}", dtype={"user_id": "string", "phone": "string"})`);
+  }
   lines.push('');
   lines.push('train_days = set(open("splits/train.txt").read().split())');
   lines.push('events = pd.concat([');

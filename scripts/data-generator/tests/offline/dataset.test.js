@@ -324,6 +324,71 @@ test('verify passes on a shard, not only on a whole dataset', () => {
   }
 });
 
+test('merge collects every shard, including the one it was seeded from', () => {
+  // `merge` used the first shard's manifest as its accumulator and cleared that
+  // manifest's `tables` before the loop that reads it — so shard 0 contributed nothing.
+  // The eight-shard run published a manifest describing 7/8 of the dataset: `users`
+  // summed to 17,500 rows while the same file declared 20,000 users, `restaurants` to
+  // 3,666 for 4,189, and `parquet.sql` inherited both as `-- (N rows)` comments. Data
+  // files were all there; only the description was short, which is the hardest kind to
+  // notice. Re-merging is cheap, so the invariant is checked on three tiny shards.
+  const dir = path.join(tmpRoot, 'merge');
+  const shards = [0, 1, 2].map((i) => {
+    generate(dir, ['--part-count', '3', '--part-index', String(i)]);
+    return JSON.parse(fs.readFileSync(path.join(dir, `_manifest-part-0${i}.json`), 'utf8'));
+  });
+  execFileSync(process.execPath, [CLI, 'merge', '--root', dir], {
+    env: { ...process.env, TZ: 'UTC' }, encoding: 'utf8',
+  });
+  const merged = JSON.parse(fs.readFileSync(path.join(dir, 'manifest.json'), 'utf8'));
+  const sum = (pick) => shards.reduce((n, s) => n + pick(s), 0);
+  for (const [table, info] of Object.entries(merged.tables)) {
+    assert.equal(
+      info.files.length,
+      sum((s) => (s.tables[table] ? s.tables[table].files.length : 0)),
+      `${table}: merged fewer files than the shards wrote`
+    );
+    assert.equal(
+      info.rows,
+      sum((s) => (s.tables[table] ? s.tables[table].rows : 0)),
+      `${table}: merged row count is not the sum over shards`
+    );
+  }
+  assert.equal(merged.totals.files, sum((s) => s.totals.files));
+  assert.equal(merged.totals.rows, sum((s) => s.totals.rows));
+  // The cross-check that makes the failure visible without knowing the shard count: the
+  // entity counts the generator *declares* and the files it *wrote* must agree.
+  assert.equal(merged.tables.users.rows, merged.users.count, 'declared users vs summed user rows');
+  assert.equal(merged.tables.restaurants.rows, merged.restaurants.count, 'declared restaurants vs summed rows');
+  assert.equal(merged.shard.count, 3);
+});
+
+test('a sharded README does not hand the reader one shard of a table', () => {
+  // The published README is the dataset's front door, and both of its file references
+  // used to be wrong for a sharded dataset: the Files table named one concrete shard
+  // (`users/users-part-00.csv.gz`) next to the *table* row count, and the quick-start
+  // snippet read that single shard — an eighth of the users, with every order pointing
+  // at a user the reader does not have.
+  const dir = path.join(tmpRoot, 'readme-shards');
+  generate(dir, ['--part-count', '4', '--part-index', '0']);
+  generate(dir, ['--part-count', '4', '--part-index', '1']);
+  generate(dir, ['--part-count', '4', '--part-index', '2']);
+  generate(dir, ['--part-count', '4', '--part-index', '3']);
+  execFileSync(process.execPath, [CLI, 'merge', '--root', dir], { env: { ...process.env, TZ: 'UTC' } });
+  execFileSync(
+    process.execPath,
+    [CLI, 'docs', '--out', dir, '--manifest', path.join(dir, 'manifest.json')],
+    { env: { ...process.env, TZ: 'UTC' } }
+  );
+  const readme = fs.readFileSync(path.join(dir, 'README.md'), 'utf8');
+  assert.match(readme, /`users\/users-part-NN\.csv\.gz`/, 'Files table must show the shard pattern, not one shard');
+  assert.doesNotMatch(readme, /users-part-0\d\.csv\.gz/, 'no concrete shard in the Files table');
+  assert.match(readme, /for part in range\(4\)/, 'quick start must read every shard');
+  assert.match(readme, /users-part-\{part:02d\}\.csv\.gz/, 'quick start must read the users shards');
+  // Events were already handled this way; keep them that way.
+  assert.match(readme, /events\/dt=\{dt\}\/part-\{part:02d\}\.csv\.gz/);
+});
+
 test('a corrupted file is caught by verify', () => {
   const root = path.join(tmpRoot, 'corrupt');
   generate(root, []);

@@ -611,11 +611,20 @@ function cmdMerge(opts) {
   const files = fs.readdirSync(root).filter((f) => /^_manifest-part-\d+\.json$/.test(f)).sort();
   if (files.length === 0) throw new Error(`no _manifest-part-*.json under ${root}`);
   const manifests = files.map((f) => readManifest(path.join(root, f)));
-  const merged = manifests[0];
-  merged.shard = { index: 0, count: manifests.length, note: 'merged from per-shard manifests' };
-  merged.tables = {};
-  merged.splits = {};
-  merged.totals = { files: 0, rows: 0, raw_bytes: 0, bytes: 0 };
+  // A *copy* of the first manifest carries the dataset-level fields (seed, days, profile,
+  // dirty rules, the declared entity counts) into the merged one. It must be a copy:
+  // the first version used `manifests[0]` itself as the accumulator and reset its
+  // `tables` to `{}` before the loop below — which wiped shard 0's files out of the very
+  // object the loop then read. The merge silently published 7/8 of the dataset: `users`
+  // came out as 17,500 rows for 20,000 users declared two lines above it, `restaurants`
+  // as 3,666 for 4,189, and parquet.sql's `-- (N rows)` comments inherited both.
+  const merged = {
+    ...manifests[0],
+    shard: { index: 0, count: manifests.length, note: 'merged from per-shard manifests' },
+    tables: {},
+    splits: {},
+    totals: { files: 0, rows: 0, raw_bytes: 0, bytes: 0 },
+  };
   for (const m of manifests) {
     for (const [table, info] of Object.entries(m.tables || {})) {
       for (const file of info.files) {
