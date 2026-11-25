@@ -301,6 +301,29 @@ test('verify reports the dataset as intact', () => {
   assert.match(out, /OK|verified|intact/i);
 });
 
+test('verify passes on a shard, not only on a whole dataset', () => {
+  // The facts reference the *whole* catalogue while a shard writes 1/8 of it, so every
+  // fact→dimension join is cross-shard. Resolving those against the shard's own files
+  // read 92% of order lines as orphans and reported 快餐 at ¥0, which made the 8-shard
+  // `standard` run unable to pass its own gate — it would have generated for hours and
+  // uploaded nothing. `verify` rebuilds the catalogue instead (lib/verify.js).
+  const dir = path.join(tmpRoot, 'shard-verify');
+  generate(dir, ['--part-count', '2', '--part-index', '0', '--users', '600']);
+  generate(dir, ['--part-count', '2', '--part-index', '1', '--users', '600']);
+  for (const idx of [0, 1]) {
+    const out = execFileSync(
+      process.execPath,
+      [CLI, 'verify', '--root', dir, '--manifest', `_manifest-part-0${idx}.json`],
+      { env: { ...process.env, TZ: 'UTC' }, encoding: 'utf8' }
+    );
+    assert.match(out, /Referential integrity/, `shard ${idx}:\n${out}`);
+    // The CLI only prints a failure summary when something failed, so assert on the
+    // checks themselves: nine lines, all PASS.
+    assert.equal((out.match(/^  PASS/gm) || []).length, 9, `shard ${idx}:\n${out}`);
+    assert.doesNotMatch(out, /^  FAIL/m, `shard ${idx}:\n${out}`);
+  }
+});
+
 test('a corrupted file is caught by verify', () => {
   const root = path.join(tmpRoot, 'corrupt');
   generate(root, []);

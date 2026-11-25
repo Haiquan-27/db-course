@@ -104,12 +104,104 @@ async function collectIds(root, files, column, { cap = ID_CAP } = {}) {
   return { ids: set, truncated };
 }
 
+/** Menu items are numbered `dish_(restSeq * 64 + k)`, k < 64 — see `buildMenuForRestaurant`. */
+const ITEMS_PER_RESTAURANT_CAPACITY = 64;
+
+/**
+ * The whole dimension catalogue, rebuilt from the generator's own inputs.
+ *
+ * A shard writes only its own slice of `restaurants` and `menu_items` — `cmdGenerate`
+ * slices them with the same `sliceRange` it uses for users — but the *facts* reference
+ * the entire catalogue: `createDayContext` is handed every restaurant, so a shard's
+ * orders name dishes belonging to the other seven. Every join from a fact to a
+ * dimension therefore loses 7/8 of its rows on a shard. Measured on an 8-shard run:
+ * 92% of order lines "referenced an unknown menu item", 53% of sampled events "named an
+ * unknown restaurant", and the 火锅/快餐 price check read 快餐 as ¥0 merely because no
+ * 快餐 restaurant fell inside that slice. `verify` can never exit 0 on a shard — which
+ * means the 8-shard `standard` job, the one that produces the published dataset, could
+ * never pass its own gate and would upload nothing.
+ *
+ * The alternative — skip the cross-shard checks — would leave the one dataset that
+ * matters unchecked. The catalogue is a pure function of (seed, restaurant scale, geo,
+ * dish seeds), all recorded in the manifest, so rebuilding it is a few seconds and the
+ * checks keep their teeth.
+ *
+ * Item ids are `dish_(restSeq * 64 + k)`, so membership needs the menu *size* of each
+ * restaurant, not a set of a million id strings: one pass, one `Uint16Array`.
+ *
+ * @param {object} manifest - Parsed manifest of a shard.
+ * @returns {Promise<object>} `{ restaurants, itemsPerRestaurant, cuisinePrice, cityCount }`.
+ */
+async function fullCatalog(manifest) {
+  const [{ loadAllSeedData }, { buildRestaurants, buildMenuForRestaurant }, { dirtyPolicy }] = await Promise.all([
+    import('./geo.js'),
+    import('./catalog.js'),
+    import('./dirty.js'),
+  ]);
+  const seedData = loadAllSeedData();
+  const seed = manifest.seed;
+  const scale = (manifest.restaurants && manifest.restaurants.scale) || 1;
+  const policy = dirtyPolicy(manifest.dirty_profile);
+  const restaurants = buildRestaurants({
+    seed,
+    scale,
+    geo: seedData.geo,
+    seeds: seedData.restaurantSeeds,
+    ratingMissing: policy.ratingMissing,
+  });
+
+  const expected = manifest.restaurants && manifest.restaurants.count;
+  if (expected && restaurants.length !== expected) {
+    // If this fires, the inputs no longer reproduce the dataset and every check below
+    // would be measuring a catalogue the run never wrote — so fail loudly instead.
+    throw new Error(`catalogue rebuild does not match the manifest: ${restaurants.length} restaurants, manifest says ${expected}`);
+  }
+
+  const itemsPerRestaurant = new Uint16Array(restaurants.length + 1);
+  const cuisinePrice = new Map();
+  const cityCount = new Map();
+  for (const rest of restaurants) {
+    cityCount.set(rest.city, (cityCount.get(rest.city) || 0) + 1);
+    const menu = buildMenuForRestaurant(rest, seedData.dishesByCuisine, seed);
+    itemsPerRestaurant[rest.seq] = menu.length;
+    const acc = cuisinePrice.get(rest.cuisine) || { n: 0, sum: 0 };
+    for (const m of menu) {
+      acc.n++;
+      acc.sum += Number(m.price);
+    }
+    cuisinePrice.set(rest.cuisine, acc);
+  }
+  return { restaurants, itemsPerRestaurant, cuisinePrice, cityCount };
+}
+
+/** Does the rebuilt catalogue contain this `restaurant_id`? */
+function catalogHasRestaurant(catalog, id) {
+  const m = /^r_(\d+)$/.exec(id || '');
+  if (!m) return false;
+  const seq = Number(m[1]);
+  return seq >= 1 && seq <= catalog.restaurants.length;
+}
+
+/** Does the rebuilt catalogue contain this `item_id`? */
+function catalogHasItem(catalog, id) {
+  const m = /^dish_(\d+)$/.exec(id || '');
+  if (!m) return false;
+  const seq = Number(m[1]) - 1;
+  const restSeq = Math.floor(seq / ITEMS_PER_RESTAURANT_CAPACITY);
+  if (restSeq < 1 || restSeq >= catalog.itemsPerRestaurant.length) return false;
+  return seq - restSeq * ITEMS_PER_RESTAURANT_CAPACITY < catalog.itemsPerRestaurant[restSeq];
+}
+
 /**
  * Run every check against a dataset root.
  *
- * Call this **per shard**, on the directory a single pod wrote: the dimension tables
- * are sharded alongside the facts, so a cross-shard check would see every order as an
- * orphan unless the whole dataset (or its id sets) fits the cap.
+ * Call this **per shard**, on the directory a single pod wrote. The dimension tables are
+ * sharded alongside the facts, so anything that joins a fact to `restaurants` or
+ * `menu_items` has to use the rebuilt catalogue (`fullCatalog`) rather than the shard's
+ * own 1/8 of those files — otherwise every cross-shard reference reads as an orphan.
+ * The relations that are shard-local by construction (`orders→users`,
+ * `order_items→orders`, `reviews→orders`, `clicks→impressions`) are still checked
+ * against what is actually on disk, which is where a truncated file shows up.
  *
  * @param {string} root - Dataset root directory.
  * @param {object} manifest - Parsed `manifest.json`.
@@ -124,6 +216,10 @@ export async function verifyRealism(root, manifest, opts = {}) {
   const filesOf = (table) => (manifest.tables[table] ? manifest.tables[table].files : []);
   const limit = opts.rows ?? SAMPLE_ROWS;
 
+  // A shard holds 1/8 of the catalogue but its facts reference all of it; see fullCatalog.
+  const sharded = Boolean(manifest.shard && manifest.shard.count > 1);
+  const catalog = sharded ? await fullCatalog(manifest) : null;
+
   // Events are day-partitioned, so sample the first few days rather than the whole
   // range: the shape of the day is the same on every one of them.
   const perDay = Math.ceil(limit / Math.max(1, opts.eventDts || 3));
@@ -134,8 +230,10 @@ export async function verifyRealism(root, manifest, opts = {}) {
   const orders = (await readTable(root, filesOf('orders'), { limit })).rows;
   const orderItems = (await readTable(root, filesOf('order_items'), { limit })).rows;
   const reviews = (await readTable(root, filesOf('reviews'), { limit })).rows;
-  const menuItems = (await readTable(root, filesOf('menu_items'), { limit })).rows;
-  const restaurants = (await readTable(root, filesOf('restaurants'), { limit })).rows;
+  // Only the file-based joins need these (the single-shard case); on a shard both come
+  // from the rebuilt catalogue, and reading 1/8 of a table would just waste the cap.
+  const menuItems = catalog ? [] : (await readTable(root, filesOf('menu_items'), { limit })).rows;
+  const restaurants = catalog ? [] : (await readTable(root, filesOf('restaurants'), { limit })).rows;
 
   // NOTE: the ad tables are deliberately *not* read here at the sample cap — check 5
   // needs the whole-table counts from the manifest and its own sized read.
@@ -166,8 +264,8 @@ export async function verifyRealism(root, manifest, opts = {}) {
 
   // ── 3. City density (top cities must be tier-1/tier-2) ──
   {
-    const byCity = new Map();
-    for (const r of restaurants) byCity.set(r.city, (byCity.get(r.city) || 0) + 1);
+    const byCity = catalog ? catalog.cityCount : new Map();
+    if (!catalog) for (const r of restaurants) byCity.set(r.city, (byCity.get(r.city) || 0) + 1);
     const top = [...byCity.entries()].sort((a, b) => b[1] - a[1]).slice(0, 10).map(([c]) => c);
     const tier1 = new Set(['北京', '上海', '广州', '深圳', '成都', '杭州', '重庆', '武汉', '西安', '南京', '天津', '苏州', '长沙', '郑州']);
     const hits = top.filter((c) => tier1.has(c)).length;
@@ -176,14 +274,20 @@ export async function verifyRealism(root, manifest, opts = {}) {
 
   // ── 4. Price by cuisine (validate-data.js: 火锅 priced above 快餐) ──
   {
-    const cuisineOf = new Map(restaurants.map((r) => [r.restaurant_id, r.cuisine]));
-    const sums = new Map();
-    for (const m of menuItems) {
-      const cuisine = cuisineOf.get(m.restaurant_id);
-      if (!cuisine) continue;
-      const acc = sums.get(cuisine) || { n: 0, sum: 0 };
-      acc.n++; acc.sum += Number(m.price);
-      sums.set(cuisine, acc);
+    // On a shard the local `menu_items` file is 1/8 of the catalogue, so a cuisine can
+    // read as ¥0 purely for having no restaurant inside this slice (measured: 快餐).
+    // The rebuilt catalogue answers the same question over the whole of it.
+    let sums = catalog ? catalog.cuisinePrice : null;
+    if (!sums) {
+      sums = new Map();
+      const cuisineOf = new Map(restaurants.map((r) => [r.restaurant_id, r.cuisine]));
+      for (const m of menuItems) {
+        const cuisine = cuisineOf.get(m.restaurant_id);
+        if (!cuisine) continue;
+        const acc = sums.get(cuisine) || { n: 0, sum: 0 };
+        acc.n++; acc.sum += Number(m.price);
+        sums.set(cuisine, acc);
+      }
     }
     const avg = (c) => (sums.has(c) ? sums.get(c).sum / sums.get(c).n : 0);
     add('火锅 priced above 快餐', avg('火锅') > avg('快餐') && avg('快餐') > 0, `火锅 ${avg('火锅').toFixed(1)} vs 快餐 ${avg('快餐').toFixed(1)}`);
@@ -237,31 +341,39 @@ export async function verifyRealism(root, manifest, opts = {}) {
   // a 200k row sample of orders can easily point at a user that appears late in the
   // users file, which would read as a false orphan.
   {
-    const [usersIds, restaurantIds, orderIds, menuIds] = await Promise.all([
+    const [usersIds, orderIds] = await Promise.all([
       collectIds(root, filesOf('users'), 'user_id'),
-      collectIds(root, filesOf('restaurants'), 'restaurant_id'),
       collectIds(root, filesOf('orders'), 'order_id'),
-      collectIds(root, filesOf('menu_items'), 'item_id'),
     ]);
+    // `restaurants` and `menu_items` are the two cross-shard relations: on a shard the
+    // referenced entity belongs to another pod's slice, so both the id sets and the
+    // reads that build them are replaced by the rebuilt catalogue.
+    const [restaurantIds, menuIds] = catalog
+      ? [null, null]
+      : await Promise.all([
+          collectIds(root, filesOf('restaurants'), 'restaurant_id'),
+          collectIds(root, filesOf('menu_items'), 'item_id'),
+        ]);
+    const joinedItems = catalog ? catalog.restaurants.length : menuIds.ids.size;
 
     const problems = [];
-    const truncated = [usersIds, restaurantIds, orderIds, menuIds].some((s) => s.truncated);
+    const truncated = [usersIds, orderIds, restaurantIds, menuIds].some((s) => s && s.truncated);
     const orphanOrders = orders.filter((o) => o.user_id && !usersIds.ids.has(o.user_id)).length;
     if (orphanOrders) problems.push(`${orphanOrders}/${orders.length} sampled orders with an unknown user`);
     const orphanLines = orderItems.filter((l) => !orderIds.ids.has(l.order_id)).length;
     if (orphanLines) problems.push(`${orphanLines}/${orderItems.length} order lines without an order`);
     const orphanReviews = reviews.filter((r) => !orderIds.ids.has(r.order_id)).length;
     if (orphanReviews) problems.push(`${orphanReviews}/${reviews.length} reviews without an order`);
-    const orphanItemLines = orderItems.filter((l) => !menuIds.ids.has(l.item_id)).length;
+    const orphanItemLines = orderItems.filter((l) => (catalog ? !catalogHasItem(catalog, l.item_id) : !menuIds.ids.has(l.item_id))).length;
     if (orphanItemLines) problems.push(`${orphanItemLines}/${orderItems.length} order lines referencing an unknown menu item`);
-    const orphanEventRest = events.filter((e) => e.restaurant_id && !restaurantIds.ids.has(e.restaurant_id)).length;
+    const orphanEventRest = events.filter((e) => e.restaurant_id && (catalog ? !catalogHasRestaurant(catalog, e.restaurant_id) : !restaurantIds.ids.has(e.restaurant_id))).length;
     if (orphanEventRest) problems.push(`${orphanEventRest}/${events.length} sampled events naming an unknown restaurant`);
 
     add(
       'Referential integrity',
       problems.length === 0,
       problems.length === 0
-        ? `orders→users (${usersIds.ids.size}), order_items→orders/menu_items (${menuIds.ids.size}), reviews→orders, events→restaurants all resolve${truncated ? ' within the id cap' : ''}`
+        ? `orders→users (${usersIds.ids.size}), order_items→orders/menu_items (${joinedItems}${catalog ? ' in the rebuilt catalogue' : ''}), reviews→orders, events→restaurants all resolve${truncated ? ' within the id cap' : ''}`
         : problems.join('; ')
     );
   }
