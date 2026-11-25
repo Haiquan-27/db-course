@@ -7,12 +7,18 @@
 #      创建方式（token 不进仓库、不进镜像、不进本文件的字面量）：
 #        kubectl -n advisor-bbt create secret generic kaggle-credentials \
 #          --from-file=access_token=$HOME/.kaggle/access_token
+#      `--from-file` 会把文件末尾的换行一起存进 Secret，所以**建议**在本地先去掉：
+#        printf '%s' "$(cat $HOME/.kaggle/access_token)" > /tmp/kat
+#        kubectl -n advisor-bbt create secret generic kaggle-credentials --from-file=access_token=/tmp/kat
+#      不过这一步不是必需的：上传容器在用点会 strip，见下面 upload 容器里的说明。
 #
 # 为什么在集群里跑：数据在集群的 S3 上，几十 GB。在本地跑要么先把数据拉下来，
-# 要么让上传占满自己的上行带宽。集群到 kaggle.com 是通的（已实测 /api/v1/hello 200），
-# 出网走的就是 pod 默认网关。
+# 要么让上传占满自己的上行带宽。出网走的是 pod 默认网关。
+# ⚠ 注意别把"出口通了"测错主机：CLI 走 kagglesdk，请求打的是 **api.kaggle.com**，
+#   而不是 www.kaggle.com/api/v1。这两个主机在本地网络里表现并不一致（详见
+#   Dockerfile.ci.kaggle-uploader 里 TLS 那段）。
 #
-# 上传什么（**只传 Parquet 形态 + 文档，不传 71 GB 的 gzip CSV**）：
+# 上传什么（**只传 Parquet 形态 + 文档，不传几十 GB 的 gzip CSV**）：
 #   Kaggle 单数据集 200 GB、单文件也有上限，而 Parquet 形态本来就小一个量级；
 #   用户要的是"压缩过的、Spark 转好的 Parquet"，CSV 那侧留在 S3 上按需取。
 #   目录结构：根下若干文档 + `parquet/` + `splits/`。
@@ -93,22 +99,76 @@ spec:
         - name: upload
           image: harbor.bbt.sspu.edu.cn/sspu/kaggle-uploader:latest
           imagePullPolicy: Always
-          command: ["/bin/sh", "-c"]
+          command: ["/bin/bash", "-c"]
           args:
             - |
-              set -e
+              # bash + pipefail：下面的输出要过 redact 管道，用 sh 的话管道退出码取自
+              # 最后一个命令，`kaggle ... | redact` 的失败会被 sed 的 0 吃掉。
+              set -euo pipefail
               cd /work/ds
+
+              # token 以**文件**挂载，在用点去掉首尾空白。
+              # `kubectl create secret generic --from-file` 会把文件末尾的换行一起存进去，
+              # 而 CLI 是拿这个值直接拼 `Authorization: Bearer <token>` 的：带上 \n 就是
+              #   ValueError: Invalid header value b'Bearer KGAT_...\n'
+              # 更难受的是 urllib3 会把整个头连同 token 打进 traceback，等于把密钥写进
+              # pod 日志（`kubectl logs` 谁都能读）。所以这里先 strip，只打印长度不打印值，
+              # 并且下面每一处 CLI 输出都过 redact —— 让 token 永远到不了日志。
+              export KAGGLE_API_TOKEN="$(tr -d '\r\n' < /etc/kaggle/access_token)"
+              case "$KAGGLE_API_TOKEN" in
+                '') echo "!!! token 为空"; exit 1;;
+                *[!A-Za-z0-9_.-]*) echo "!!! token 含异常字符（长度 ${#KAGGLE_API_TOKEN}），拒绝继续"; exit 1;;
+              esac
+              echo "token 长度 ${#KAGGLE_API_TOKEN}（值不打印）"
+              redact() { sed "s|$KAGGLE_API_TOKEN|<redacted>|g"; }
+
               echo "--- kaggle cli ---"
-              kaggle --version
+              kaggle --version 2>&1 | redact
               echo "--- TLS 上限自检（应为 771 = TLSv1_2；原因见 Dockerfile.ci.kaggle-uploader）---"
               # api.kaggle.com 的 TLS 1.3 握手在校区出口被重置，靠镜像里的
               # OPENSSL_CONF 把 MaxProtocol 压到 1.2 才通。这条自检是为了让
               # "上限没生效"表现为一行明确的 771/772，而不是又一个 SSLEOFError。
               python3 -c "import urllib3;v=urllib3.util.ssl_.create_urllib3_context().maximum_version;print('maximum_version =',v,'(771=TLSv1_2, 772=TLSv1_3)')"
+
               echo "--- 认证 ---"
               # kgat token：CLI 自己拿它去 api.kaggle.com 的 security.OAuthService/
-              # IntrospectToken 反查 username
-              kaggle datasets list --mine --page-size 5 2>&1 | head -5 || true
+              # IntrospectToken 反查 username。
+              # 这里**不再 `|| true`**：认证失败必须当场中止 —— 否则一个失败的
+              # authenticate() 会在 create 时再抛一次，白等一轮 tar。
+              if ! auth_out=$(kaggle datasets list --mine --page-size 5 2>&1); then
+                printf '%s\n' "$auth_out" | redact | tail -20
+                echo "!!! 认证失败，中止"; exit 1
+              fi
+              printf '%s\n' "$auth_out" | redact | head -5
+
+              echo "--- 上传端点预检 ---"
+              # 上传打的不是 api.kaggle.com 而是 www.googleapis.com（见 env 里的说明）。
+              # 这一步很关键：该域名不通时不会报错，只会静默空转到 12 小时的
+              # activeDeadlineSeconds —— 而在此之前 fetch 已经把整份 Parquet 搬完，
+              # 也就是说失败的样子和"正在传一份很大的数据"完全一样。
+              python3 - <<'PY'
+              import os, socket, sys
+              from urllib.parse import urlsplit
+              host, port = "www.googleapis.com", 443
+              try:
+                  proxy = os.environ.get("HTTPS_PROXY") or os.environ.get("https_proxy")
+                  if proxy:
+                      u = urlsplit(proxy)
+                      s = socket.create_connection((u.hostname, u.port), timeout=8)
+                      s.sendall(f"CONNECT {host}:{port} HTTP/1.1\r\nHost: {host}:{port}\r\n\r\n".encode())
+                      s.settimeout(10)
+                      line = s.recv(120).splitlines()[0]
+                      s.close()
+                      print(f"  经代理 {u.hostname}:{u.port} -> {line.decode(errors='replace')}")
+                      sys.exit(0 if b" 200" in line else 1)
+                  ip = socket.gethostbyname(host)
+                  socket.create_connection((ip, port), timeout=8).close()
+                  print(f"  直连 {host} ({ip}) OK")
+              except Exception as e:
+                  print(f"  !!! 上传端点不可达 {type(e).__name__}: {e}")
+                  sys.exit(1)
+              PY
+
               echo "--- 上传前自检（-r skip 会静默丢掉子目录，这里先拦住）---"
               test -d parquet || { echo "!!! 没有 parquet/ 目录"; exit 1; }
               cnt=$(find parquet -name '*.parquet' | wc -l)
@@ -116,28 +176,48 @@ spec:
               echo "parquet 文件 $cnt 个，$(du -sh parquet | cut -f1)"
               test -f dataset-metadata.json || { echo "!!! 没有 dataset-metadata.json"; exit 1; }
               python3 -c "import json;m=json.load(open('dataset-metadata.json'));print('slug:',m['id']);print('title:',m['title'])"
+
               MODE="${MODE:-create}"
               echo "--- kaggle datasets $MODE -r tar ---"
               if [ "$MODE" = "version" ]; then
-                kaggle datasets version -p /work/ds -r tar -m "${MESSAGE:-refresh}" --delete-old-versions
+                kaggle datasets version -p /work/ds -r tar -m "${MESSAGE:-refresh}" --delete-old-versions 2>&1 | redact
               else
-                kaggle datasets create -p /work/ds -r tar
+                kaggle datasets create -p /work/ds -r tar 2>&1 | redact
               fi
               echo "--- 结果 ---"
-              kaggle datasets list --mine --page-size 5
+              kaggle datasets list --mine --page-size 5 2>&1 | redact
           env:
-            - name: KAGGLE_API_TOKEN
-              valueFrom:
-                secretKeyRef:
-                  name: kaggle-credentials
-                  key: access_token
             - name: MODE
               value: "create"
             - name: MESSAGE
               value: "initial upload"
+            # ── 为什么必须走代理 ──
+            # kaggle 的签名上传 URL 打的是 **www.googleapis.com**
+            # （kagglesdk/blobs 的 ApiStartBlobUploadRequest 返回 createUrl =
+            #   https://www.googleapis.com/upload/storage/v1/b/kaggle-data-sets/o…）。
+            # 这个域名在校区出口上**地址段整段被丢**：实测 172.217.112.4 … 172.217.119.4
+            # 八个 IPv4 全部 SYN 超时，八个 IPv6 全部无路由。表现不是报错而是**静默空转**：
+            # SYN_SENT → 超时 → 换下一个 DNS 地址，pod 里 25 秒内看到本地端口和目标 IP
+            # 都换了一轮，流量恒为 0 B/s，一直到 12 小时的 activeDeadlineSeconds。
+            # 而同一时刻 storage.googleapis.com（108.177.x / 142.250.x）是通的，
+            # 所以"对象存储不通"这个判断只看 storage 域名会得出错误结论。
+            # 走这个 HTTP 代理绕开：实测 CONNECT 返回 200、TLS 建得起来、
+            # GCS 上传端点返回正常的 JSON 400（路径与前端都受理）。
+            # 只加在 upload 容器上 —— fetch/spark-dist 那几个 init 只碰内网 S3，不需要。
+            - name: HTTP_PROXY
+              value: "http://192.168.10.1:10810"
+            - name: HTTPS_PROXY
+              value: "http://192.168.10.1:10810"
+            - name: http_proxy
+              value: "http://192.168.10.1:10810"
+            - name: https_proxy
+              value: "http://192.168.10.1:10810"
           volumeMounts:
             - name: work
               mountPath: /work
+            - name: kaggle-token
+              mountPath: /etc/kaggle
+              readOnly: true
           resources:
             requests: { cpu: "1", memory: 2Gi }
             limits: { cpu: "4", memory: 4Gi }
@@ -147,3 +227,11 @@ spec:
         - name: s3conf
           configMap:
             name: spark-s3-conf
+        # 作为文件挂载而不是 env：内容要先减去末尾换行（见上面的说明），
+        # 而且挂成文件后 token 不会出现在容器的环境变量里。
+        - name: kaggle-token
+          secret:
+            secretName: kaggle-credentials
+            items:
+              - key: access_token
+                path: access_token
