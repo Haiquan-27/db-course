@@ -125,18 +125,38 @@ spec:
               # 每张表一个目录（分片号在文件名里，多 pod 各写各的 part-NN.csv.gz）。
               # 只上传本 pod 产出的东西：本地目录里只有自己的文件。
               for d in users restaurants menu_items orders order_items reviews \
-                       ad_impressions ad_clicks events splits sample; do
+                       ad_impressions ad_clicks events; do
                 if [ -d "/work/out/$d" ]; then
                   echo "upload $d/"
                   $S3 -put -f "/work/out/$d" "$DEST/"
                 fi
               done
-              # 根级文档 + manifest + _SUCCESS
-              for f in /work/out/*.json /work/out/*.md /work/out/*.sql /work/out/_SUCCESS; do
-                [ -f "$f" ] || continue
-                echo "upload $(basename "$f")"
-                $S3 -put -f "$f" "$DEST/"
-              done
+              #
+              # 共享文件（splits/、sample/、根级文档、_SUCCESS）**只由分片 0 上传**。
+              # 这批 key 每个分片都会写，而 `hadoop fs -put` 是先写 <key>._COPYING_ 再
+              # rename：八个 pod 同时做这件事时，A 的 rename 会把 B 正准备 rename 的临时
+              # 文件删掉，报的是
+              #   put: copyFile(.../splits/train.txt._COPYING_, .../splits/train.txt)
+              #     → 404 Not Found            （另一个分片报 delete …: Input/output error）
+              # 而 backoffLimit=0 ⇒ 一条这样的错误直接判整个 Job 失败。实测 8 分片 smoke
+              # 就是这样挂的：生成全部成功、verify 9 项全 PASS，最后倒在上传上，一个字节
+              # 都没落盘。内容上本来也不该有八个写者 —— splits 是日期表（各分片相同）、
+              # sample 按定义取"首个 dt 首片"（即 part-00）、README/metadata/parquet.sql
+              # 随后由 finalize 用合并后的 manifest 重渲染覆盖。所以让唯一的写者来做，
+              # 既去掉竞争，也不丢信息。
+              if [ "$IDX" = "0" ]; then
+                for d in splits sample; do
+                  if [ -d "/work/out/$d" ]; then
+                    echo "upload $d/"
+                    $S3 -put -f "/work/out/$d" "$DEST/"
+                  fi
+                done
+                for f in /work/out/*.json /work/out/*.md /work/out/*.sql /work/out/_SUCCESS; do
+                  [ -f "$f" ] || continue
+                  echo "upload $(basename "$f")"
+                  $S3 -put -f "$f" "$DEST/"
+                done
+              fi
               echo "--- uploaded shard ${IDX} ---"
               $S3 -ls "$DEST" | head -30
           env:

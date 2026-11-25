@@ -111,16 +111,28 @@ spec:
               S3="hadoop --config /tmp/s3conf fs -Dfs.s3a.multiobjectdelete.enable=false"
               $S3 -mkdir -p "$DEST"
               for d in users restaurants menu_items orders order_items reviews \
-                       ad_impressions ad_clicks events splits sample; do
+                       ad_impressions ad_clicks events; do
                 if [ -d "/work/out/$d" ]; then
                   echo "upload $d/"
                   $S3 -put -f "/work/out/$d" "$DEST/"
                 fi
               done
-              for f in /work/out/*.json /work/out/*.md /work/out/*.sql /work/out/_SUCCESS; do
-                [ -f "$f" ] || continue
-                $S3 -put -f "$f" "$DEST/"
-              done
+              # 共享文件只由分片 0 上传 —— 八个 pod 同时 `-put` 同一个 key 会互相删掉对方的
+              # <key>._COPYING_ 临时文件（报 404 Not Found / Input/output error），而
+              # backoffLimit=0 会把这一条错误放大成整个 Job 失败。详见
+              # offline-dataset-gen.yaml 里同一段的长注释。
+              if [ "$IDX" = "0" ]; then
+                for d in splits sample; do
+                  if [ -d "/work/out/$d" ]; then
+                    echo "upload $d/"
+                    $S3 -put -f "/work/out/$d" "$DEST/"
+                  fi
+                done
+                for f in /work/out/*.json /work/out/*.md /work/out/*.sql /work/out/_SUCCESS; do
+                  [ -f "$f" ] || continue
+                  $S3 -put -f "$f" "$DEST/"
+                done
+              fi
               echo "--- uploaded shard ${IDX} ---"
           env:
             # spark-s3-conf 里的 access/secret 写的是 ${env.S3_ACCESS_KEY}，

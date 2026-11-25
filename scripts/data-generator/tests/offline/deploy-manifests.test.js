@@ -88,6 +88,52 @@ test('every container that talks to s3 gets both credential variables', () => {
   assert.deepEqual(missing, [], `container reads /tmp/s3conf without ${missing.join(', ')}`);
 });
 
+test('a sharded job never lets every pod upload the same key', () => {
+  // `hadoop fs -put` stages to `<key>._COPYING_` and then renames. With 8 pods uploading
+  // the same key at once, one pod's rename removes the file another is about to rename.
+  // Measured on an 8-shard smoke run: `put: copyFile(…/splits/train.txt._COPYING_,
+  // …/splits/train.txt) → 404 Not Found`, and in another pod `delete …/splits/train.txt:
+  // Input/output error`. `backoffLimit: 0` turns either into a failed Job — after the
+  // generation had succeeded and all nine verify checks had passed.
+  //
+  // The files every shard renders identically (`splits/`, `sample/`, the root docs and
+  // `_SUCCESS`) must therefore be written by exactly one shard.
+  const SHARED = ['splits', 'sample', '_SUCCESS', '*.json', '*.md', '*.sql'];
+  const problems = [];
+  let sharded = 0;
+  for (const file of yamlFiles(MANIFEST_DIR)) {
+    const rel = path.relative(MANIFEST_DIR, file);
+    for (const doc of YAML.parseAllDocuments(fs.readFileSync(file, 'utf8'), { uniqueKeys: true })) {
+      const job = doc.toJS();
+      if (!job || job.kind !== 'Job' || !(job.spec && job.spec.completions > 1)) continue;
+      sharded++;
+      for (const c of (job.spec.template && job.spec.template.spec.containers) || []) {
+        // Shell comments are dropped first: the explanation in these very files names the
+        // paths the check is about.
+        const script = [c.command, c.args]
+          .flat()
+          .filter((x) => typeof x === 'string')
+          .join('\n')
+          .split('\n')
+          .filter((l) => !/^\s*#/.test(l))
+          .join('\n');
+        if (!SHARED.some((t) => script.includes(t))) continue;
+        const guard = script.indexOf('[ "$IDX" = "0" ]');
+        for (const token of SHARED) {
+          const at = script.indexOf(token);
+          if (at < 0) continue;
+          // No guard at all (guard === -1) is the same failure as a guard placed too late.
+          if (guard < 0 || at < guard) {
+            problems.push(`${rel} container ${c.name}: '${token}' is written by every shard — concurrent -put on one key`);
+          }
+        }
+      }
+    }
+  }
+  assert.ok(sharded > 0, 'no sharded Job found — the standard generation job should be one');
+  assert.deepEqual(problems, [], `shared keys need a single writer:\n  ${problems.join('\n  ')}`);
+});
+
 test('every manifest points at the dataset root the generator writes to', () => {
   // Each job hard-codes its prefix three or four times (DEST, S3_ROOT, the source of a
   // `-copyToLocal`, the target of an `-ls`). They are compared as text here rather than
