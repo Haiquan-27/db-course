@@ -60,8 +60,8 @@ test('one INSERT per day, into a static partition', () => {
   }
   assert.equal((sql.match(/INSERT OVERWRITE TABLE parquet_events/g) || []).length, DTS.length);
   // The partition column is in the partition spec, so it must not also be selected.
-  assert.match(sql, /SELECT event_id, event_name, event_time, /);
-  assert.doesNotMatch(sql, /SELECT event_id, event_name, event_date/);
+  assert.match(sql, /SELECT \/\*\+ REPARTITION\(\d+\) \*\/ event_id, event_name, event_time, /);
+  assert.doesNotMatch(sql, /SELECT \/\*\+ REPARTITION\(\d+\) \*\/[^\n]*event_date/);
 });
 
 test('source paths cover every shard and the whole day range', () => {
@@ -72,11 +72,26 @@ test('source paths cover every shard and the whole day range', () => {
   assert.doesNotMatch(sql, /part-\d+\.csv/);
 });
 
-test('file counts are bounded and the codec is pinned', () => {
+test('the output file count is decided by a size target, not by the reader', () => {
   assert.match(sql, /SET spark\.sql\.parquet\.compression\.codec=zstd/);
   assert.match(sql, /SET spark\.sql\.session\.timeZone=UTC/, 'the dataset is UTC; the JVM default must not leak in');
-  // 365 event partitions × the default 200 shuffle partitions would be ~73k files.
-  const eventParts = Number(sql.match(/SET spark\.sql\.shuffle\.partitions=(\d+);\nCREATE TABLE parquet_events/)[1]);
+  assert.match(sql, /SET spark\.sql\.adaptive\.advisoryPartitionSizeInBytes=\d+m/);
+
+  // The target is inert without both of these: parallelismFirst=true coalesces towards
+  // 1 MB and ignores it, and minPartitionNum defaults to the cluster's parallelism, which
+  // refuses to merge below the executor core count.
+  assert.match(sql, /SET spark\.sql\.adaptive\.coalescePartitions\.parallelismFirst=false/);
+  assert.match(sql, /SET spark\.sql\.adaptive\.coalescePartitions\.minPartitionNum=1/);
+
+  // A `SELECT … FROM csv_view` has no exchange, so the write stage would inherit the
+  // reader's partitioning — one output file per input file, and nothing for AQE to merge.
+  const inserts = (sql.match(/INSERT OVERWRITE TABLE parquet_/g) || []).length;
+  const hinted = (sql.match(/SELECT \/\*\+ REPARTITION\(\d+\) \*\//g) || []).length;
+  assert.equal(hinted, inserts, `${inserts} INSERTs but ${hinted} with a REPARTITION hint`);
+
+  // AQE only merges, so the hint caps the file count: 365 days × a runaway hint is the
+  // ~73k-file dataset nobody wants to download.
+  const eventParts = Number(sql.match(/INSERT OVERWRITE TABLE parquet_events PARTITION \(event_date = '[^']+'\)\n  SELECT \/\*\+ REPARTITION\((\d+)\) \*\//)[1]);
   assert.ok(eventParts > 0 && eventParts <= 32, `event partitions ${eventParts} would explode the file count`);
   assert.ok(PARQUET_CODEC);
 });
@@ -103,6 +118,14 @@ test('kaggle metadata satisfies the limits the CLI enforces', () => {
   assert.ok(meta.subtitle.length >= 20 && meta.subtitle.length <= 80, `subtitle ${meta.subtitle.length} chars`);
   const slug = meta.id.split('/')[1];
   assert.ok(slug.length >= 6 && slug.length <= 50);
+});
+
+test('the metadata carries no keywords', () => {
+  // Kaggle validates tags against a controlled vocabulary and drops the ones that miss —
+  // reporting it only *after* the upload, so the field would silently publish nothing.
+  const meta = renderKaggleMetadata(manifest);
+  assert.equal(meta.keywords, undefined);
+  assert.equal(Object.keys(meta).includes('keywords'), false);
 });
 
 test('kaggle metadata describes the dataset it ships with', () => {

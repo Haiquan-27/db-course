@@ -18,10 +18,16 @@ import { DATASET, TABLES } from './dataset-schema.js';
 export const KAGGLE_OWNER = 'jacksonxiu';
 
 /**
- * Keyword list. Kaggle matches these against a controlled vocabulary, so they stay
- * broad and conventional rather than descriptive.
+ * No `keywords`, deliberately.
+ *
+ * Kaggle matches tags against a controlled vocabulary and does not fail the upload when
+ * one misses — it prints `The following are not valid tags…` at the very end, after the
+ * multi-hour upload, and publishes the dataset without them. Seven conventional tags
+ * (`food-delivery`, `time-series`, …) were tried and all seven were dropped, including
+ * ones that are demonstrably in the vocabulary. Shipping a field that never lands is worse
+ * than not shipping it: it reads as "tagged" in the metadata file while the published
+ * dataset has no tags at all.
  */
-const KEYWORDS = ['food-delivery', 'user-behavior', 'clickstream', 'e-commerce', 'recommender-systems', 'tabular', 'time-series'];
 
 /** `1,234,567` — Kaggle renders markdown, thousands separators read better. */
 const n = (v) => Number(v).toLocaleString('en-US');
@@ -87,7 +93,6 @@ export function renderKaggleMetadata(manifest, { owner = KAGGLE_OWNER } = {}) {
     subtitle,
     description,
     licenses: [{ name: DATASET.license }],
-    keywords: KEYWORDS,
   };
 
   // Fail here rather than after a multi-hour upload: the CLI checks these server-side.

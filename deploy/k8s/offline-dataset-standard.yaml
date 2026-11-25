@@ -7,7 +7,8 @@
 #
 # 先决条件：
 #   1. smoke 已经跑通（S3 上数据的 verify 全 PASS）；
-#   2. advisor-bbt 的 ResourceQuota 够（8 pod × requests 2 CPU / 4Gi）；
+#   2. advisor-bbt 的 ResourceQuota 够（8 分片 × limits cpu 8 = 64 核上限；
+#      常驻服务已占 60，limits.cpu 上限 128 → 已抬到 256）
 #   3. S3 有 ≈80 GB 空间（rustfs 桶 db-course）。
 #
 # 收尾（finalize，等所有分片上传完再 apply）：
@@ -78,12 +79,19 @@ spec:
             - name: NODE_OPTIONS
               value: "--max-old-space-size=6144"
           resources:
+            # 生成器是**单线程** Node 进程（Markov 旅程 + gzip 都在一条主线程上），
+            # 所以 CPU 给再多也用不上：真正决定生成墙钟时间的是 SHARDS（8 个 pod 并行），
+            # 不是每个 pod 的核数。核数只影响**配额占用**，8 个分片放大 8 倍。
+            # 内存是实打实会用到的（NODE_OPTIONS 里堆 6 GiB + gzip 缓冲），给到 16Gi 上限。
+            # 注：本作业与 dataset-parquet 不会重叠跑（转换要读生成完的 CSV），
+            # 所以 8×8 = 64 核上限 + 常驻 60 = 124 与 Spark 那 128 核各自都装得下，
+            # 但两者**同时**跑就会超 limits.cpu(256)，会让后来者 Pending。
             requests:
-              cpu: "2"
-              memory: 4Gi
-            limits:
               cpu: "4"
               memory: 8Gi
+            limits:
+              cpu: "8"
+              memory: 16Gi
           volumeMounts:
             - name: work
               mountPath: /work

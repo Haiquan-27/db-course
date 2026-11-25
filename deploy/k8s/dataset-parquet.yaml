@@ -37,6 +37,23 @@
 # 规模：smoke 全量 1 分钟级；standard（70 万... 见 generate-dataset.js PROFILES，
 # 100 万用户/365 天、gzip ≈71 GB）约 1–2 小时，靠 EXEC_INSTANCES 调。
 #
+# 配额（advisor-bbt 是本命名空间里**唯一**的硬约束，改资源前先算这一步）：
+#   ns-bbt-quota 的 limits.cpu 硬上限 128，常驻服务（dining-api/kafka/hbase…）已占 60。
+#   本作业的占用 = driver 容器 64 + 16 个 executor × 4（executor 的 limits 由
+#   spark-pod-templates 模板给，requests 被 Spark 按 executor memory 覆盖）
+#   = 128 核上限。60 + 128 = 188 ⇒ 已把 limits.cpu 抬到 256 才装得下。
+#   若只把 driver 拉到 64 而不抬配额，剩下的 4 核连一个 executor 都放不下，Spark 会变成
+#   光杆 driver 并一直 Pending —— 这就是"拉大资源"最容易踩的自锁。
+#   requests 侧不紧张（requests.cpu 256 用 32；requests.memory 3Ti 用 112Gi）。
+#
+# 输出文件数（"把 partition 合并好"落在 lib/parquet.js 里，不在这份 manifest）：
+#   每条 INSERT 都带 /*+ REPARTITION(n) */ 提示，AQE 再按 256 MB 的目标把上游 partition
+#   合并成大文件。不加提示的话 `SELECT … FROM csv_view` 没有 exchange，写出的文件数
+#   会等于**读进来的 CSV 文件数**（每天 8 片 ⇒ 每天 8 个 ~25 MB 的 parquet），
+#   而 spark.sql.shuffle.partitions 对这种计划毫无作用。
+#   对应地还改了两个非默认开关：parallelismFirst=false（否则目标大小被无视，
+#   退化成朝 1 MB 合并）与 minPartitionNum=1（默认是集群并行度，会在 64 分区处停手）。
+#
 # 用法：
 #   kubectl apply -f deploy/k8s/dataset-parquet.yaml
 #   kubectl logs -f job/dataset-parquet -n advisor-bbt | tail -50
@@ -211,7 +228,7 @@ spec:
             - name: POD_IP
               valueFrom: { fieldRef: { fieldPath: status.podIP } }
             - name: EXEC_INSTANCES
-              value: "4"
+              value: "16"
             - name: EXEC_CORES
               value: "4"
             - name: EXEC_MEM
@@ -219,7 +236,7 @@ spec:
             - name: EXEC_OVERHEAD
               value: "2g"
             - name: DRIVER_MEM
-              value: "4g"
+              value: "16g"
             - name: HADOOP_CLASSPATH
               value: "/s3jars/*:/opt/spark/jars/*"
           volumeMounts:
@@ -236,8 +253,16 @@ spec:
             - name: drvscripts
               mountPath: /opt/sparkctl
           resources:
-            requests: { cpu: "2", memory: 5Gi }
-            limits: { cpu: "4", memory: 8Gi }
+            # 按"申请 8 核 / 上限 64 核、内存申请 128Gi / 上限 256Gi"配置（上限正好压在
+            # LimitRange 的 max 上：cpu 64、memory 256Gi；比值 64/8=8 与 256/128=2 都在
+            # maxLimitRequestRatio cpu 16 / memory 4 之内）。
+            # 注意这**不是**性能参数：调度的判据是 requests（8 核，任何节点都放得下），
+            # 上限只决定 cgroup 封顶与**配额占用**。所以别把 driver 的上限调小 ——
+            # 真正常驻吃 CPU 的是下面 EXEC_INSTANCES 那些 executor pod。
+            # DRIVER_MEM=16g 是 JVM 堆（跑 365 条 INSERT + AQE 的 partition 统计），
+            # 容器申请 128Gi 是为了给堆之外的 direct buffer / page cache 留量，两者不必相等。
+            requests: { cpu: "8", memory: 128Gi }
+            limits: { cpu: "64", memory: 256Gi }
       volumes:
         - name: app
           emptyDir: {}

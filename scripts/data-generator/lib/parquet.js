@@ -132,12 +132,39 @@ export function renderParquetSql({ root, dts, parquetDir = 'parquet', rowsOf = n
     ''
   );
 
-  // Output file counts are bounded per section rather than left to the default 200
-  // shuffle partitions: the Parquet form is meant to be publishable, and 365 event
-  // partitions × 200 files each is ~73k files nobody wants to download. 8 matches the
-  // CSV's 8 shard files per day; the dimension tables are small enough for 4.
-  const SMALL_TABLES = 4;
-  const EVENT_PARTS = 8;
+  // ── Output shape: how big the files are, and how many ──
+  //
+  // A bare `SELECT … FROM csv_view` has no exchange, so the write stage inherits the
+  // *reader's* partitioning: one output file per input file. That is where the file count
+  // actually comes from — with 8 CSV shards per day it is 8 files/day, ~2.9k files for the
+  // standard profile at ~25 MB each, and `spark.sql.shuffle.partitions` does not enter into
+  // it at all. The REPARTITION hint on every INSERT below puts an exchange back, which is
+  // the only thing AQE is able to merge; the *size* of the files is then decided by the
+  // advisory target rather than by the partition count.
+  //
+  // Three of these are not defaults, and each is load-bearing:
+  //   - `parallelismFirst` defaults to true, and then Spark ignores the advisory target
+  //     entirely and coalesces towards 1 MB — i.e. it maximises task count, which is the
+  //     opposite of what a published dataset wants.
+  //   - `minPartitionNum` defaults to the cluster's default parallelism (here: executor
+  //     cores). Left alone it refuses to merge below ~64 partitions and quietly undoes the
+  //     target for everything smaller than 64 × 256 MB.
+  //   - AQE only ever merges, never splits, so the pre-shuffle partition count is an upper
+  //     bound on the file count. That is what the two constants below are for.
+  const FILE_TARGET = '256m';
+  const FACT_PARTS = 32; // dimension + fact tables: fine enough for AQE to trim to target
+  const EVENT_PARTS = 8; // one day of events, read from that day's 8 CSV shards
+
+  L.push(
+    '-- Output files are coalesced to ~256 MB: few enough for rustfs (NFS-backed, and slow',
+    '-- on small files), large enough that a reader still gets parallelism out of one file.',
+    `SET spark.sql.adaptive.advisoryPartitionSizeInBytes=${FILE_TARGET};`,
+    'SET spark.sql.adaptive.enabled=true;',
+    'SET spark.sql.adaptive.coalescePartitions.enabled=true;',
+    'SET spark.sql.adaptive.coalescePartitions.parallelismFirst=false;',
+    'SET spark.sql.adaptive.coalescePartitions.minPartitionNum=1;',
+    ''
+  );
 
   // ── Dimension and fact tables: one view + one table each ──
   for (const key of Object.keys(TABLES)) {
@@ -145,7 +172,6 @@ export function renderParquetSql({ root, dts, parquetDir = 'parquet', rowsOf = n
     const cols = columnsOf(key);
     L.push(
       `-- ══ ${key} ══${rowsComment(rowsOf, key)}`,
-      `SET spark.sql.shuffle.partitions=${SMALL_TABLES};`,
       `CREATE OR REPLACE TEMPORARY VIEW csv_${key} (`,
       columnList(cols),
       `) USING csv OPTIONS (${csvOptions(`${src}/${key}`)});`,
@@ -154,7 +180,8 @@ export function renderParquetSql({ root, dts, parquetDir = 'parquet', rowsOf = n
       columnList(cols),
       `) USING parquet LOCATION '${dst}/${key}';`,
       '',
-      `INSERT OVERWRITE TABLE parquet_${key} SELECT ${nameList(cols)} FROM csv_${key};`,
+      `INSERT OVERWRITE TABLE parquet_${key}`,
+      `  SELECT /*+ REPARTITION(${FACT_PARTS}) */ ${nameList(cols)} FROM csv_${key};`,
       ''
     );
   }
@@ -170,7 +197,6 @@ export function renderParquetSql({ root, dts, parquetDir = 'parquet', rowsOf = n
       `-- ══ events ══${rowsComment(rowsOf, 'events')}`,
       '-- Partitioned by event_date; each day mirrors the CSV `dt=` partition of the same',
       '-- name, so a reader can prune to a day on both forms identically.',
-      `SET spark.sql.shuffle.partitions=${EVENT_PARTS};`,
       `CREATE TABLE parquet_events (`,
       columnList(dataCols),
       `) USING parquet PARTITIONED BY (event_date DATE) LOCATION '${dst}/events';`,
@@ -184,7 +210,7 @@ export function renderParquetSql({ root, dts, parquetDir = 'parquet', rowsOf = n
         columnList(cols),
         `) USING csv OPTIONS (${csvOptions(`${src}/events/dt=${dt}`)});`,
         `INSERT OVERWRITE TABLE parquet_events PARTITION (event_date = '${dt}')`,
-        `  SELECT ${nameList(dataCols)} FROM ${view};`,
+        `  SELECT /*+ REPARTITION(${EVENT_PARTS}) */ ${nameList(dataCols)} FROM ${view};`,
         ''
       );
     }
