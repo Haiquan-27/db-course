@@ -45,7 +45,13 @@ export function renderKaggleMetadata(manifest, { owner = KAGGLE_OWNER } = {}) {
   const days = manifest.days ? manifest.days.count : 0;
   const rows = manifest.tables || {};
   const rowsOf = (k) => (rows[k] ? n(rows[k].rows) : '0');
-  const gb = (manifest.totals ? manifest.totals.raw_bytes / 1e9 : 0).toFixed(1);
+  // Two sizes, because they differ by an order of magnitude and the page is read by people
+  // deciding whether they can download it: the CSV form is published gzipped on S3, and what
+  // ships to Kaggle is the Parquet form (a third number, only known after the conversion).
+  // "700 GB of CSV" alone reads as a 700 GB download, which it is not.
+  const totals = manifest.totals || {};
+  const gzGb = ((totals.bytes || 0) / 1e9).toFixed(1);
+  const rawGb = ((totals.raw_bytes || 0) / 1e9).toFixed(1);
 
   const subtitle = `${n(users)} users · ${days} days of orders, reviews and ad events`;
 
@@ -55,7 +61,8 @@ export function renderKaggleMetadata(manifest, { owner = KAGGLE_OWNER } = {}) {
 
   const description = [
     `Event-level data from an online food-delivery platform: ${n(users)} users over ${days} days`,
-    `(${manifest.days ? `${manifest.days.start} … ${manifest.days.end}` : '—'}), ${gb} GB of CSV.`,
+    `(${manifest.days ? `${manifest.days.start} … ${manifest.days.end}` : '—'}), ${gzGb} GB of gzipped CSV`,
+    `(${rawGb} GB uncompressed). The copy published here is Parquet (see below).`,
     '',
     '### Tables',
     '',
