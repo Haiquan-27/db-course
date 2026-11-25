@@ -95,7 +95,13 @@ spec:
               for i in $(seq 1 180); do [ -f /work/m/.merged ] && break; sleep 10; done
               [ -f /work/m/.merged ] || { echo "merge/docs never finished"; exit 1; }
               echo "--- upload merged manifest + docs ---"
-              for f in manifest.json README.md DATA_DICTIONARY.md COLUMN_MAPPING.md _SUCCESS; do
+              # parquet.sql 与 dataset-metadata.json 也要重传：分片 pod 各自上传过一份
+              # **只按自己那 1/8 行数**渲染的副本，S3 上留的是最后覆盖上去的那一片
+              # （upload 容器里是 `for f in *.json *.md *.sql`，谁最后结束谁说了算）。
+              # 不重传的话，发布出去的 Kaggle description 会写"12.5 万用户"而不是 100 万，
+              # parquet.sql 的 `-- (N rows)` 注释也全是 1/8。两份权威副本都由上面
+              # `docs --manifest` 渲染，这里只是把它们送上去。
+              for f in manifest.json README.md DATA_DICTIONARY.md COLUMN_MAPPING.md parquet.sql dataset-metadata.json _SUCCESS; do
                 [ -f "/work/m/$f" ] && $S3 -put -f "/work/m/$f" "$DEST/"
               done
               [ -d /work/m/splits ] && $S3 -put -f /work/m/splits "$DEST/"
