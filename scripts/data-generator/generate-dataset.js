@@ -417,6 +417,8 @@ async function cmdGenerate(opts) {
       root: s3Root,
       dts: allDts,
       rowsOf: partCount === 1 && !gapFill ? tableRowCounts(manifest) : null,
+      bytesOf: partCount === 1 && !gapFill ? tableByteCounts(manifest) : null,
+      shards: partCount,
     }),
     'utf-8'
   );
@@ -444,6 +446,18 @@ const round3 = (v) => Math.round(v * 1000) / 1000;
 function tableRowCounts(manifest) {
   const out = {};
   for (const [key, info] of Object.entries(manifest.tables || {})) out[key] = info.rows;
+  return out;
+}
+
+/**
+ * Table key → gzip bytes, which is what sizes the output partitions in `parquet.sql`.
+ *
+ * Gzip rather than raw bytes: the estimate in `lib/parquet.js` is calibrated against the
+ * compressed form, and `bytes` is the compressed one.
+ */
+function tableByteCounts(manifest) {
+  const out = {};
+  for (const [key, info] of Object.entries(manifest.tables || {})) out[key] = info.bytes;
   return out;
 }
 
@@ -588,7 +602,13 @@ function cmdDocs(opts) {
     // day list that covers every shard, not just the one this pod happened to write.
     fs.writeFileSync(
       path.join(out, 'parquet.sql'),
-      renderParquetSql({ root: s3RootOf(manifest.seed), dts: dtsOf(manifest), rowsOf: tableRowCounts(manifest) }),
+      renderParquetSql({
+        root: s3RootOf(manifest.seed),
+        dts: dtsOf(manifest),
+        rowsOf: tableRowCounts(manifest),
+        bytesOf: tableByteCounts(manifest),
+        shards: manifest.shard ? manifest.shard.count : 1,
+      }),
       'utf-8'
     );
     // Same reason as the README: each shard only knows its own row counts, so the

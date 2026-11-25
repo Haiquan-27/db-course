@@ -54,14 +54,24 @@ test('the CSV reader matches how the writer escapes', () => {
   assert.match(sql, /mode 'FAILFAST'/, 'a malformed row must fail the run, not become NULLs');
 });
 
-test('one INSERT per day, into a static partition', () => {
-  for (const dt of DTS) {
-    assert.match(sql, new RegExp(`INSERT OVERWRITE TABLE parquet_events PARTITION \\(event_date = '${dt}'\\)`));
-  }
-  assert.equal((sql.match(/INSERT OVERWRITE TABLE parquet_events/g) || []).length, DTS.length);
-  // The partition column is in the partition spec, so it must not also be selected.
-  assert.match(sql, /SELECT \/\*\+ REPARTITION\(\d+\) \*\/ event_id, event_name, event_time, /);
-  assert.doesNotMatch(sql, /SELECT \/\*\+ REPARTITION\(\d+\) \*\/[^\n]*event_date/);
+test('events are written in batches, into dynamic partitions', () => {
+  // One statement per day is ~40-70 s of Spark-job overhead each — 365 of them is ~6 h for
+  // `standard`, more than the generation. A batch covers several days, which is only
+  // expressible with dynamic partition overwrite: `PARTITION (event_date = '…')` names one
+  // day. Dynamic mode overwrites exactly the partitions the statement's data contains, so
+  // each batch stays re-runnable on its own.
+  assert.match(sql, /SET spark\.sql\.sources\.partitionOverwriteMode=dynamic/);
+  assert.doesNotMatch(sql, /PARTITION \(event_date = '/, 'static partition specs would pin one day per statement');
+  const inserts = (sql.match(/INSERT OVERWRITE TABLE parquet_events PARTITION \(event_date\)/g) || []).length;
+  assert.ok(inserts >= 1 && inserts <= DTS.length, `${inserts} event statements for ${DTS.length} days`);
+  // Every day is read from its own directory, or a batch scans the whole dataset: `dt` is
+  // the directory name, not a column of the CSV.
+  for (const dt of DTS) assert.match(sql, new RegExp(`path '${ROOT}/events/dt=${dt}'`));
+  // One batch view per statement, each a union of that batch's day views.
+  assert.equal((sql.match(/CREATE OR REPLACE TEMPORARY VIEW csv_events_batch_/g) || []).length, inserts);
+  // The partition column is in the partition spec, so it must not also be a data column.
+  assert.match(sql, /SELECT \/\*\+ (COALESCE|REPARTITION)\(\d+\) \*\/ event_id, event_name, event_time, /);
+  assert.doesNotMatch(sql, /SELECT \/\*\+ (COALESCE|REPARTITION)\(\d+\) \*\/[^\n]*event_date,/);
 });
 
 test('source paths cover every shard and the whole day range', () => {
@@ -72,28 +82,40 @@ test('source paths cover every shard and the whole day range', () => {
   assert.doesNotMatch(sql, /part-\d+\.csv/);
 });
 
-test('the output file count is decided by a size target, not by the reader', () => {
+test('the output file count is computed from the manifest, not left to AQE', () => {
   assert.match(sql, /SET spark\.sql\.parquet\.compression\.codec=zstd/);
   assert.match(sql, /SET spark\.sql\.session\.timeZone=UTC/, 'the dataset is UTC; the JVM default must not leak in');
-  assert.match(sql, /SET spark\.sql\.adaptive\.advisoryPartitionSizeInBytes=\d+m/);
+  // The AQE coalescing knobs are gone: with all three set, an INSERT of the 20,000-row
+  // `users` table still wrote 32 files of 30 KB. Dead config that reads like a guarantee
+  // is worse than none.
+  assert.doesNotMatch(sql, /coalescePartitions/);
+  assert.doesNotMatch(sql, /advisoryPartitionSizeInBytes/);
 
-  // The target is inert without both of these: parallelismFirst=true coalesces towards
-  // 1 MB and ignores it, and minPartitionNum defaults to the cluster's parallelism, which
-  // refuses to merge below the executor core count.
-  assert.match(sql, /SET spark\.sql\.adaptive\.coalescePartitions\.parallelismFirst=false/);
-  assert.match(sql, /SET spark\.sql\.adaptive\.coalescePartitions\.minPartitionNum=1/);
-
-  // A `SELECT … FROM csv_view` has no exchange, so the write stage would inherit the
-  // reader's partitioning — one output file per input file, and nothing for AQE to merge.
+  // Every INSERT carries a hint, and the hint is a number derived from the byte counts.
   const inserts = (sql.match(/INSERT OVERWRITE TABLE parquet_/g) || []).length;
-  const hinted = (sql.match(/SELECT \/\*\+ REPARTITION\(\d+\) \*\//g) || []).length;
-  assert.equal(hinted, inserts, `${inserts} INSERTs but ${hinted} with a REPARTITION hint`);
+  const hinted = (sql.match(/SELECT \/\*\+ (COALESCE|REPARTITION)\(\d+\) \*\//g) || []).length;
+  assert.equal(hinted, inserts, `${inserts} INSERTs but ${hinted} with a partition hint`);
 
-  // AQE only merges, so the hint caps the file count: 365 days × a runaway hint is the
-  // ~73k-file dataset nobody wants to download.
-  const eventParts = Number(sql.match(/INSERT OVERWRITE TABLE parquet_events PARTITION \(event_date = '[^']+'\)\n  SELECT \/\*\+ REPARTITION\((\d+)\) \*\//)[1]);
-  assert.ok(eventParts > 0 && eventParts <= 32, `event partitions ${eventParts} would explode the file count`);
+  // Small tables must come out as one file, not one per CSV shard: without a hint the
+  // write stage inherits the reader's partitioning (8 shards → 8 files) and nothing
+  // merges them.
+  assert.match(sql, /SELECT \/\*\+ COALESCE\(1\) \*\/ user_id, phone, /);
   assert.ok(PARQUET_CODEC);
+});
+
+test('the hint is sized from the byte counts it is given', () => {
+  // Same day list, 1000× the bytes: the file count has to follow, and a table whose
+  // reader has fewer partitions than it needs gets a shuffle instead of a no-op COALESCE
+  // (gzip is unsplittable, so n shard files read as n tasks).
+  const small = renderParquetSql({ root: ROOT, dts: DTS, bytesOf: { events: 1e8 }, shards: 8 });
+  const big = renderParquetSql({ root: ROOT, dts: DTS, bytesOf: { events: 60e9 }, shards: 8 });
+  const n = (s) => Number(s.match(/SELECT \/\*\+ (?:COALESCE|REPARTITION)\((\d+)\) \*\/ event_id/)[1]);
+  assert.ok(n(big) > n(small), `event partitions did not grow: ${n(small)} -> ${n(big)}`);
+  assert.equal(n(small), 1, 'a tiny dataset should be one file');
+  assert.match(big, /SELECT \/\*\+ REPARTITION\(\d+\) \*\/ event_id/);
+  // More days per statement as the data shrinks: one statement for a small dataset.
+  assert.equal((small.match(/INSERT OVERWRITE TABLE parquet_events/g) || []).length, 1);
+  assert.ok((big.match(/INSERT OVERWRITE TABLE parquet_events/g) || []).length > 1);
 });
 
 test('the SQL is a function of the day list, not of the machine', () => {
