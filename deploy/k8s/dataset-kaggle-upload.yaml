@@ -100,8 +100,14 @@ spec:
               cd /work/ds
               echo "--- kaggle cli ---"
               kaggle --version
+              echo "--- TLS 上限自检（应为 771 = TLSv1_2；原因见 Dockerfile.ci.kaggle-uploader）---"
+              # api.kaggle.com 的 TLS 1.3 握手在校区出口被重置，靠镜像里的
+              # OPENSSL_CONF 把 MaxProtocol 压到 1.2 才通。这条自检是为了让
+              # "上限没生效"表现为一行明确的 771/772，而不是又一个 SSLEOFError。
+              python3 -c "import urllib3;v=urllib3.util.ssl_.create_urllib3_context().maximum_version;print('maximum_version =',v,'(771=TLSv1_2, 772=TLSv1_3)')"
               echo "--- 认证 ---"
-              # kgat token：CLI 自己拿它去 /api/v1/hello 反查 username
+              # kgat token：CLI 自己拿它去 api.kaggle.com 的 security.OAuthService/
+              # IntrospectToken 反查 username
               kaggle datasets list --mine --page-size 5 2>&1 | head -5 || true
               echo "--- 上传前自检（-r skip 会静默丢掉子目录，这里先拦住）---"
               test -d parquet || { echo "!!! 没有 parquet/ 目录"; exit 1; }

@@ -7,8 +7,9 @@
 # 在集群里跑。
 #
 # 认证用新的 API token（KGAT_ 开头，settings 界面下载的那个）：
-#   kaggle>=2.0 会读 KAGGLE_API_TOKEN 环境变量或 ~/.kaggle/access_token，
-#   并自己向 /api/v1/hello 反查 username（所以不需要 kaggle.json 里的 username/key）。
+#   kaggle>=2.0 会读 KAGGLE_API_TOKEN 环境变量或 ~/.kaggle/access_token，并自己反查
+#   username（**注意是打 api.kaggle.com 的 security.OAuthService/IntrospectToken，
+#   不是 www.kaggle.com/api/v1/hello** —— 下面 TLS 那段就是被这个区别咬到的）。
 #   token 由 K8s Secret `kaggle-credentials` 注入，绝不进镜像、绝不进仓库。
 #
 # pip 走清华镜像：与 db-course-asset-gen / s3-gateway 两个镜像一致（内网构建机
@@ -32,6 +33,36 @@ RUN pip install --no-cache-dir -i https://pypi.tuna.tsinghua.edu.cn/simple \
 
 # CLI 会往 $HOME/.kaggle 写缓存；给个存在的目录，避免以 root 跑时告警
 ENV KAGGLE_CONFIG_DIR=/root/.kaggle
+
+# ── 把 TLS 协议上限压到 1.2：绕开校区出口的一个网络故障，与 Kaggle 本身无关 ──
+# 实测（集群内，同一 pod 同一时刻）：
+#   api.kaggle.com  TCP 通（0.03s）→ **TLS 1.3 握手被重置**
+#                     ssl.SSLEOFError: UNEXPECTED_EOF_WHILE_READING（Cipher is (NONE)）
+#                     TLS 1.2 正常：ECDHE-RSA-AES128-GCM-SHA256
+#   www.kaggle.com  TLS 1.2 与 1.3 都正常
+# "TLS 1.3 挂、1.2 通"是链路 MTU/MSS 钳制的典型特征：TLS 1.3 的服务端把
+# ServerHello..Finished 一次性写成一大串加密记录，超过路径 MTU 被丢弃而 PMTUD 又被黑洞；
+# TLS 1.2 天然拆成多条记录，反而躲过去。而 kaggle>=2 的 CLI 走 kagglesdk，请求打到
+# api.kaggle.com（老的 www.kaggle.com/api/v1 那条路它不用），于是必然卡住。
+# kagglesdk 的 endpoint 对 PROD 是写死的常量，`KAGGLE_API_ENVIRONMENT` 只认
+# LOCALHOST/STAGING/ADMIN/QA 这几个固定值，没有"改指 www.kaggle.com"的开关，
+# 所以只能从协议层解。
+#
+# 用 OpenSSL 的 system_default 段设 MaxProtocol：它对**每个**新建的 SSL_CTX 生效，
+# 因而也覆盖 urllib3 自己 create_urllib3_context() 造出来的那个上下文 ——
+# 在 Python 层 patch ssl.create_default_context 是盖不住 urllib3 的。
+# 自检：`python -c "import urllib3;print(urllib3.util.ssl_.create_urllib3_context().maximum_version)"`
+# 应为 771（0x0303 = TLSv1_2）。
+RUN printf '%s\n' \
+      'openssl_conf = default_conf' \
+      '[default_conf]' \
+      'ssl_conf = ssl_sect' \
+      '[ssl_sect]' \
+      'system_default = system_default_sect' \
+      '[system_default_sect]' \
+      'MaxProtocol = TLSv1.2' \
+      > /etc/openssl-tls12.cnf
+ENV OPENSSL_CONF=/etc/openssl-tls12.cnf
 
 WORKDIR /work
 
