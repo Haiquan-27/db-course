@@ -1,0 +1,101 @@
+# =============================================================================
+# 清空数据集前缀 —— 在"重跑整份数据集"之前跑一次
+# =============================================================================
+# 为什么需要这一步：**文件名的形态取决于 part-count**，而不同的 part-count 会写进同一个
+# 前缀。单分片跑写 `users.csv.gz`，8 分片跑写 `users-part-00..07.csv.gz`；而下游读的是
+# **目录**（parquet.sql 里是 `path 's3a://…/users'`，Spark 读整个目录），所以上一轮留下的
+# `users.csv.gz` 会被当成数据一起读进来。
+#
+# 实测（smoke 1 分片 → smoke 8 分片，同一个 seed=42 前缀）：
+#   users/ 里同时有 users.csv.gz + users-part-00..07.csv.gz ⇒ 9 个文件，
+#   于是"用户表"变成 20k + 20k 条重复行，而 manifest.json 只记了 8 份 part 的行数。
+#   verify 抓不到这个 —— 它只校验 manifest 里列出的文件，目录里多出来的东西它看不见。
+#   真正被污染的产物是 Parquet 形态和最终上传到 Kaggle 的那份。
+#
+# 而且这正是文档里写明的路径（"先跑 smoke 验链路，再跑 standard"）：不清理的话，
+# standard 那条 100 万用户的 365 天数据里会混进 2 万条 smoke 用户。
+#
+# 所以：**整份重跑之前先 apply 这个 Job**。单个 pod，不并发，所以不存在竞争；
+# 它只删数据目录与生成期产物，保留 README/数据字典这些文档（finalize 会重渲染覆盖）。
+#
+# 注意这**不是**补分片用的：某个分片跑挂了要重跑，直接重跑那个分片 pod 即可，
+# 不要碰这个 Job —— 它会把其他分片已经传好的数据一起删掉。
+#
+# 用法：
+#   kubectl apply -f deploy/k8s/offline-dataset-reset.yaml
+#   kubectl logs -f job/offline-dataset-reset -n advisor-bbt
+# 重跑前先删：kubectl delete job offline-dataset-reset -n advisor-bbt
+# =============================================================================
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: offline-dataset-reset
+  namespace: advisor-bbt
+  labels:
+    app: dataset-maintenance
+    job: dataset-reset
+spec:
+  backoffLimit: 0
+  # 递归删除走的是逐个 key（rustfs 在 NFS 上，multiobjectdelete 得关掉），
+  # 3000 个文件也就几分钟；给足但别无限等。
+  activeDeadlineSeconds: 3600
+  ttlSecondsAfterFinished: 86400
+  template:
+    metadata:
+      labels:
+        app: dataset-maintenance
+        job: dataset-reset
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: reset
+          image: apache/hadoop:3.3.6
+          command: ["sh", "-c"]
+          args:
+            - |
+              set -e
+              DEST="s3a://db-course/datasets/dining-user-behavior/v1/seed=${SEED}"
+              export HADOOP_CLASSPATH=/opt/hadoop/share/hadoop/tools/lib/*
+              # rustfs 在 NFS 上：批量删除会 SlowDown，退化成逐个删（同 spark 作业里的
+              # fs.s3a.multiobjectdelete.enable=false）。
+              S3="hadoop --config /tmp/s3conf fs -Dfs.s3a.multiobjectdelete.enable=false"
+
+              echo "--- 删除前 ---"
+              $S3 -ls "$DEST" 2>/dev/null || echo "(前缀不存在，等同已清空)"
+              n=$($S3 -ls -R "$DEST" 2>/dev/null | grep -c '^-' || true)
+              echo "共 ${n} 个文件"
+
+              # 数据目录 + Parquet 形态。`-rm -r -f` 对不存在的路径也不报错。
+              for d in users restaurants menu_items orders order_items reviews \
+                       ad_impressions ad_clicks events splits sample parquet; do
+                echo "rm -r $d/"
+                $S3 -rm -r -f "$DEST/$d" 2>/dev/null || true
+              done
+              # 生成期产物：分片清单（_manifest-part-NN）、单分片 manifest、_SUCCESS。
+              # 留着它们的后果和留 users.csv.gz 一样 —— finalize 会把旧分片的清单当成
+              # 这一轮的，合并出人数不对的 README 与 manifest.json。
+              for f in manifest.json _SUCCESS dataset-metadata.json; do
+                $S3 -rm -f "$DEST/$f" 2>/dev/null || true
+              done
+              $S3 -rm -f "$DEST"/_manifest-part-*.json 2>/dev/null || true
+
+              echo "--- 删除后（应只剩文档）---"
+              $S3 -ls "$DEST" 2>/dev/null || true
+              m=$($S3 -ls -R "$DEST" 2>/dev/null | grep -c '^-' || true)
+              echo "剩 ${m} 个文件"
+          env:
+            # spark-s3-conf 里的 access/secret 写的是 ${env.S3_ACCESS_KEY}，
+            # 必须由容器环境提供（否则 hadoop fs 直接 403 Forbidden）。
+            - name: S3_ACCESS_KEY
+              valueFrom: { secretKeyRef: { name: db-course-secrets, key: s3-access-key } }
+            - name: S3_SECRET_KEY
+              valueFrom: { secretKeyRef: { name: db-course-secrets, key: s3-secret-key } }
+            - name: SEED
+              value: "42"
+          volumeMounts:
+            - name: s3conf
+              mountPath: /tmp/s3conf
+      volumes:
+        - name: s3conf
+          configMap:
+            name: spark-s3-conf

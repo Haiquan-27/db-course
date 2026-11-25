@@ -117,10 +117,16 @@ spec:
                   $S3 -put -f "/work/out/$d" "$DEST/"
                 fi
               done
+              # 本 pod 的分片清单留在守卫之外：finalize 要收齐八份才能合并。
+              for f in /work/out/_manifest-part-*.json /work/out/manifest.json; do
+                [ -f "$f" ] || continue
+                echo "upload $(basename "$f")"
+                $S3 -put -f "$f" "$DEST/"
+              done
               # 共享文件只由分片 0 上传 —— 八个 pod 同时 `-put` 同一个 key 会互相删掉对方的
               # <key>._COPYING_ 临时文件（报 404 Not Found / Input/output error），而
               # backoffLimit=0 会把这一条错误放大成整个 Job 失败。详见
-              # offline-dataset-gen.yaml 里同一段的长注释。
+              # offline-dataset-gen.yaml 里同一段的长注释（含 _SUCCESS 语义的说明）。
               if [ "$IDX" = "0" ]; then
                 for d in splits sample; do
                   if [ -d "/work/out/$d" ]; then
@@ -128,7 +134,9 @@ spec:
                     $S3 -put -f "/work/out/$d" "$DEST/"
                   fi
                 done
-                for f in /work/out/*.json /work/out/*.md /work/out/*.sql /work/out/_SUCCESS; do
+                for f in /work/out/README.md /work/out/DATA_DICTIONARY.md \
+                         /work/out/COLUMN_MAPPING.md /work/out/parquet.sql \
+                         /work/out/dataset-metadata.json /work/out/_SUCCESS; do
                   [ -f "$f" ] || continue
                   $S3 -put -f "$f" "$DEST/"
                 done

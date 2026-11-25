@@ -96,9 +96,22 @@ test('a sharded job never lets every pod upload the same key', () => {
   // Input/output error`. `backoffLimit: 0` turns either into a failed Job — after the
   // generation had succeeded and all nine verify checks had passed.
   //
-  // The files every shard renders identically (`splits/`, `sample/`, the root docs and
-  // `_SUCCESS`) must therefore be written by exactly one shard.
-  const SHARED = ['splits', 'sample', '_SUCCESS', '*.json', '*.md', '*.sql'];
+  // So the files every shard renders *identically* must be written by exactly one shard,
+  // while the per-shard files (whose names carry the shard number) must be written by
+  // every shard: `finalize` merges the eight `_manifest-part-NN.json` into the published
+  // `manifest.json`, so guarding those behind shard 0 silently shrinks the dataset
+  // description to one eighth. Both directions are checked here, because the first
+  // version of this guard got the second one wrong.
+  const SHARED = [
+    'splits',
+    'sample',
+    '_SUCCESS',
+    'README.md',
+    'DATA_DICTIONARY.md',
+    'COLUMN_MAPPING.md',
+    'parquet.sql',
+    'dataset-metadata.json',
+  ];
   const problems = [];
   let sharded = 0;
   for (const file of yamlFiles(MANIFEST_DIR)) {
@@ -117,21 +130,25 @@ test('a sharded job never lets every pod upload the same key', () => {
           .split('\n')
           .filter((l) => !/^\s*#/.test(l))
           .join('\n');
-        if (!SHARED.some((t) => script.includes(t))) continue;
+        if (!script.includes('-put')) continue;
         const guard = script.indexOf('[ "$IDX" = "0" ]');
+        assert.ok(guard >= 0, `${rel} container ${c.name}: writes to a shared dataset root with no shard guard`);
         for (const token of SHARED) {
           const at = script.indexOf(token);
-          if (at < 0) continue;
           // No guard at all (guard === -1) is the same failure as a guard placed too late.
-          if (guard < 0 || at < guard) {
-            problems.push(`${rel} container ${c.name}: '${token}' is written by every shard — concurrent -put on one key`);
-          }
+          if (at < 0 || at > guard) continue;
+          problems.push(`${rel} container ${c.name}: '${token}' is written by every shard — concurrent -put on one key`);
+        }
+        // The opposite mistake: one writer for a file only that writer has.
+        const parts = script.indexOf('_manifest-part-*');
+        if (parts >= 0 && parts > guard) {
+          problems.push(`${rel} container ${c.name}: '_manifest-part-*.json' is guarded to shard 0 — finalize would merge one eighth of the dataset`);
         }
       }
     }
   }
   assert.ok(sharded > 0, 'no sharded Job found — the standard generation job should be one');
-  assert.deepEqual(problems, [], `shared keys need a single writer:\n  ${problems.join('\n  ')}`);
+  assert.deepEqual(problems, [], `shared keys need a single writer, per-shard keys need all of them:\n  ${problems.join('\n  ')}`);
 });
 
 test('every manifest points at the dataset root the generator writes to', () => {
