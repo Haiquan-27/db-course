@@ -171,6 +171,8 @@ spec:
               valueFrom: { secretKeyRef: { name: db-course-secrets, key: s3-access-key } }
             - name: S3_SECRET_KEY
               valueFrom: { secretKeyRef: { name: db-course-secrets, key: s3-secret-key } }
+            - name: S3_ROOT
+              value: "s3a://db-course/datasets/dining-user-behavior/v1/seed=42"
           command:
             - sh
             - -c
@@ -182,9 +184,6 @@ spec:
               # 自己的 log4j2 配置：集群默认 appender 会往 Kafka 写
               printf 'rootLogger.level=WARN\nrootLogger.appenderRef.console.ref=ConsoleAppender\nappender.console.name=ConsoleAppender\nappender.console.type=CONSOLE\nappender.console.layout.type=PatternLayout\nappender.console.layout.pattern=%%d{yy/MM/dd HH:MM:ss} %%p %%c{1}: %%m%%n\n' > /app/spark-log4j2.properties
               wc -l /app/parquet.sql
-          env:
-            - name: S3_ROOT
-              value: "s3a://db-course/datasets/dining-user-behavior/v1/seed=42"
           volumeMounts:
             - name: app
               mountPath: /app

@@ -61,6 +61,8 @@ spec:
               valueFrom: { secretKeyRef: { name: db-course-secrets, key: s3-access-key } }
             - name: S3_SECRET_KEY
               valueFrom: { secretKeyRef: { name: db-course-secrets, key: s3-secret-key } }
+            - name: DEST
+              value: "s3a://db-course/datasets/dining-user-behavior/v1/seed=42"
           command:
             - sh
             - -c
@@ -79,9 +81,6 @@ spec:
               echo "--- 本地清单 ---"
               du -sh /work/ds/* 2>/dev/null
               echo "parquet 文件数: $(find /work/ds/parquet -name '*.parquet' | wc -l)"
-          env:
-            - name: DEST
-              value: "s3a://db-course/datasets/dining-user-behavior/v1/seed=42"
           volumeMounts:
             - name: work
               mountPath: /work
