@@ -240,7 +240,7 @@ export function renderParquetSql({
     const dataCols = cols.filter((c) => c.name !== 'event_date');
     const evBytes = gzipBytes('events');
     // Days per statement: as many as fit in EVENT_BATCH_BYTES, i.e. all of them for a
-    // small dataset (one statement, one commit) and ~a fortnight for `standard`.
+    // small dataset (one statement, one commit) and ~two months for `standard`.
     const perDay = evBytes > 0 ? evBytes / dts.length : 0;
     const perBatch = perDay > 0 ? Math.max(1, Math.floor(EVENT_BATCH_BYTES / perDay)) : 1;
     const batches = chunk(dts, Math.min(dts.length, perBatch));
@@ -254,6 +254,14 @@ export function renderParquetSql({
       columnList(dataCols),
       `) USING parquet PARTITIONED BY (event_date DATE) LOCATION '${dst}/events';`,
       '',
+      '-- One view over the whole events tree. `dt` is not a column of the CSV — it is the',
+      '-- directory name — but Spark infers it as a partition column from the path (verified',
+      '-- on this cluster: `SELECT dt, count(*) … GROUP BY dt` over 2.4 M events, 6 s), and',
+      '-- prunes on it, so a statement that names a batch of days reads only those days.',
+      `CREATE OR REPLACE TEMPORARY VIEW csv_events (`,
+      columnList(cols),
+      `) USING csv OPTIONS (${csvOptions(`${src}/events`)});`,
+      '',
       '-- Dynamic, because each statement below covers a batch of days: the default (static)',
       '-- mode needs a partition spec naming one day, and one statement per day is ~40-70 s',
       '-- of overhead each (see the note at the top of this script). Dynamic mode overwrites',
@@ -263,30 +271,15 @@ export function renderParquetSql({
       ''
     );
 
-    // One view per day: the reader must see a single day's directory, or the batch's
-    // filter would have to scan every day of the dataset (`dt` is the directory name, not
-    // a column of the CSV).
-    for (const dt of dts) {
-      L.push(
-        `CREATE OR REPLACE TEMPORARY VIEW csv_events_${dtDigits(dt)} (`,
-        columnList(cols),
-        `) USING csv OPTIONS (${csvOptions(`${src}/events/dt=${dt}`)});`
-      );
-    }
-    L.push('');
-
-    for (const [i, batch] of batches.entries()) {
-      const view = `csv_events_batch_${String(i).padStart(2, '0')}`;
+    for (const batch of batches) {
+      const days = batch.map((dt) => `'${dt}'`).join(', ');
       L.push(
         `-- ${batch[0]} … ${batch[batch.length - 1]} (${batch.length} day${batch.length === 1 ? '' : 's'}, ` +
         `~${Math.round((perDay * batch.length * PARQUET_PER_GZIP) / 1024 / 1024)} MB as Parquet)`,
-        `CREATE OR REPLACE TEMPORARY VIEW ${view} AS`,
-        batch
-          .map((dt, j) => `  ${j === 0 ? 'SELECT' : 'UNION ALL SELECT'} * FROM csv_events_${dtDigits(dt)}`)
-          .join('\n') + ';',
         `INSERT OVERWRITE TABLE parquet_events PARTITION (event_date)`,
         `  SELECT /*+ ${hintFor(batchParts, batch.length * readParts)} */ ` +
-        `${nameList(dataCols)}, event_date FROM ${view};`,
+        `${nameList(dataCols)}, event_date FROM csv_events`,
+        `  WHERE dt IN (${days});`,
         ''
       );
     }

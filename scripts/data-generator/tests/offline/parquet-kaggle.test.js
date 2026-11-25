@@ -64,11 +64,14 @@ test('events are written in batches, into dynamic partitions', () => {
   assert.doesNotMatch(sql, /PARTITION \(event_date = '/, 'static partition specs would pin one day per statement');
   const inserts = (sql.match(/INSERT OVERWRITE TABLE parquet_events PARTITION \(event_date\)/g) || []).length;
   assert.ok(inserts >= 1 && inserts <= DTS.length, `${inserts} event statements for ${DTS.length} days`);
-  // Every day is read from its own directory, or a batch scans the whole dataset: `dt` is
-  // the directory name, not a column of the CSV.
-  for (const dt of DTS) assert.match(sql, new RegExp(`path '${ROOT}/events/dt=${dt}'`));
-  // One batch view per statement, each a union of that batch's day views.
-  assert.equal((sql.match(/CREATE OR REPLACE TEMPORARY VIEW csv_events_batch_/g) || []).length, inserts);
+  // The batch is selected by `dt`, which Spark infers from the `dt=` directories and
+  // prunes on — so the statement reads those days and not the other 364. Every day of
+  // the dataset must be named by exactly one statement.
+  const named = [...sql.matchAll(/WHERE dt IN \(([^)]*)\)/g)].flatMap((m) =>
+    m[1].split(',').map((d) => d.trim().replace(/'/g, ''))
+  );
+  assert.deepEqual([...named].sort(), [...DTS].sort(), 'every day must be covered exactly once');
+  assert.match(sql, new RegExp(`path '${ROOT}/events'`), 'one view over the events tree');
   // The partition column is in the partition spec, so it must not also be a data column.
   assert.match(sql, /SELECT \/\*\+ (COALESCE|REPARTITION)\(\d+\) \*\/ event_id, event_name, event_time, /);
   assert.doesNotMatch(sql, /SELECT \/\*\+ (COALESCE|REPARTITION)\(\d+\) \*\/[^\n]*event_date,/);
@@ -78,7 +81,7 @@ test('source paths cover every shard and the whole day range', () => {
   // A directory path, not a single part file: a sharded dataset writes
   // users-part-00.csv.gz … — naming one part would silently drop seven eighths.
   assert.match(sql, new RegExp(`path '${ROOT}/users'`));
-  assert.match(sql, new RegExp(`path '${ROOT}/events/dt=2026-01-02'`));
+  assert.match(sql, new RegExp(`path '${ROOT}/events'`));
   assert.doesNotMatch(sql, /part-\d+\.csv/);
 });
 
