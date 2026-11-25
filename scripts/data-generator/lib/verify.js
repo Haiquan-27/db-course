@@ -26,6 +26,16 @@ export const SAMPLE_ROWS = 200000;
 /** Cap on the id sets used for referential integrity. */
 export const ID_CAP = 2000000;
 
+/**
+ * How many clicks to resolve against the impression table.
+ *
+ * Each click lands roughly `1/CTR` impressions into the file, so resolving N clicks
+ * means reading ~N/CTR impression rows. At the dataset's ~2.7% CTR that makes 20k
+ * clicks a ~750k-row read — enough to catch a broken id mapping (which shows up as
+ * ~100% unresolved) without pulling hundreds of MB off disk on every run.
+ */
+export const AD_CLICK_SAMPLE = 20000;
+
 const pct = (x) => `${(x * 100).toFixed(1)}%`;
 
 /**
@@ -80,6 +90,12 @@ async function readTable(root, files, opts = {}) {
   return streamCsv(path.join(root, files[0].path), opts);
 }
 
+/** Exact row count of a table, from the manifest (not from a truncated sample). */
+function tableRows(manifest, table) {
+  const t = manifest.tables && manifest.tables[table];
+  return t && typeof t.rows === 'number' ? t.rows : 0;
+}
+
 /** Collect one column into a set, streaming the whole file up to `cap` rows. */
 async function collectIds(root, files, column, { cap = ID_CAP } = {}) {
   const { rows, truncated } = await readTable(root, files, { limit: cap, columns: [column] });
@@ -119,9 +135,10 @@ export async function verifyRealism(root, manifest, opts = {}) {
   const orderItems = (await readTable(root, filesOf('order_items'), { limit })).rows;
   const reviews = (await readTable(root, filesOf('reviews'), { limit })).rows;
   const menuItems = (await readTable(root, filesOf('menu_items'), { limit })).rows;
-  const impressions = (await readTable(root, filesOf('ad_impressions'), { limit })).rows;
-  const clicks = (await readTable(root, filesOf('ad_clicks'), { limit })).rows;
   const restaurants = (await readTable(root, filesOf('restaurants'), { limit })).rows;
+
+  // NOTE: the ad tables are deliberately *not* read here at the sample cap — check 5
+  // needs the whole-table counts from the manifest and its own sized read.
 
     // ── 1. Power law (validate-data.js: top 5% of users own 30-50% of events) ──
   {
@@ -173,11 +190,35 @@ export async function verifyRealism(root, manifest, opts = {}) {
   }
 
   // ── 5. The ad funnel is coherent ──
+  // Both the rate and the resolution are computed against the *whole* table, not the
+  // sampled rows: `impressions` above is capped at 200k rows, so dividing the full
+  // click file by it reported a CTR ~10x too high and left nine clicks in ten pointing
+  // at an impression that was simply never read.
   {
-    const byId = new Map(impressions.map((i) => [i.impression_id, i]));
-    const unresolved = clicks.filter((c) => !byId.has(c.impression_id)).length;
-    const ctr = impressions.length > 0 ? clicks.length / impressions.length : 0;
-    add('Ad clicks resolve to an impression', clicks.length > 0 && unresolved === 0, `${clicks.length} clicks (CTR ${pct(ctr)}), ${unresolved} unresolved`);
+    const impressionsTotal = tableRows(manifest, 'ad_impressions');
+    const clicksTotal = tableRows(manifest, 'ad_clicks');
+    const ctr = impressionsTotal > 0 ? clicksTotal / impressionsTotal : 0;
+
+    const sampled = (await readTable(root, filesOf('ad_clicks'), { limit: AD_CLICK_SAMPLE })).rows;
+    // Read far enough into the impressions to cover the clicks we sampled (the two
+    // files are written in the same traversal, so click n sits near impression n/CTR).
+    const need = ctr > 0 ? Math.ceil((sampled.length / ctr) * 1.05) + 1000 : impressionsTotal;
+    const shown = await readTable(root, filesOf('ad_impressions'), { limit: Math.min(need, ID_CAP), columns: ['impression_id'] });
+    const coveredAll = shown.rows.length >= impressionsTotal;
+    const seen = new Set(shown.rows.map((r) => r.impression_id));
+    const unresolved = sampled.filter((c) => !seen.has(c.impression_id)).length;
+
+    // Every click must resolve when the whole table was read; when the read stopped
+    // short of the end, a handful of late clicks legitimately fall past it — a broken
+    // id mapping reads as ~100% unresolved instead, so the bar still has teeth.
+    const tolerance = coveredAll ? 0 : Math.max(1, Math.floor(sampled.length * 0.01));
+    add(
+      'Ad clicks resolve to an impression',
+      sampled.length > 0 && unresolved <= tolerance,
+      `${clicksTotal.toLocaleString()} clicks on ${impressionsTotal.toLocaleString()} impressions (CTR ${pct(ctr)}); ` +
+        `${unresolved}/${sampled.length} sampled clicks unresolved` +
+        (coveredAll ? '' : ` (impressions read: ${pct(shown.rows.length / Math.max(1, impressionsTotal))})`)
+    );
   }
 
   // ── 6. Clicks carry heat-map coordinates ──
