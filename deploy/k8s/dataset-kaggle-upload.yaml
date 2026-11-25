@@ -28,6 +28,13 @@
 #   CLI 的 dir_mode 默认 `skip` = **静默丢掉所有子目录**（那样就只传上去几个 md，
 #   而且不报错）。所以必须显式 `-r`。选 tar 而不是 zip：Parquet 本身已压缩，
 #   zip 只会白烧几十分钟 CPU 换来 0% 体积收益。
+#   **已核验：tar 上传到 Kaggle 后会被还原成真实目录**，不是留一个 .tar 文件。
+#   2026-11-25 用 `kaggle datasets files -d jacksonxiu/dining-user-behavior --page-size 500`
+#   查到的清单里有 `parquet/events/event_date=2026-10-26/part-00000-….zstd.parquet`
+#   —— Hive 式分区目录原样保留，`sample/`、`splits/` 同理。（这一点当初是靠猜的：
+#   以为会留成 parquet.tar，那样 README 里写的 `parquet/` 就又对不上了。）
+#   实测上传带宽 ≈9.5 MB/s（114 MB / 12 s，走下面那个代理），所以 67 GB 的 parquet
+#   约 2 小时 —— 别拿整个作业的墙钟当上传时间，那个数里还含从 S3 拉数据。
 #
 # 幂等：`create` 在 slug 已存在时会报 "already in use"，改动重传用 `version`（本文件
 #   现在就是 version —— 2026-11-25 首次 create 已成功）。
