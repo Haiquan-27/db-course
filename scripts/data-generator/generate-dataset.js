@@ -424,7 +424,13 @@ async function cmdGenerate(opts) {
   );
 
   if (partIndex === 0 && !gapFill) {
-    await writeSamples(outRoot, relPaths, opts, tablePath('events', { dt: myDts[0], partIndex, partCount }));
+    await writeSamples(outRoot, {
+      keys: Object.keys(relPaths),
+      partCount,
+      firstDt: myDts[0] || null,
+      n: parseInt(opts.sampleRows || '1000', 10),
+      eventPath: (dt, i) => tablePath('events', { dt, partIndex: i, partCount }),
+    });
   }
 
   if (partIndex === 0 && !gapFill) writeSuccessMarker(outRoot);
@@ -567,19 +573,32 @@ function writeDocs(root, manifest, opts) {
   void opts;
 }
 
-async function writeSamples(root, relPaths, opts, firstEventRel) {
-  const n = parseInt(opts.sampleRows || '1000', 10);
-  for (const [key, rel] of Object.entries(relPaths)) {
+/**
+ * Head sample per table, gathered **across all shards** in shard order.
+ *
+ * 只读分片 0 是不够的：分派给分片 0 的行数可能不到 `n`（restaurants 是 20,945 家 ÷ 64 片
+ * ≈ 327 行/片），于是写出一个 327 行的 `restaurants_head1000.csv`，而这个文件名、README
+ * 那张表（`| sample/*_head1000.csv | 1,000 |`）与 Kaggle 描述都写着 1,000 —— 产物跟自己的
+ * 文档对不上。分片按 id 连续递增切分，所以"按分片号接起来"就等于"表的前 n 行"。
+ * events 同理：样本取第一个 dt，该 dt 的行也散在 partCount 个文件里。
+ *
+ * @param {string} root - Dataset root.
+ * @param {{keys: string[], partCount: number, firstDt: string|null, n: number, eventPath: Function}} o
+ */
+async function writeSamples(root, { keys, partCount, firstDt, n, eventPath }) {
+  const outDir = path.join(root, 'sample');
+  for (const key of keys) {
     if (key === 'events') continue;
-    const src = path.join(root, rel);
-    if (!fs.existsSync(src)) continue;
-    await extractSample(src, path.join(root, 'sample', `${key}_head${n}.csv`), n);
+    const parts = [];
+    for (let i = 0; i < partCount; i++) parts.push(path.join(root, tablePath(key, { partIndex: i, partCount })));
+    const written = await extractSample(parts, path.join(outDir, `${key}_head${n}.csv`), n);
+    // 表本身比样本还小是唯一"合理"的不足情形；否则就是拼分片没拼全，别让它静静过去。
+    if (written < n) console.warn(`  ! sample/${key}_head${n}.csv 只有 ${written} 行（表本身不足 ${n} 行）`);
   }
-  if (firstEventRel) {
-    const src = path.join(root, firstEventRel);
-    if (fs.existsSync(src)) {
-      await extractSample(src, path.join(root, 'sample', `events_head${n}.csv`), n);
-    }
+  if (firstDt) {
+    const parts = [];
+    for (let i = 0; i < partCount; i++) parts.push(path.join(root, eventPath(firstDt, i)));
+    await extractSample(parts, path.join(outDir, `events_head${n}.csv`), n);
   }
 }
 

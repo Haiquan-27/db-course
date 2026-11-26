@@ -265,29 +265,56 @@ export function writeSplits(root, splits) {
 
 /**
  * Copy the first `n` data rows of a CSV (optionally gzipped) into an uncompressed
- * sample file, keeping the header.
+ * sample file, keeping exactly one header line.
  *
- * @param {string} srcPath - Source file.
+ * `srcPaths` is a **list**: with a sharded run the rows of one table are spread over
+ * `partCount` files, and shard 0 alone may hold fewer than `n` of them (`restaurants` is
+ * 20,945 rows ÷ 64 shards ≈ 327/shard). Reading only shard 0 produced a 327-row
+ * `restaurants_head1000.csv` while the file name, the README's table
+ * (`| sample/*_head1000.csv | 1,000 |`) and the Kaggle description all say 1,000 — the
+ * published artifact contradicting its own documentation. Shards are cut as contiguous
+ * ascending id ranges, so concatenating them in shard order *is* "the table's first n
+ * rows". A single path is still accepted and behaves as before.
+ *
+ * @param {string|string[]} srcPaths - Source file(s), in row order.
  * @param {string} destPath - Destination file.
- * @param {number} [n] - Row count.
- * @returns {Promise<number>} Rows written.
+ * @param {number} [n] - Data rows wanted (header excluded).
+ * @returns {Promise<number>} Data rows written.
  */
-export async function extractSample(srcPath, destPath, n = 1000) {
-  const input = srcPath.endsWith('.gz')
-    ? fs.createReadStream(srcPath).pipe(zlib.createGunzip())
-    : fs.createReadStream(srcPath);
-  const rl = readline.createInterface({ input, crlfDelay: Infinity });
+export async function extractSample(srcPaths, destPath, n = 1000) {
+  const sources = Array.isArray(srcPaths) ? srcPaths : [srcPaths];
   fs.mkdirSync(path.dirname(destPath), { recursive: true });
   const out = fs.createWriteStream(destPath);
-  let count = 0;
-  for await (const line of rl) {
-    out.write(`${line}\n`);
-    if (count >= n) break; // header + n rows
-    count++;
+  let dataRows = 0;
+  let header = null;
+  for (const src of sources) {
+    if (!fs.existsSync(src)) continue;
+    const raw = fs.createReadStream(src);
+    const input = src.endsWith('.gz') ? raw.pipe(zlib.createGunzip()) : raw;
+    const rl = readline.createInterface({ input, crlfDelay: Infinity });
+    let first = true;
+    for await (const line of rl) {
+      if (first) {
+        first = false;
+        // 每个分片文件**自己都带表头**。只有第一个分片的表头进样本，后面的丢掉 ——
+        // 否则表头会变成样本正中间的一行"数据"，字段数还跟别行对不上。
+        if (header === null) {
+          header = line;
+          out.write(`${line}\n`);
+        }
+        continue;
+      }
+      if (dataRows >= n) break;
+      out.write(`${line}\n`);
+      dataRows++;
+    }
+    rl.close();
+    raw.destroy();
+    input.destroy();
+    if (dataRows >= n) break;
   }
   await new Promise((resolve) => out.end(resolve));
-  rl.close();
-  return count;
+  return dataRows;
 }
 
 /**

@@ -79,6 +79,24 @@ spec:
                 if (days !== 365) bad.push(`天数 ${days} != 365`);
                 if (users !== 1000000) bad.push(`users ${users} != 1000000`);
                 if (m.totals.rows < 2e9) bad.push(`总行数 ${m.totals.rows} < 2e9`);
+                // 样本：文件名、README 的 Files 表（| sample/*_head1000.csv | 1,000 |）与
+                // Kaggle 描述都承诺每表 1,000 行。曾经因为样本只读**分片 0**，restaurants
+                // （20,945 ÷ 64 ≈ 327 行/片）被发布成 327 行的 restaurants_head1000.csv，
+                // 而文档写着 1,000 —— 产物和自己的文档对不上。生成侧已改成跨分片按序拼，
+                // 这里独立数一遍，两边都错才可能漏。
+                const sdir = "/data/sample";
+                if (!fs.existsSync(sdir)) bad.push("没有 /data/sample 目录");
+                else for (const f of fs.readdirSync(sdir).filter((x) => x.endsWith(".csv"))) {
+                  const mt = f.match(/^([a-z_]+)_head(\d+)\.csv$/);
+                  if (!mt) { bad.push(`sample/${f} 文件名不符合 <table>_head<n>.csv`); continue; }
+                  const n = Number(mt[2]);
+                  const rows = fs.readFileSync(sdir + "/" + f, "utf8").split("\n").filter((l) => l !== "").length - 1;
+                  // events 的样本只取第一个 dt（该 dt 的行数远大于 n），所以直接按 n 要求；
+                  // 其余表按表总行数判断 —— 表本身比样本还小时才有权不足。
+                  const declared = mt[1] === "events" ? Number.MAX_SAFE_INTEGER : ((m.tables[mt[1]] && m.tables[mt[1]].rows) || 0);
+                  const want = Math.min(n, declared);
+                  if (rows < want) bad.push(`sample/${f} 只有 ${rows} 行，应为 ${want}`);
+                }
                 if (bad.length) { console.error("!! 合并结果不合格：" + bad.join("；")); process.exit(1); }
               '
               disk=$(find "$ROOT/events" -name 'part-*.csv.gz' 2>/dev/null | wc -l)
