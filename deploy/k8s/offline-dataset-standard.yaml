@@ -182,18 +182,39 @@ spec:
                 -Dfs.s3a.multiobjectdelete.enable=false \
                 -Dfs.s3a.fast.upload.buffer=disk \
                 -Dfs.s3a.fast.upload.active.blocks=4"
-              $S3 -mkdir -p "$DEST"
+              $S3 -mkdir -p "$DEST" || echo "  mkdir 失败（$DEST 通常已存在，继续）"
+              # ── 每个 put 都带重试 ──
+              # 2026-11-25 实测：16 pod 那次作业 16/16 全失败，S3 上留下的是"传了一半"的
+              # 维表（users 42 个文件 → ad_clicks 12 个，events 一个都没有）。生成与 verify
+              # 侧已用等价规模复现过、9/9 全 PASS，所以问题在这一侧：rustfs 在 NFS 上本来
+              # 就有丢包式的小文件毛病（9 s/个的延迟、SlowDown），16 个 pod 并发时零星的
+              # PUT 失败是常态。而原来的写法是**一次失败就让容器带着 set -e 退出** →
+              # 容器重启 → 整份上传从头再来（-put -f 幂等，所以不会写坏，但白跑）→
+              # backoffLimit 用完 → 整个 Job 失败，几十分钟的生成结果一起报废。
+              # 所以：单点失败只记下来，退避重试；只有重试到底还不行才让容器失败。
+              put() {
+                n=0
+                while :; do
+                  n=$((n + 1))
+                  $S3 -put -f "$1" "$2" && return 0
+                  if [ "$n" -ge 5 ]; then echo "!! PUT 连续 5 次失败: $1" >&2; return 1; fi
+                  echo "   put 第 ${n} 次失败，退避 $((n * 10))s: $1" >&2
+                  sleep $((n * 10))
+                done
+              }
+              fails=""
               # ── 维表/事实表：每个分片只有几个文件，串行就够 ──
               for d in users restaurants menu_items orders order_items reviews \
                        ad_impressions ad_clicks; do
                 if [ -d "/work/out/$d" ]; then
                   echo "upload $d/"
-                  $S3 -put -f "/work/out/$d" "$DEST/"
+                  put "/work/out/$d" "$DEST/" || fails="$fails $d"
                 fi
               done
               # ── events：本 pod 有 4 个分片 × 365 天 = 1,460 个文件，串行要 3.6 小时
-              #    （9 s/个是**延迟**不是带宽），所以按分片开 4 路并发。
-              #    注意这里**不往共享卷写任何东西**（切片表、失败清单都不落 /work）：
+              #    （9 s/个是**延迟**不是带宽），所以按分片开 4 路并发。一条通道里某个
+              #    dt 目录失败**不影响**其余：失败记录在案，整轮传完再统一报。
+              #    注意这里**不往共享卷写任何东西**（不写切片表、不写失败清单）：
               #    s3cli 一旦成为 /work 的第二个写者，就和 root 的 generator 争目录属主
               #    （镜像默认 uid 1000 vs root），正是当年 finalize 栽的那个 Permission
               #    denied。只读它的空目录 + 退出码传递失败，守卫测试也是这么判的。 ──
@@ -203,19 +224,18 @@ spec:
               for g in $(seq 0 $((UP - 1))); do
                 (
                   ls -d /work/out/events/dt=* | awk -v g="$g" -v u="$UP" 'NR % u == g' | while read -r d; do
-                    $S3 -put -f "$d" "$DEST/events/" || { echo "PUT FAIL $d" >&2; exit 1; }
+                    put "$d" "$DEST/events/" || echo "$d" >&2
                   done
                 ) &
                 pids="$pids $!"
               done
-              rc=0
-              for p in $pids; do wait "$p" || rc=1; done
-              [ "$rc" = 0 ] || { echo "!! events 上传有失败（见上面 PUT FAIL）"; exit 1; }
+              for p in $pids; do wait "$p" || fails="$fails events"; done
               # 本 pod 的分片清单留在守卫之外：finalize 要收齐 64 份才能合并。
+              # 分片清单没传上去 = finalize 直接失败（它要 merge 64 份），所以这里是硬条件。
               for f in /work/out/_manifest-part-*.json /work/out/manifest.json; do
                 [ -f "$f" ] || continue
                 echo "upload $(basename "$f")"
-                $S3 -put -f "$f" "$DEST/"
+                put "$f" "$DEST/" || fails="$fails $(basename "$f")"
               done
               # 共享文件只由分片 0（pod 0 的第一个进程）上传 —— 多个 pod 同时 `-put` 同一个
               # key 会互相删掉对方的 <key>._COPYING_ 临时文件（报 404 Not Found /
@@ -225,15 +245,21 @@ spec:
                 for d in splits sample; do
                   if [ -d "/work/out/$d" ]; then
                     echo "upload $d/"
-                    $S3 -put -f "/work/out/$d" "$DEST/"
+                    put "/work/out/$d" "$DEST/" || fails="$fails $d"
                   fi
                 done
                 for f in /work/out/README.md /work/out/DATA_DICTIONARY.md \
                          /work/out/COLUMN_MAPPING.md /work/out/parquet.sql \
                          /work/out/dataset-metadata.json /work/out/_SUCCESS; do
                   [ -f "$f" ] || continue
-                  $S3 -put -f "$f" "$DEST/"
+                  put "$f" "$DEST/" || fails="$fails $(basename "$f")"
                 done
+              fi
+              # 只有重试到底仍失败才让容器失败：那时重启一次（-put -f 幂等，重复上传无害）
+              # 比"带着半份数据继续"安全得多。数据集不完整绝不能被当成成功。
+              if [ -n "$fails" ]; then
+                echo "!! 本 pod 上传有失败（已重试 5 次）:$fails"
+                exit 1
               fi
               echo "--- uploaded pod ${IDX} (parts ${FIRST}..$((FIRST + PROCS - 1))) ---"
           env:
@@ -259,9 +285,12 @@ spec:
             #   修法：堆钉死（HADOOP_CLIENT_OPTS，见上面的 s3cli 脚本）+ 上限留出堆之外的
             #   余量（metaspace/direct/线程栈）。现在 events 走 4 路并发 ⇒ **同时有 4 个
             #   JVM**，每个 1 GiB 堆 + ~0.5 GiB 非堆，所以上限给到 8Gi（不是 4Gi）。
+            #   requests 必须跟着抬到 2Gi：LimitRange 的 memory maxLimitRequestRatio 是 4，
+            #   1Gi/8Gi = 8:1 会被 apiserver 直接拒（FailedCreate，pod 一个都建不出来，
+            #   而 Job 只会反复重试报这同一句）。2Gi/8Gi = 4:1 正好压线内。
             requests:
               cpu: "200m"
-              memory: 1Gi
+              memory: 2Gi
             limits:
               cpu: "2"
               memory: 8Gi
