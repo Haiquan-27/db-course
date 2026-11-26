@@ -2,7 +2,8 @@
 # 把离线数据集推到 Kaggle —— dining-user-behavior v1
 # =============================================================================
 # 前提：
-#   1. S3 上已有 `/parquet`（由 deploy/k8s/dataset-parquet.yaml 生成）；
+#   1. NFS PVC `offline-dataset-nfs` 的 /data 下已有 `parquet/`（由
+#      deploy/k8s/dataset-parquet.yaml 生成）以及 finalize 重渲染过的文档；
 #   2. Secret `kaggle-credentials`（key `access_token`，KGAT_ 开头的 token）。
 #      创建方式（token 不进仓库、不进镜像、不进本文件的字面量）：
 #        kubectl -n advisor-bbt create secret generic kaggle-credentials \
@@ -12,7 +13,7 @@
 #        kubectl -n advisor-bbt create secret generic kaggle-credentials --from-file=access_token=/tmp/kat
 #      不过这一步不是必需的：上传容器在用点会 strip，见下面 upload 容器里的说明。
 #
-# 为什么在集群里跑：数据在集群的 S3 上，几十 GB。在本地跑要么先把数据拉下来，
+# 为什么在集群里跑：数据在集群的 NFS PVC 上，几十 GB。在本地跑要么先把数据拉下来，
 # 要么让上传占满自己的上行带宽。出网走的是 pod 默认网关。
 # ⚠ 注意别把"出口通了"测错主机：CLI 走 kagglesdk，请求打的是 **api.kaggle.com**，
 #   而不是 www.kaggle.com/api/v1。这两个主机在本地网络里表现并不一致（详见
@@ -20,7 +21,7 @@
 #
 # 上传什么（**只传 Parquet 形态 + 文档，不传几十 GB 的 gzip CSV**）：
 #   Kaggle 单数据集 200 GB、单文件也有上限，而 Parquet 形态本来就小一个量级；
-#   用户要的是"压缩过的、Spark 转好的 Parquet"，CSV 那侧留在 S3 上按需取。
+#   用户要的是"压缩过的、Spark 转好的 Parquet"，CSV 那侧留在集群的 PVC 上按需取。
 #   目录结构：根下若干文档 + `parquet/` + `splits/` + `sample/`（README 里那张
 #   Files 表写的就是这套结构，少传一个目录就是文档与产物对不上）。
 #
