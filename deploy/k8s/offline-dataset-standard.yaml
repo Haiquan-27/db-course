@@ -182,7 +182,17 @@ spec:
                 -Dfs.s3a.multiobjectdelete.enable=false \
                 -Dfs.s3a.fast.upload.buffer=disk \
                 -Dfs.s3a.fast.upload.active.blocks=4"
-              $S3 -mkdir -p "$DEST" || echo "  mkdir 失败（$DEST 通常已存在，继续）"
+              # ── 目录必须先存在 ──
+              # `hadoop fs -put 本地目录 <目标>/` **要求 <目标>/ 已存在**，否则报
+              #   put: `s3a://…/events/': No such file or directory: `s3a://…/events'
+              # 维表/事实表那 8 个是"目录源 put 进 $DEST/"的形式，hadoop 会顺带把
+              # `$DEST/<表名>/` 建出来，所以不需要预设；**events 是唯一的例外** ——
+              # 它按 dt 目录逐个 put 到 `$DEST/events/` 下，而 `$DEST/events` 没人建。
+              # 2026-11-25 那条 16 pod 作业 16/16 全失败就是这个：每条通道的第一个 dt
+              # 目录必然 "No such file or directory"，重试同一个错误 5 次后放弃；
+              # S3 上留下的正好是"维表传了一半、events 目录根本不存在"。
+              # （原来是 8 分片时 events 跟维表一起 put，目录被顺带建出来，所以没暴露。）
+              $S3 -mkdir -p "$DEST" "$DEST/events" || echo "  mkdir 失败（$DEST 通常已存在，继续）"
               # ── 每个 put 都带重试 ──
               # 2026-11-25 实测：16 pod 那次作业 16/16 全失败，S3 上留下的是"传了一半"的
               # 维表（users 42 个文件 → ad_clicks 12 个，events 一个都没有）。生成与 verify
@@ -212,9 +222,13 @@ spec:
                 fi
               done
               # ── events：本 pod 有 4 个分片 × 365 天 = 1,460 个文件，串行要 3.6 小时
-              #    （9 s/个是**延迟**不是带宽），所以按分片开 4 路并发。一条通道里某个
-              #    dt 目录失败**不影响**其余：失败记录在案，整轮传完再统一报。
-              #    注意这里**不往共享卷写任何东西**（不写切片表、不写失败清单）：
+              #    （9 s/个是**延迟**不是带宽），所以按分片开 4 路并发。
+              #    某条通道里一个 dt 目录重试到底仍失败就**让该通道退出**（wait 收到非零 →
+              #    fails 非空 → 容器失败 → 重启重传，-put -f 幂等）。这里刻意不用
+              #    `|| echo ...` 记失败：那样退出码恒为 0，会把 events 的部分失败**吞掉**，
+              #    等于把传了一半的数据集当成功上报 —— 比崩溃危险得多。
+              #    也不能把失败清单写进 /work（见下条），所以就用退出码传递。
+              #    注意这里**不往共享卷写任何东西**：
               #    s3cli 一旦成为 /work 的第二个写者，就和 root 的 generator 争目录属主
               #    （镜像默认 uid 1000 vs root），正是当年 finalize 栽的那个 Permission
               #    denied。只读它的空目录 + 退出码传递失败，守卫测试也是这么判的。 ──
@@ -224,7 +238,7 @@ spec:
               for g in $(seq 0 $((UP - 1))); do
                 (
                   ls -d /work/out/events/dt=* | awk -v g="$g" -v u="$UP" 'NR % u == g' | while read -r d; do
-                    put "$d" "$DEST/events/" || echo "$d" >&2
+                    put "$d" "$DEST/events/" || exit 1
                   done
                 ) &
                 pids="$pids $!"
