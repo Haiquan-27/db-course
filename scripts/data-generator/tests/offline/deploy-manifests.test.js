@@ -232,3 +232,36 @@ test('the Kaggle page promises exactly the directories the upload ships', () => 
     `uploaded directories ${[...copied].sort()} vs advertised ${[...described].sort()}`
   );
 });
+
+
+test('no comment or blank line cuts a backslash-continued command in a job script', () => {
+  // A command continued with trailing `\` is **one logical line** to the shell, and bash
+  // only ends a comment at the end of that logical line. So a `#` line dropped into the
+  // middle of a `--conf` list does not "just add a comment": it truncates the command
+  // right there, and every argument after it — including the trailing `-f "$SQL"` — is
+  // silently discarded. A blank line does the same thing.
+  //
+  // 2026-11-26: exactly this shipped. `run-sql.sh`'s `spark-sql` invocation lost its
+  // `-f`, so the CLI fell back to *interactive* mode, read EOF on stdin, and exited 0.
+  // The Job reported `succeeded` in 90 seconds having written no Parquet at all, and the
+  // only trace was a bare `spark-sql (default)>` prompt in the log. The wrap-up chain
+  // downstream trusted the exit code and called the stage done.
+  //
+  // Cheap to check (no YAML parsing — just line shape), and it is the only thing that can
+  // see this: `kubectl apply` is happy, the shell is happy, the exit code is 0.
+  const problems = [];
+  for (const file of yamlFiles(MANIFEST_DIR)) {
+    const rel = path.relative(MANIFEST_DIR, file);
+    const lines = fs.readFileSync(file, 'utf8').split('\n');
+    for (let i = 0; i < lines.length - 1; i++) {
+      // 只看缩进够深的行：那是内嵌的 shell 脚本本体，YAML 头部的散文不会长这样。
+      if (!/^\s{6,}\S.*\\$/.test(lines[i])) continue;
+      const next = lines[i + 1];
+      const t = next.trim();
+      if (t.startsWith('#') || t === '') {
+        problems.push(`${rel}:${i + 2}: 第 ${i + 1} 行以 \\ 续行，下一行却是${t === '' ? '空行' : '注释'} —— 命令在这里被截断`);
+      }
+    }
+  }
+  assert.deepEqual(problems, [], `续行被截断（后果是作业"成功"但什么都没做）：\n  ${problems.join('\n  ')}`);
+});

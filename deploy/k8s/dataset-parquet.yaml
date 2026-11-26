@@ -89,7 +89,25 @@ data:
     SQL=/data/parquet.sql
     [ -s "$SQL" ] || { echo "!!! $SQL 不存在或为空"; exit 1; }
     echo "=== parquet.sql: $(grep -c '^INSERT OVERWRITE' "$SQL") INSERT 语句, $(wc -c <"$SQL") 字节 ==="
-    exec "$SPARK_HOME/bin/spark-sql" \
+    # ── 下面这条命令的注释必须留在**命令行上方** ────────────────────────────────
+    # 三个坑，都是实测踩过的，别"顺手整理"：
+    #  1. `--conf` 列表靠**行尾 `\`** 连成一条命令。漏掉任何一个续行符，命令就在那里
+    #     结束 —— 而 `-f "$SQL"` 在最后，于是它根本没被传进去。
+    #  2. 更隐蔽：bash 的注释是**逻辑行**级别的。把一个 `#` 注释行插进这个续行列里，
+    #     它会把它后面（同一个逻辑行内）的 `--conf` 连同 `-f` 一起吃掉，看起来还像
+    #     "只是加了个注释"。
+    #  3. 上面两种情况的结果**不是报错**：spark-sql 拿不到 `-f` 会退化成**交互模式**，
+    #     读不到 stdin 就立刻退出 0。作业状态 succeeded、日志里只有一个 `spark-sql
+    #     (default)>` 提示符、/data/parquet 不存在。2026-11-26 就这么空转过一次
+    #     （1 分半"成功"）。所以下面既有收尾断言，也**不再用 `exec`** —— 用 exec 就没有
+    #     "收尾"可言，断言无处可放。
+    # 输入输出都在 NFS PVC 上（file:///data），**不再碰 S3**：小文件 PUT 的吞吐封顶
+    # （实测 ~1.5 文件/秒）是当初的瓶颈，整套 s3a conf（endpoint/凭据/magic committer/
+    # multiobjectdelete）随之删掉 —— 本地文件系统不需要 commit 协议，写就是写。
+    # executors 也得挂这块 PVC：SQL 里是 file:///data/…，executor 打不开就是
+    # NoSuchFileException。走 spark.kubernetes.executor.volumes.* 加挂，而不是改共享的
+    # spark-pod-templates/executor.yaml（那份模板别的批作业也在用，动它影响面更大）。
+    "$SPARK_HOME/bin/spark-sql" \
       --master k8s://https://kubernetes.default.svc \
       --deploy-mode client \
       --name "dining-user-behavior-csv2parquet" \
@@ -102,14 +120,7 @@ data:
       --conf spark.kubernetes.executor.podTemplateFile=/opt/spark/podtemplate/executor.yaml \
       --conf spark.kubernetes.executor.podTemplateContainerName=spark-kubernetes-executor \
       --conf spark.kubernetes.executor.deleteOnTermination=true \
-      # 输入输出都在 NFS PVC 上（file:///data），**不再碰 S3**：小文件 PUT 的吞吐封顶
-      # （实测 ~1.5 文件/秒）是当初的瓶颈，反过来读 23,360 个 CSV 同样不划算。
-      # 整套 s3a conf（endpoint/凭据/magic committer/multiobjectdelete）随之删掉 ——
-      # 本地文件系统不需要 commit 协议，写就是写。
       --conf spark.hadoop.fs.defaultFS=file:/// \
-      # executors 也得挂这块 PVC：SQL 里是 file:///data/…，executor 打不开就是
-      # NoSuchFileException。走 spark.kubernetes.executor.volumes.* 加挂，而不是改共享的
-      # spark-pod-templates/executor.yaml（那份模板别的批作业也在用，动它影响面更大）。
       --conf spark.kubernetes.executor.volumes.persistentVolumeClaim.datasetpvc.mount.path=/data \
       --conf spark.kubernetes.executor.volumes.persistentVolumeClaim.datasetpvc.mount.readOnly=false \
       --conf spark.kubernetes.executor.volumes.persistentVolumeClaim.datasetpvc.options.claimName=offline-dataset-nfs \
@@ -130,6 +141,17 @@ data:
       --conf spark.driver.extraJavaOptions=-Dlog4j2.configurationFile=file:///app/spark-log4j2.properties \
       --conf spark.executor.extraJavaOptions=-Dlog4j2.configurationFile=file:///app/spark-log4j2.properties \
       -f "$SQL"
+
+    # ── 收尾断言：不许"什么都没做的成功" ────────────────────────────────────────
+    # 这条断言就是为了拦住上面注释 3 描述的那种失败：spark-sql 拿到 0 退出码、作业状态
+    # succeeded，而产物不存在。**只有** spark-sql 真的跑完 SQL 才会有 parquet 目录，
+    # 所以这里查目录而不是查退出码。这也是不用 `exec` 的唯一原因。
+    test -d /data/parquet || { echo "!!! /data/parquet 不存在 —— SQL 没有被执行（见上面关于 -f 的注释）"; exit 1; }
+    n=$(find /data/parquet -name '*.parquet' | wc -l)
+    [ "$n" -gt 0 ] || { echo "!!! /data/parquet 下一个 .parquet 都没有"; exit 1; }
+    echo "--- parquet 产物：$n 个文件, $(du -sh /data/parquet | cut -f1) ---"
+    echo "（各表分区目录）"
+    ls -1 /data/parquet | head -20
 ---
 apiVersion: batch/v1
 kind: Job
