@@ -1,40 +1,33 @@
 # =============================================================================
-# 离线数据集 standard 档 —— 100 万用户 / 365 天，64 分片（16 pod × 4 进程）+ 收尾
+# 离线数据集 standard 档 —— 100 万用户 / 365 天，64 分片（16 pod × 4 进程）
 # =============================================================================
 # 单独一个文件（不在 offline-dataset-gen.yaml 里），是故意的：一条
 #   kubectl apply -f deploy/k8s/offline-dataset-gen.yaml
-# 只能起 smoke；standard 要显式点这个文件才会跑。它会真往 S3 写 ≈89 GB（gzip）。
+# 只能起 smoke；standard 要显式点这个文件才会跑。
 #
-# 先决条件：
-#   1. smoke 已经跑通（S3 上数据的 verify 全 PASS）；
-#   2. advisor-bbt 的 ResourceQuota 够（见下面 resources 段的算术）
-#   3. S3 有 ≈100 GB 空间（rustfs 桶 db-course）。
+# ── 落点：NFS PVC（/data），不再走 S3 ──────────────────────────────────────────
+# 2026-11-26 换的。原方案是每个 pod 收尾把自己那一片 `hadoop fs -put` 到
+# `s3a://db-course/datasets/...`，实测**卡在 rustfs 的小文件 PUT 上**：
+#   - 8 路并发 0.89 文件/秒；64 路并发 1.55 文件/秒 —— 并发翻 8 倍只涨 1.7 倍，
+#     瓶颈是服务端每个对象的固定开销，不是客户端并发也不是带宽；
+#   - events 是「每天每分片一个文件」⇒ 365 × 64 = 23,360 个文件，实测 4 小时以上
+#     才传了 45%，把生成省下的时间全吃回去还倒亏（8 分片只要 55 分钟）。
+# 换成 16 个 pod 直接写这块 RWX 卷：写的是 2.75 MB 的文件本体，不是"每个文件一次
+# S3 往返"。同一台 NFS（12.12.12.130:/mnt/fs2/…）实测 16 pod × 4 写者、3 MB 文件、
+# 带 fsync：**聚合 850 MB/s**（单 pod 52–95 MB/s）⇒ 89 GB 只要 ~2 分钟。
+# 于是"上传阶段"整个消失 —— 不是变快，是不存在了，生成结束即数据就位。
 #
-# 收尾（finalize，等所有分片上传完再 apply）：
-#   - 各分片各写一份 _manifest-part-NN.json，README 是各 pod 按**自己那一片**的行数
-#     渲染的，所以合并后要重渲染一次，否则公开的 README 只描述 1/64 的数据。
-#   - 下载的只是 manifest（KB 级）+ 重渲染的文档，不下载数据本体。
-# =============================================================================
----
-# =============================================================================
-# standard 档：100 万用户 / 365 天，64 分片 = 16 pod × 每 pod 4 个进程
+# 文件数仍然 = 天数 × 分片数（23,360），但现在它只影响 dataset-parquet 的输入拆分，
+# 不再决定墙钟。
 #
-# 墙钟时间按**实测速率**算，别再照着"45 分钟"这类想当然的数去等：
-#   单分片单线程末期实测 17.3k–20.2k ev/s；上一轮 8 分片（每分片 1/8 数据）
-#   实测 3.0 小时跑完自己那 365 天。这次 64 分片 ⇒ 每分片 1/64 数据，
-#   理论生成 ≈ 24 核时 / 64 进程 ≈ 25 分钟；受节点 CPU 争抢影响按 40–60 分钟预期。
+# ── 重跑前必须清空 /data ────────────────────────────────────────────────────
+# PVC 是持久的，上一轮的 part 文件不会自动消失。换分片数重跑尤其致命：旧分片的
+# `part-07.csv.gz` 会和新分片的同名文件混在一起，manifest 里却是新的一套。清法见
+# deploy/k8s/offline-dataset-pvc.yaml 文件头。
 #
-# 为什么是 **64** 而不是继续加：生成器单线程，所以"并行度"= 分片数 = pod×进程。
-# 但分片数同时决定**发布形态**：events 是每天每分片一个文件，64 分片 ⇒
-#   365 × 64 = 23,360 个 event 文件（8 分片时是 2,920 个）。
-# rustfs 在 NFS 上小文件 PUT 实测约 9 s/个（**延迟**受限，不是带宽），
-# 单路串行传 1,460 个文件要 3.6 小时 —— 会把生成省下的时间全吃回去。
-# 所以 s3cli 同步改成 **4 路并发**（每 pod 正好 4 个分片，见下面 upload 段）：
-# 1,460 × 9 / 4 ≈ 55 分钟，与 8 分片时持平，净收益才是真的。
-# 分片再多（128）只会继续加文件数、加重上传和 parquet 的输入拆分，不再加。
-#
-# 内存：每个进程都要**独立重建整份目录**（≈5 万餐厅 + 100 万菜品，约 0.6 GB，
-# 这是设计使然——省掉跨文件依赖），所以 4 个进程 ≈ 2.4 GB 常驻 + 各自堆。
+# ── 内存 ────────────────────────────────────────────────────────────────────
+# 每个进程都要**独立重建整份目录**（≈5 万餐厅 + 100 万菜品，约 0.6 GB，这是设计
+# 使然——省掉跨文件依赖），所以 4 个进程 ≈ 2.4 GB 常驻 + 各自 3 GiB 堆。
 # =============================================================================
 apiVersion: batch/v1
 kind: Job
@@ -50,10 +43,11 @@ spec:
   completions: 16
   parallelism: 16
   # OnFailure + 1 次重试（不是 Never + 0）：任何一个分片出错时，Job 不会立刻失败并
-  # 删掉**其它 15 个 pod**，把它们的 emptyDir（几小时生成结果）一起带走 —— 2026-11-25
-  # 就是这么丢掉 8 分片 3 小时结果的。配合 .generated-<K> 守卫，重启只补没完成的那片。
+  # 删掉**其它 15 个 pod**，把它们的生成结果一起带走 —— 2026-11-25 就是这么丢掉
+  # 8 分片 3 小时结果的。配合 /work/state/.generated-<K> 守卫，重启只补没完成的那片。
+  # （数据现在落在共享 PVC 上，容器重启不会丢，但守卫仍然值得留着：它省掉重算。）
   backoffLimit: 1
-  activeDeadlineSeconds: 28800
+  activeDeadlineSeconds: 14400
   ttlSecondsAfterFinished: 86400
   template:
     metadata:
@@ -78,33 +72,40 @@ spec:
           image: harbor.bbt.sspu.edu.cn/sspu/data-generator:latest
           imagePullPolicy: Always
           workingDir: /app
+          # 显式钉 uid：PVC 是跨作业、跨轮次共享的（生成/收尾/parquet 都会往里写），
+          # 谁先建目录谁定属主 —— 不钉的话换个镜像写同一块卷就是 Permission denied。
+          # 与 finalize / parquet / kaggle-fetch 三个作业里的同一个值保持一致，
+          # tests/offline/deploy-manifests.test.js 会静态检查这一点。
+          securityContext:
+            runAsUser: 0
+            runAsGroup: 0
           command: ["/bin/sh", "-c"]
           args:
             - |
               set -e
               IDX="${JOB_COMPLETION_INDEX:-0}"
               FIRST=$((IDX * PROCS))
-              mkdir -p /work/logs
-              echo "pod ${IDX}/${PODS}: parts ${FIRST}..$((FIRST + PROCS - 1)) / ${SHARDS}  (profile=${PROFILE} seed=${SEED})"
+              mkdir -p /work/logs /work/state
+              echo "pod ${IDX}/${PODS}: parts ${FIRST}..$((FIRST + PROCS - 1)) / ${SHARDS}  (profile=${PROFILE} seed=${SEED}) -> /data"
               pids=""
               for j in $(seq 0 $((PROCS - 1))); do
                 K=$((FIRST + j))
-                if [ -f "/work/out/.generated-${K}" ]; then
-                  # 容器被重启后续跑：emptyDir 在同 pod 的容器重启后依然存在，
-                  # `.generated-<K>` 就是"这一片已经生成完"的凭据（每片一个标记，
-                  # 4 片之间互不牵连）。没有这个判断的话，s3cli 那侧的一次 OOM 重启
-                  # （restartPolicy: OnFailure）会把几十分钟的生成重做一遍。
+                if [ -f "/work/state/.generated-${K}" ]; then
+                  # 容器被重启后续跑。守卫**故意放在 emptyDir 而不是数据集根**：
+                  # (1) 落在 /data 里的话，`.generated-*` 会变成数据集根目录下的杂物；
+                  # (2) emptyDir 在同一个 pod 的容器重启后依然存在（正是这里需要的），
+                  #     而 pod 被重建时它消失 —— 那正是应该重算的时候。
                   echo "part ${K} 已生成，跳过（容器重启续跑）"
                   continue
                 fi
-                # 各进程日志分开写，日志目录在 /work/logs（**不在** /work/out 里，
-                # 否则会被 s3cli 递归上传，公开数据集根目录就多出 gen-*.log）。
+                # 各进程日志分开写。日志在 /work/logs（emptyDir），**不在** /data 里，
+                # 否则 23,360 个数据文件旁边会多出一堆 gen-*.log。
                 (
                   node generate-dataset.js generate \
                     --profile "$PROFILE" \
                     --seed "$SEED" \
                     --part-index "$K" --part-count "$SHARDS" \
-                    --out /work/out > "/work/logs/gen-${K}.log" 2>&1
+                    --out /data > "/work/logs/gen-${K}.log" 2>&1
                 ) &
                 pids="$pids $!"
               done
@@ -114,15 +115,14 @@ spec:
               # 每片生成后各自 verify（含 realism 抽样检查），通过才打标记
               for j in $(seq 0 $((PROCS - 1))); do
                 K=$((FIRST + j))
-                [ -f "/work/out/.generated-${K}" ] && continue
+                [ -f "/work/state/.generated-${K}" ] && continue
                 echo "--- verify part ${K} ---"
-                node generate-dataset.js verify --root /work/out \
+                node generate-dataset.js verify --root /data \
                   --manifest "_manifest-part-$(printf %02d "$K").json"
-                touch "/work/out/.generated-${K}"
+                touch "/work/state/.generated-${K}"
               done
-              # s3cli 靠这个开始上传；4 片全通过才会出现
-              touch /work/out/.all-done
-              echo "pod ${IDX} 完成：parts ${FIRST}..$((FIRST + PROCS - 1))"
+              touch /work/state/.all-done
+              echo "pod ${IDX} 完成：parts ${FIRST}..$((FIRST + PROCS - 1)) 已落在 /data"
           env:
             - name: TZ
               value: "UTC"
@@ -143,8 +143,8 @@ spec:
             # requests 按"每进程 1 核"给：生成器单线程，核数给再多也没用，requests
             # 只决定调度（4 核任何节点都放得下）。limits 5 让 4 个进程 + V8 后台 GC
             # 线程不至于被限流。
-            # 配额：常驻服务 60 核 + 16×(5+2) = 172 ≤ limits.cpu 256 ✓（本作业与
-            # dataset-parquet 的 128 核**不同时**跑；同时跑会超 256，后来者 Pending）。
+            # 配额：常驻服务 60 核 + 16×5 = 140 ≤ limits.cpu 256 ✓（没有 s3cli 那
+            # 16×2 了，正好给下一步 dataset-parquet 的 128 核让出空间）。
             requests:
               cpu: "4"
               memory: 8Gi
@@ -154,168 +154,13 @@ spec:
           volumeMounts:
             - name: work
               mountPath: /work
-        - name: s3cli
-          image: apache/hadoop:3.3.6
-          command: ["/bin/sh", "-c"]
-          args:
-            - |
-              set -e
-              IDX="${JOB_COMPLETION_INDEX:-0}"
-              FIRST=$((IDX * PROCS))
-              DEST="s3a://db-course/datasets/dining-user-behavior/v1/seed=${SEED}"
-              for i in $(seq 1 7200); do [ -f /work/out/.all-done ] && break; sleep 10; done
-              [ -f /work/out/.all-done ] || { echo "generator never finished"; exit 1; }
-              export HADOOP_CLASSPATH=/opt/hadoop/share/hadoop/tools/lib/*
-              # 这个镜像里的 java 是 **1.8.0_212**：不认识 cgroup，`hadoop fs` 的 JVM
-              # 按节点物理内存给自己开 30 GiB 堆（初始 2 GiB），而容器上限只有 1–4 GiB
-              # —— 传小文件侥幸没事、传大文件必被 OOMKilled(137)。把堆钉死：
-              #   HADOOP_CLIENT_OPTS="-Xmx512m -XX:+PrintFlagsFinal" → MaxHeapSize=512 MiB
-              # 实测记录见 offline-dataset-gen.yaml 文件头。**每个并发进程一份堆**，
-              # 所以下面的内存上限按 UP 路算，不是按 1 份算。
-              export HADOOP_CLIENT_OPTS="-Xms256m -Xmx1024m"
-              # rustfs 在 NFS 上：批量删除（Overwrite 时先删后写）会 SlowDown，退化成逐个删。
-              # 与 spark 作业里的 fs.s3a.multiobjectdelete.enable=false 同一个原因。
-              # fast.upload.buffer=disk 是顺手的保险（分块缓冲不占堆），**不是主因**：
-              # 真正的原因是上面 HADOOP_CLIENT_OPTS 那段 —— JVM 不认 cgroup、给自己开
-              # 30 GiB 堆。详见 offline-dataset-gen.yaml 文件头的实测记录。
-              S3="hadoop --config /tmp/s3conf fs \
-                -Dfs.s3a.multiobjectdelete.enable=false \
-                -Dfs.s3a.fast.upload.buffer=disk \
-                -Dfs.s3a.fast.upload.active.blocks=4"
-              # ── 目录必须先存在 ──
-              # `hadoop fs -put 本地目录 <目标>/` **要求 <目标>/ 已存在**，否则报
-              #   put: `s3a://…/events/': No such file or directory: `s3a://…/events'
-              # 维表/事实表那 8 个是"目录源 put 进 $DEST/"的形式，hadoop 会顺带把
-              # `$DEST/<表名>/` 建出来，所以不需要预设；**events 是唯一的例外** ——
-              # 它按 dt 目录逐个 put 到 `$DEST/events/` 下，而 `$DEST/events` 没人建。
-              # 2026-11-25 那条 16 pod 作业 16/16 全失败就是这个：每条通道的第一个 dt
-              # 目录必然 "No such file or directory"，重试同一个错误 5 次后放弃；
-              # S3 上留下的正好是"维表传了一半、events 目录根本不存在"。
-              # （原来是 8 分片时 events 跟维表一起 put，目录被顺带建出来，所以没暴露。）
-              $S3 -mkdir -p "$DEST" "$DEST/events" || echo "  mkdir 失败（$DEST 通常已存在，继续）"
-              # ── 每个 put 都带重试 ──
-              # 2026-11-25 实测：16 pod 那次作业 16/16 全失败，S3 上留下的是"传了一半"的
-              # 维表（users 42 个文件 → ad_clicks 12 个，events 一个都没有）。生成与 verify
-              # 侧已用等价规模复现过、9/9 全 PASS，所以问题在这一侧：rustfs 在 NFS 上本来
-              # 就有丢包式的小文件毛病（9 s/个的延迟、SlowDown），16 个 pod 并发时零星的
-              # PUT 失败是常态。而原来的写法是**一次失败就让容器带着 set -e 退出** →
-              # 容器重启 → 整份上传从头再来（-put -f 幂等，所以不会写坏，但白跑）→
-              # backoffLimit 用完 → 整个 Job 失败，几十分钟的生成结果一起报废。
-              # 所以：单点失败只记下来，退避重试；只有重试到底还不行才让容器失败。
-              put() {
-                n=0
-                while :; do
-                  n=$((n + 1))
-                  $S3 -put -f "$1" "$2" && return 0
-                  if [ "$n" -ge 5 ]; then echo "!! PUT 连续 5 次失败: $1" >&2; return 1; fi
-                  echo "   put 第 ${n} 次失败，退避 $((n * 10))s: $1" >&2
-                  sleep $((n * 10))
-                done
-              }
-              fails=""
-              # ── 维表/事实表：每个分片只有几个文件，串行就够 ──
-              for d in users restaurants menu_items orders order_items reviews \
-                       ad_impressions ad_clicks; do
-                if [ -d "/work/out/$d" ]; then
-                  echo "upload $d/"
-                  put "/work/out/$d" "$DEST/" || fails="$fails $d"
-                fi
-              done
-              # ── events：本 pod 有 4 个分片 × 365 天 = 1,460 个文件，串行要 3.6 小时
-              #    （9 s/个是**延迟**不是带宽），所以按分片开 4 路并发。
-              #    某条通道里一个 dt 目录重试到底仍失败就**让该通道退出**（wait 收到非零 →
-              #    fails 非空 → 容器失败 → 重启重传，-put -f 幂等）。这里刻意不用
-              #    `|| echo ...` 记失败：那样退出码恒为 0，会把 events 的部分失败**吞掉**，
-              #    等于把传了一半的数据集当成功上报 —— 比崩溃危险得多。
-              #    也不能把失败清单写进 /work（见下条），所以就用退出码传递。
-              #    注意这里**不往共享卷写任何东西**：
-              #    s3cli 一旦成为 /work 的第二个写者，就和 root 的 generator 争目录属主
-              #    （镜像默认 uid 1000 vs root），正是当年 finalize 栽的那个 Permission
-              #    denied。只读它的空目录 + 退出码传递失败，守卫测试也是这么判的。 ──
-              UP=$PROCS
-              echo "upload events/: $(ls -d /work/out/events/dt=* | wc -l) 个 dt 目录 / ${UP} 路并发"
-              pids=""
-              for g in $(seq 0 $((UP - 1))); do
-                (
-                  ls -d /work/out/events/dt=* | awk -v g="$g" -v u="$UP" 'NR % u == g' | while read -r d; do
-                    put "$d" "$DEST/events/" || exit 1
-                  done
-                ) &
-                pids="$pids $!"
-              done
-              for p in $pids; do wait "$p" || fails="$fails events"; done
-              # 本 pod 的分片清单留在守卫之外：finalize 要收齐 64 份才能合并。
-              # 分片清单没传上去 = finalize 直接失败（它要 merge 64 份），所以这里是硬条件。
-              for f in /work/out/_manifest-part-*.json /work/out/manifest.json; do
-                [ -f "$f" ] || continue
-                echo "upload $(basename "$f")"
-                put "$f" "$DEST/" || fails="$fails $(basename "$f")"
-              done
-              # 共享文件只由分片 0（pod 0 的第一个进程）上传 —— 多个 pod 同时 `-put` 同一个
-              # key 会互相删掉对方的 <key>._COPYING_ 临时文件（报 404 Not Found /
-              # Input/output error），而 Job 会把这一条错误放大成整体失败。详见
-              # offline-dataset-gen.yaml 里同一段的长注释（含 _SUCCESS 语义的说明）。
-              if [ "$IDX" = "0" ]; then
-                for d in splits sample; do
-                  if [ -d "/work/out/$d" ]; then
-                    echo "upload $d/"
-                    put "/work/out/$d" "$DEST/" || fails="$fails $d"
-                  fi
-                done
-                for f in /work/out/README.md /work/out/DATA_DICTIONARY.md \
-                         /work/out/COLUMN_MAPPING.md /work/out/parquet.sql \
-                         /work/out/dataset-metadata.json /work/out/_SUCCESS; do
-                  [ -f "$f" ] || continue
-                  put "$f" "$DEST/" || fails="$fails $(basename "$f")"
-                done
-              fi
-              # 只有重试到底仍失败才让容器失败：那时重启一次（-put -f 幂等，重复上传无害）
-              # 比"带着半份数据继续"安全得多。数据集不完整绝不能被当成成功。
-              if [ -n "$fails" ]; then
-                echo "!! 本 pod 上传有失败（已重试 5 次）:$fails"
-                exit 1
-              fi
-              echo "--- uploaded pod ${IDX} (parts ${FIRST}..$((FIRST + PROCS - 1))) ---"
-          env:
-            # spark-s3-conf 里的 access/secret 写的是 ${env.S3_ACCESS_KEY}，
-            # 必须由容器环境提供（否则 hadoop fs 直接 403 Forbidden）。
-            - name: S3_ACCESS_KEY
-              valueFrom: { secretKeyRef: { name: db-course-secrets, key: s3-access-key } }
-            - name: S3_SECRET_KEY
-              valueFrom: { secretKeyRef: { name: db-course-secrets, key: s3-secret-key } }
-            - name: TZ
-              value: "UTC"
-            - name: SEED
-              value: "42"
-            - name: PROCS
-              value: "4"
-          resources:
-            # 为什么 s3cli 要这么多（原来 1Gi/1 核）—— 2026-11-25 实测的一次整份作业
-            # 失败：ad_impressions 在每个分片里是**一个约 1.7 GB 的文件**，`hadoop fs
-            # -put` 它时 s3cli 被 OOMKilled（exit 137）。机制不是"文件比上限大"，而是
-            # 这个镜像里的 java 1.8.0_212 **不认识 cgroup**：它按节点物理内存给自己开
-            # 30 GiB 的堆（初始就 2 GiB），容器那 1 GiB 是唯一真实约束，堆一长过线就被
-            # 内核杀掉；前面六张小表侥幸没长过线，smoke 档整份数据才 118 MB，更暴露不了。
-            #   修法：堆钉死（HADOOP_CLIENT_OPTS，见上面的 s3cli 脚本）+ 上限留出堆之外的
-            #   余量（metaspace/direct/线程栈）。现在 events 走 4 路并发 ⇒ **同时有 4 个
-            #   JVM**，每个 1 GiB 堆 + ~0.5 GiB 非堆，所以上限给到 8Gi（不是 4Gi）。
-            #   requests 必须跟着抬到 2Gi：LimitRange 的 memory maxLimitRequestRatio 是 4，
-            #   1Gi/8Gi = 8:1 会被 apiserver 直接拒（FailedCreate，pod 一个都建不出来，
-            #   而 Job 只会反复重试报这同一句）。2Gi/8Gi = 4:1 正好压线内。
-            requests:
-              cpu: "200m"
-              memory: 2Gi
-            limits:
-              cpu: "2"
-              memory: 8Gi
-          volumeMounts:
-            - name: work
-              mountPath: /work
-            - name: s3conf
-              mountPath: /tmp/s3conf
+            - name: data
+              mountPath: /data
       volumes:
+        # 日志 + 续跑守卫：随 pod 生命周期，别落到数据集里
         - name: work
           emptyDir: {}
-        - name: s3conf
-          configMap:
-            name: spark-s3-conf
+        # 数据集本体：16 个 pod 共享的 RWX 卷（各写自己的 part 文件，互不覆盖）
+        - name: data
+          persistentVolumeClaim:
+            claimName: offline-dataset-nfs

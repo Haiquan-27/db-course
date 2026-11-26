@@ -1,9 +1,17 @@
 # =============================================================================
-# 离线公开数据集生成 —— dining-user-behavior v1（CSV，落 S3）
+# 离线公开数据集生成 —— dining-user-behavior v1（CSV，落 NFS PVC 的 /data/smoke）
 # =============================================================================
+# smoke 档：几分钟级的端到端自检（生成 → verify），确认这条链路在集群上通。
+# **正式数据由 offline-dataset-standard.yaml 生成**（100 万用户 / 365 天）。
+#
+# 落点：命名空间那块 RWX NFS PVC（offline-dataset-pvc.yaml），写**子目录** /data/smoke。
+# 子目录是刻意的：写数据集根会让这份 2 万用户的 smoke 数据掺进正式数据集。
+# （2026-11-26 之前是"本地 emptyDir 生成 + hadoop sidecar 传 S3"。换 PVC 的原因见
+#  offline-dataset-standard.yaml 文件头：rustfs 小文件 PUT 的聚合吞吐约 1.5 个/秒封顶。）
+#
 # 与 data-generator-month.yaml（走真实 HTTP 打生产端点）的区别：
-#   这条链路**不碰任何线上服务**，纯离线批量算：一台 pod 自己生成事件/订单/评价/
-#   广告行，直接写成本地 CSV（gzip），verify 通过后由 sidecar 上传 S3。
+#   这条链路**不碰任何线上服务**，纯离线批量算：每个分片自己生成事件/订单/评价/
+#   广告行，直接写成 CSV（gzip），verify 通过即数据就位。
 #   因此 pod 不需要 Spark/410MB 发行包 —— 只要 data-generator 镜像（node），启动近瞬时。
 #
 # 为什么是 Indexed Job：
@@ -13,230 +21,16 @@
 #   所以某个 pod 挂了重跑它一个，产出与原来逐字节相同（tests/offline/dataset.test.js
 #   里 "a shard is a pure function of its own index" 就是钉这条）。
 #
-# 上传为什么用 sidecar 而不是 aws-sdk：
-#   镜像里没有 S3 客户端；集群已有的通道是 apache/hadoop:3.3.6 + 挂在
-#   /tmp/s3conf 的 core-site.xml（spark-s3-conf，与 spark 作业同一份）。generator
-#   跑完 touch /work/out/.generated，sidecar 轮询到标记再 hadoop fs -put，
-#   两边共享同一个 emptyDir。
-#
-# 规模（profile 见 generate-dataset.js 的 PROFILES）：
-#   smoke    : 2 万用户 / 30 天 / 1 分片        —— 分钟级，先跑它验整条链路
-#   standard : 100 万用户 / 365 天 / 8 分片     —— 事件 ≈2.15B 行、原始 ≈700 GB、gzip ≈71 GB
-#   full     : 1000 万用户 / 720 天 / 16 分片   —— gzip ≈1.3 TB（单独决策再用）
-#
-# 用法：
-#   kubectl apply -f deploy/k8s/offline-dataset-gen.yaml        # smoke（1 pod，分钟级）
-#   kubectl logs -f job/offline-dataset-smoke -n advisor-bbt
-#   # 确认 S3 上的数据无误后，再单独 apply standard（100 万用户/365 天，8 pod）：
-#   kubectl apply -f deploy/k8s/offline-dataset-standard.yaml
-#
-# 本文件**只有 smoke 一个 Job**：standard 拆到单独文件，避免一条 apply 就误触发
-# 700 GB 量级的长跑（它还会真往 S3 写）。
-#
-# 注意：
-#   - **TZ=UTC 必须设**：dt 分区、时间戳、manifest 都按 UTC 落；生成器启动时会
-#     requireUtc() 自检，非 UTC 直接退出（本机 UTC+8 跑出来的 dt 会与时间戳错位一天）。
-#   - backoffLimit: 1 + restartPolicy: OnFailure —— 2026-11-25 改成这样，起因是一次
-#     整份 standard 作业被**单个容器的 OOM** 全灭：backoffLimit: 0 + Never 让 s3cli
-#     的 OOM 立刻判 Job 失败，控制器随即删掉其余 7 个 pod —— 3 小时的生成结果
-#     （在 emptyDir 里）一起没了。现在容器级失败原地重启，emptyDir 保留，生成器靠
-#     /work/out/.generated 跳过重算；真要重做也只是重跑那一个分片索引。分片号在
-#     文件名里，重跑写的是同名同内容（生成器对 (seed, 分片) 是确定性的），
-#     所以"重跑污染"不成立。
-#
-#   - **hadoop 镜像里的 JVM 不认 cgroup，容器内存上限要按堆来给**（同一天的实测）：
-#     这个镜像的 java 是 `1.8.0_212`，早于 8u191 的容器感知，于是
-#       cgroup memory.max = 1 GiB 的同时  MaxHeapSize = 30 GiB（节点物理内存的 1/4）
-#       InitialHeapSize = 2 GiB
-#     —— 容器上限是唯一的真实约束，堆一长过线就是内核 OOMKill（exit 137），没有任何
-#     Java 层的 OutOfMemoryError 可看。表现极具迷惑性：传小文件一直正常，传大文件必死
-#     （s3cli 传 ad_impressions 那个 ~1.7 GB 的单文件时被杀）。已用最小复现确认：
-#     同一句 `hadoop fs -put`（1.8 GB 文件 + 1 GiB 上限）→ exit 137。
-#     所以每个 hadoop-CLI 容器都加 `HADOOP_CLIENT_OPTS="-Xms256m -Xmx1024m"` 把堆钉死
-#     （已实测：加上后 MaxHeapSize=512 MiB），容器上限再留出堆之外的余量。
-#     ⚠ 本仓库其它用 apache/hadoop:3.3.6 的 sidecar 有同样的隐患，只是数据小没发作。
-#   - verify 在 pod 内先跑（校验 sha256 + 行数 + 抽样真实性），不过就不上传。
-# =============================================================================
-apiVersion: batch/v1
-kind: Job
-metadata:
-  name: offline-dataset-smoke
-  namespace: advisor-bbt
-  labels:
-    app: data-generator
-    job: offline-dataset
-    profile: smoke
-spec:
-  completionMode: Indexed
-  completions: 1
-  parallelism: 1
-  backoffLimit: 1
-  activeDeadlineSeconds: 3600
-  ttlSecondsAfterFinished: 86400
-  template:
-    metadata:
-      labels:
-        app: data-generator
-        job: offline-dataset
-        profile: smoke
-    spec:
-      # OnFailure 而不是 Never：容器级失败（典型是 s3cli 传大文件时 OOM）原地重启，
-      # emptyDir 里的生成结果得以保留 —— 这是那 3 小时不再白跑的关键。
-      restartPolicy: OnFailure
-      containers:
-        - name: generator
-          image: harbor.bbt.sspu.edu.cn/sspu/data-generator:latest
-          imagePullPolicy: Always
-          workingDir: /app
-          command: ["/bin/sh", "-c"]
-          args:
-            - |
-              set -e
-              IDX="${JOB_COMPLETION_INDEX:-0}"
-              echo "shard ${IDX}/${SHARDS} profile=${PROFILE} seed=${SEED}"
-              if [ -f /work/out/.generated ]; then
-                # 容器重启后续跑：emptyDir 在同 pod 的容器重启后仍在，`.generated` 是凭据。
-                echo "已存在 .generated，跳过生成（容器重启续跑）"
-              else
-                node generate-dataset.js generate \
-                  --profile "$PROFILE" \
-                  --seed "$SEED" \
-                  --part-index "$IDX" --part-count "$SHARDS" \
-                  --out /work/out
-              fi
-              if [ "$SHARDS" = "1" ]; then M=manifest.json; else M=_manifest-part-$(printf %02d "$IDX").json; fi
-              echo "--- verify ${M} ---"
-              node generate-dataset.js verify --root /work/out --manifest "$M"
-              # 上传标记：只有 verify 通过才会创建，sidecar 等它
-              touch /work/out/.generated
-          env:
-            - name: TZ
-              value: "UTC"
-            - name: PROFILE
-              value: "smoke"
-            - name: SHARDS
-              value: "1"
-            - name: SEED
-              value: "42"
-            - name: NODE_OPTIONS
-              value: "--max-old-space-size=3072"
-          resources:
-            requests:
-              cpu: "2"
-              memory: 3Gi
-            limits:
-              cpu: "4"
-              memory: 5Gi
-          volumeMounts:
-            - name: work
-              mountPath: /work
-        - name: s3cli
-          image: apache/hadoop:3.3.6
-          command: ["/bin/sh", "-c"]
-          args:
-            - |
-              set -e
-              IDX="${JOB_COMPLETION_INDEX:-0}"
-              DEST="s3a://db-course/datasets/dining-user-behavior/v1/seed=${SEED}"
-              echo "waiting for /work/out/.generated ..."
-              for i in $(seq 1 3600); do [ -f /work/out/.generated ] && break; sleep 10; done
-              [ -f /work/out/.generated ] || { echo "generator never finished"; exit 1; }
-              export HADOOP_CLASSPATH=/opt/hadoop/share/hadoop/tools/lib/*
-              # 这个镜像里的 java 是 **1.8.0_212**：不认识 cgroup，`hadoop fs` 的 JVM
-              # 按节点物理内存给自己开 30 GiB 堆（初始 2 GiB），而容器上限只有 1–4 GiB
-              # —— 传小文件侥幸没事、传大文件必被 OOMKilled(137)。把堆钉死：
-              #   HADOOP_CLIENT_OPTS="-Xmx512m -XX:+PrintFlagsFinal" → MaxHeapSize=512 MiB
-              # 实测记录见 offline-dataset-gen.yaml 文件头。
-              export HADOOP_CLIENT_OPTS="-Xms256m -Xmx1024m"
-              # rustfs 在 NFS 上：批量删除（Overwrite 时先删后写）会 SlowDown，退化成逐个删。
-              # 与 spark 作业里的 fs.s3a.multiobjectdelete.enable=false 同一个原因。
-              # fast.upload.buffer=disk 是顺手的保险（分块缓冲不占堆），不是主因；
-              # 主因是文件头那段"JVM 不认 cgroup"。
-              S3="hadoop --config /tmp/s3conf fs \
-                -Dfs.s3a.multiobjectdelete.enable=false \
-                -Dfs.s3a.fast.upload.buffer=disk \
-                -Dfs.s3a.fast.upload.active.blocks=4"
-              $S3 -mkdir -p "$DEST"
-              # 每张表一个目录（分片号在文件名里，多 pod 各写各的 part-NN.csv.gz）。
-              # 只上传本 pod 产出的东西：本地目录里只有自己的文件。
-              for d in users restaurants menu_items orders order_items reviews \
-                       ad_impressions ad_clicks events; do
-                if [ -d "/work/out/$d" ]; then
-                  echo "upload $d/"
-                  $S3 -put -f "/work/out/$d" "$DEST/"
-                fi
-              done
-              # 本 pod 自己的清单：_manifest-part-NN.json 名字里带分片号，八片各写各的；
-              # 单分片跑时写的是 manifest.json，同样只有一个写者。
-              # 这一组**必须留在守卫之外** —— finalize 正是靠收齐八份分片清单才能合并出
-              # 整份 manifest.json（也就才知道每一片到底写了哪些文件、各多少行）。
-              for f in /work/out/_manifest-part-*.json /work/out/manifest.json; do
-                [ -f "$f" ] || continue
-                echo "upload $(basename "$f")"
-                $S3 -put -f "$f" "$DEST/"
-              done
-              #
-              # 共享文件**只由分片 0 上传**。这批 key 每个分片都会写同一个，而
-              # `hadoop fs -put` 是先写 <key>._COPYING_ 再 rename：八个 pod 同时做这件事时，
-              # A 的 rename 会把 B 正准备 rename 的临时文件删掉，报的是
-              #   put: copyFile(.../splits/train.txt._COPYING_, .../splits/train.txt)
-              #     → 404 Not Found            （另一个分片报 delete …: Input/output error）
-              # 而 backoffLimit=0 ⇒ 一条这样的错误直接判整个 Job 失败。实测 8 分片 smoke
-              # 就是这样挂的：生成全部成功、verify 九项全 PASS，最后倒在上传上，零字节落盘。
-              # 内容上本来也不该有八个写者 —— splits 是日期表（各分片相同）、sample 按定义
-              # 取"首个 dt 首片"（part-00）、README/metadata/parquet.sql 随后由 finalize 用
-              # 合并后的 manifest 重渲染覆盖。
-              # 注：_SUCCESS 在这里的含义是"这次生成跑完了"；整份数据集的完成标记由
-              # finalize 合并后重写（会覆盖这一份）。分片 0 可能先于其他分片结束，
-              # 所以别把它当成"八片都传完了"。
-              if [ "$IDX" = "0" ]; then
-                for d in splits sample; do
-                  if [ -d "/work/out/$d" ]; then
-                    echo "upload $d/"
-                    $S3 -put -f "/work/out/$d" "$DEST/"
-                  fi
-                done
-                # 显式列名而不是 *.md / *.sql 通配：这一组就是"各分片内容相同、只能有一个
-                # 写者"的名单。将来新增根级文件时要显式想清楚它属于哪一组。
-                for f in /work/out/README.md /work/out/DATA_DICTIONARY.md \
-                         /work/out/COLUMN_MAPPING.md /work/out/parquet.sql \
-                         /work/out/dataset-metadata.json /work/out/_SUCCESS; do
-                  [ -f "$f" ] || continue
-                  echo "upload $(basename "$f")"
-                  $S3 -put -f "$f" "$DEST/"
-                done
-              fi
-              echo "--- uploaded shard ${IDX} ---"
-              $S3 -ls "$DEST" | head -30
-          env:
-            # spark-s3-conf 里的 access/secret 写的是 ${env.S3_ACCESS_KEY}，
-            # 必须由容器环境提供（否则 hadoop fs 直接 403 Forbidden）。
-            - name: S3_ACCESS_KEY
-              valueFrom: { secretKeyRef: { name: db-course-secrets, key: s3-access-key } }
-            - name: S3_SECRET_KEY
-              valueFrom: { secretKeyRef: { name: db-course-secrets, key: s3-secret-key } }
-            - name: TZ
-              value: "UTC"
-            - name: SEED
-              value: "42"
-          resources:
-            # 上限要留出"堆之外的余量"（metaspace、direct、线程栈）。堆本身由
-            # HADOOP_CLIENT_OPTS 钉在 1 GiB —— 这个镜像的 JVM 不认 cgroup，见文件头。
-            requests:
-              cpu: "200m"
-              memory: 1Gi
-            limits:
-              cpu: "1"
-              memory: 4Gi
-          volumeMounts:
-            - name: work
-              mountPath: /work
-            - name: s3conf
-              mountPath: /tmp/s3conf
+# 为什么不再有"上传阶段"：
+#   落点就是共享卷本身 —— 生成器写的就是最终位置，没有"本地先写、再搬到对象存储"
+#   这一步。原来那个 sidecar（hadoop fs -put 到 S3）连同它的一堆规避（钉 JVM 堆、
+#   关 multiobjectdelete、共享 key 只能单写者）一起去掉了。
+
       volumes:
+        # 续跑守卫 + 日志：随 pod 生命周期，不落到数据集里
         - name: work
           emptyDir: {}
-        - name: s3conf
-          configMap:
-            name: spark-s3-conf
-
+        # smoke 的产物落在子目录 /data/smoke（见上面的 OUT）
+        - name: data
+          persistentVolumeClaim:
+            claimName: offline-dataset-nfs

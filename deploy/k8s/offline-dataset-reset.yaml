@@ -1,30 +1,21 @@
 # =============================================================================
-# 清空数据集前缀 —— 在"重跑整份数据集"之前跑一次
+# 清空数据集根目录（NFS PVC 上的 /data）—— 重跑前必须做的一步
 # =============================================================================
-# 为什么需要这一步：**文件名的形态取决于 part-count**，而不同的 part-count 会写进同一个
-# 前缀。单分片跑写 `users.csv.gz`，8 分片跑写 `users-part-00..07.csv.gz`；而下游读的是
-# **目录**（parquet.sql 里是 `path 's3a://…/users'`，Spark 读整个目录），所以上一轮留下的
-# `users.csv.gz` 会被当成数据一起读进来。
-#
-# 实测（smoke 1 分片 → smoke 8 分片，同一个 seed=42 前缀）：
-#   users/ 里同时有 users.csv.gz + users-part-00..07.csv.gz ⇒ 9 个文件，
-#   于是"用户表"变成 20k + 20k 条重复行，而 manifest.json 只记了 8 份 part 的行数。
-#   verify 抓不到这个 —— 它只校验 manifest 里列出的文件，目录里多出来的东西它看不见。
-#   真正被污染的产物是 Parquet 形态和最终上传到 Kaggle 的那份。
-#
-# 而且这正是文档里写明的路径（"先跑 smoke 验链路，再跑 standard"）：不清理的话，
-# standard 那条 100 万用户的 365 天数据里会混进 2 万条 smoke 用户。
-#
-# 所以：**整份重跑之前先 apply 这个 Job**。单个 pod，不并发，所以不存在竞争；
-# 它只删数据目录与生成期产物，保留 README/数据字典这些文档（finalize 会重渲染覆盖）。
-#
-# 注意这**不是**补分片用的：某个分片跑挂了要重跑，直接重跑那个分片 pod 即可，
-# 不要碰这个 Job —— 它会把其他分片已经传好的数据一起删掉。
+# 为什么要它：PVC 是**持久**的。换分片数重跑时，上一轮的 `part-07.csv.gz` 会和新分片的
+# 同名文件混在一起，而 manifest 里只有新的一套 —— 数据集看起来是完整的，实际掺了旧数据。
+# 同一个文件名的 part 文件还会互相覆盖。
 #
 # 用法：
 #   kubectl apply -f deploy/k8s/offline-dataset-reset.yaml
 #   kubectl logs -f job/offline-dataset-reset -n advisor-bbt
-# 重跑前先删：kubectl delete job offline-dataset-reset -n advisor-bbt
+#   kubectl delete job offline-dataset-reset -n advisor-bbt    # 用完删掉
+#
+# 它删的是 /data 下的内容，**不删 PVC**（PVC 的 reclaimPolicy 是 Delete，删 claim 会
+# 连数据一起没）。为了不误伤，脚本要求显式给一个确认变量（见下面的 DELETE），
+# 并且删之前先把清单打出来。
+#
+# 2026-11-26 之前这版是清 S3 前缀 `s3a://db-course/datasets/dining-user-behavior/v1/`
+# （那时数据集落在 S3）。落点换成 PVC 之后没有"上传阶段"，清理也就变成删本地目录。
 # =============================================================================
 apiVersion: batch/v1
 kind: Job
@@ -32,76 +23,68 @@ metadata:
   name: offline-dataset-reset
   namespace: advisor-bbt
   labels:
-    app: dataset-maintenance
-    job: dataset-reset
+    app: data-generator
+    job: offline-dataset
+    profile: reset
 spec:
   backoffLimit: 0
-  # 递归删除走的是逐个 key（rustfs 在 NFS 上，multiobjectdelete 得关掉），
-  # 3000 个文件也就几分钟；给足但别无限等。
-  activeDeadlineSeconds: 3600
+  activeDeadlineSeconds: 1800
   ttlSecondsAfterFinished: 86400
   template:
     metadata:
       labels:
-        app: dataset-maintenance
-        job: dataset-reset
+        app: data-generator
+        job: offline-dataset
+        profile: reset
     spec:
       restartPolicy: Never
       containers:
         - name: reset
           image: apache/hadoop:3.3.6
-          command: ["sh", "-c"]
+          # 与生成/收尾/parquet/kaggle 同一个 uid（守卫测试静态检查所有 PVC 挂载者）。
+          securityContext:
+            runAsUser: 0
+            runAsGroup: 0
+          command: ["/bin/sh", "-c"]
           args:
             - |
               set -e
-              DEST="s3a://db-course/datasets/dining-user-behavior/v1/seed=${SEED}"
-              export HADOOP_CLASSPATH=/opt/hadoop/share/hadoop/tools/lib/*
-              # 这个镜像里的 java 是 **1.8.0_212**：不认识 cgroup，`hadoop fs` 的 JVM
-              # 按节点物理内存给自己开 30 GiB 堆（初始 2 GiB），而容器上限只有 1–4 GiB
-              # —— 传小文件侥幸没事、传大文件必被 OOMKilled(137)。把堆钉死：
-              #   HADOOP_CLIENT_OPTS="-Xmx512m -XX:+PrintFlagsFinal" → MaxHeapSize=512 MiB
-              # 实测记录见 offline-dataset-gen.yaml 文件头。
-              export HADOOP_CLIENT_OPTS="-Xms256m -Xmx1024m"
-              # rustfs 在 NFS 上：批量删除会 SlowDown，退化成逐个删（同 spark 作业里的
-              # fs.s3a.multiobjectdelete.enable=false）。
-              S3="hadoop --config /tmp/s3conf fs -Dfs.s3a.multiobjectdelete.enable=false"
-
-              echo "--- 删除前 ---"
-              $S3 -ls "$DEST" 2>/dev/null || echo "(前缀不存在，等同已清空)"
-              n=$($S3 -ls -R "$DEST" 2>/dev/null | grep -c '^-' || true)
-              echo "共 ${n} 个文件"
-
-              # 数据目录 + Parquet 形态。`-rm -r -f` 对不存在的路径也不报错。
+              echo "=== 删之前 /data 有什么 ==="
+              ls -la /data
+              du -sh /data 2>/dev/null | tail -1
+              [ "$DELETE" = "yes" ] || { echo "!! 没给 DELETE=yes，什么都不做"; exit 1; }
+              echo "=== 开始删 ==="
+              # 数据表 + 分区目录 + 派生产物 + 清单/标记。全删：这些都能用同一个 seed 重算，
+              # 留着反而会和下一轮的产物混在一起（见文件头）。
               for d in users restaurants menu_items orders order_items reviews \
-                       ad_impressions ad_clicks events splits sample parquet; do
-                echo "rm -r $d/"
-                $S3 -rm -r -f "$DEST/$d" 2>/dev/null || true
+                       ad_impressions ad_clicks events parquet splits sample smoke; do
+                [ -e "/data/$d" ] && { echo "rm -r $d/"; rm -rf "/data/$d"; }
               done
-              # 生成期产物：分片清单（_manifest-part-NN）、单分片 manifest、_SUCCESS。
-              # 留着它们的后果和留 users.csv.gz 一样 —— finalize 会把旧分片的清单当成
-              # 这一轮的，合并出人数不对的 README 与 manifest.json。
-              for f in manifest.json _SUCCESS dataset-metadata.json; do
-                $S3 -rm -f "$DEST/$f" 2>/dev/null || true
+              for f in manifest.json _SUCCESS dataset-metadata.json parquet.sql \
+                       README.md DATA_DICTIONARY.md COLUMN_MAPPING.md; do
+                [ -e "/data/$f" ] && { echo "rm $f"; rm -f "/data/$f"; }
               done
-              $S3 -rm -f "$DEST"/_manifest-part-*.json 2>/dev/null || true
-
-              echo "--- 删除后（应只剩文档）---"
-              $S3 -ls "$DEST" 2>/dev/null || true
-              m=$($S3 -ls -R "$DEST" 2>/dev/null | grep -c '^-' || true)
-              echo "剩 ${m} 个文件"
+              rm -f /data/_manifest-part-*.json
+              # 隐藏文件（守卫标记之类）也一并清掉，别留残留
+              rm -rf /data/.[!.]* 2>/dev/null || true
+              echo "=== 删完 ==="
+              ls -la /data
           env:
-            # spark-s3-conf 里的 access/secret 写的是 ${env.S3_ACCESS_KEY}，
-            # 必须由容器环境提供（否则 hadoop fs 直接 403 Forbidden）。
-            - name: S3_ACCESS_KEY
-              valueFrom: { secretKeyRef: { name: db-course-secrets, key: s3-access-key } }
-            - name: S3_SECRET_KEY
-              valueFrom: { secretKeyRef: { name: db-course-secrets, key: s3-secret-key } }
-            - name: SEED
-              value: "42"
+            - name: DELETE
+              value: "yes"
+            - name: TZ
+              value: "UTC"
+          resources:
+            requests:
+              cpu: "100m"
+              memory: "128Mi"
+            limits:
+              cpu: "500m"
+              memory: "512Mi"
           volumeMounts:
-            - name: s3conf
-              mountPath: /tmp/s3conf
+            - name: data
+              mountPath: /data
       volumes:
-        - name: s3conf
-          configMap:
-            name: spark-s3-conf
+        - name: data
+          persistentVolumeClaim:
+            claimName: offline-dataset-nfs

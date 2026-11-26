@@ -101,187 +101,112 @@ test('every container that talks to s3 gets both credential variables', () => {
   assert.deepEqual(missing, [], `container reads /tmp/s3conf without ${missing.join(', ')}`);
 });
 
-test('a sharded job never lets every pod upload the same key', () => {
-  // `hadoop fs -put` stages to `<key>._COPYING_` and then renames. With 8 pods uploading
-  // the same key at once, one pod's rename removes the file another is about to rename.
-  // Measured on an 8-shard smoke run: `put: copyFile(…/splits/train.txt._COPYING_,
-  // …/splits/train.txt) → 404 Not Found`, and in another pod `delete …/splits/train.txt:
-  // Input/output error`. `backoffLimit: 0` turns either into a failed Job — after the
-  // generation had succeeded and all nine verify checks had passed.
-  //
-  // So the files every shard renders *identically* must be written by exactly one shard,
-  // while the per-shard files (whose names carry the shard number) must be written by
-  // every shard: `finalize` merges the eight `_manifest-part-NN.json` into the published
-  // `manifest.json`, so guarding those behind shard 0 silently shrinks the dataset
-  // description to one eighth. Both directions are checked here, because the first
-  // version of this guard got the second one wrong.
-  const SHARED = [
-    'splits',
-    'sample',
-    '_SUCCESS',
-    'README.md',
-    'DATA_DICTIONARY.md',
-    'COLUMN_MAPPING.md',
-    'parquet.sql',
-    'dataset-metadata.json',
-  ];
-  const problems = [];
-  let sharded = 0;
-  for (const file of yamlFiles(MANIFEST_DIR)) {
-    const rel = path.relative(MANIFEST_DIR, file);
-    for (const doc of YAML.parseAllDocuments(fs.readFileSync(file, 'utf8'), { uniqueKeys: true })) {
-      const job = doc.toJS();
-      if (!job || job.kind !== 'Job' || !(job.spec && job.spec.completions > 1)) continue;
-      sharded++;
-      for (const c of (job.spec.template && job.spec.template.spec.containers) || []) {
-        // Shell comments are dropped first: the explanation in these very files names the
-        // paths the check is about.
-        const script = [c.command, c.args]
-          .flat()
-          .filter((x) => typeof x === 'string')
-          .join('\n')
-          .split('\n')
-          .filter((l) => !/^\s*#/.test(l))
-          .join('\n');
-        if (!script.includes('-put')) continue;
-        const guard = script.indexOf('[ "$IDX" = "0" ]');
-        assert.ok(guard >= 0, `${rel} container ${c.name}: writes to a shared dataset root with no shard guard`);
-        for (const token of SHARED) {
-          const at = script.indexOf(token);
-          // No guard at all (guard === -1) is the same failure as a guard placed too late.
-          if (at < 0 || at > guard) continue;
-          problems.push(`${rel} container ${c.name}: '${token}' is written by every shard — concurrent -put on one key`);
-        }
-        // The opposite mistake: one writer for a file only that writer has.
-        const parts = script.indexOf('_manifest-part-*');
-        if (parts >= 0 && parts > guard) {
-          problems.push(`${rel} container ${c.name}: '_manifest-part-*.json' is guarded to shard 0 — finalize would merge one eighth of the dataset`);
-        }
-      }
-    }
-  }
-  assert.ok(sharded > 0, 'no sharded Job found — the standard generation job should be one');
-  assert.deepEqual(problems, [], `shared keys need a single writer, per-shard keys need all of them:\n  ${problems.join('\n  ')}`);
-});
+// （原 `a sharded job never lets every pod upload the same key` 已删：它守的是
+// `hadoop fs -put` 的 `<key>._COPYING_` 竞争 —— 8 个 pod 同时 put 同一个 key，一个 pod
+// 的 rename 会删掉另一个正要 rename 的临时文件。落点换成共享 NFS 卷之后没有这个机制：
+// 每个进程写自己的临时文件再 rename，rename 在 NFS 上是原子的，同名文件"最后写的赢"，
+// 不会读出半截文件。同名文件（README/splits/sample）的内容由 finalize 按合并后的
+// manifest 重渲一遍，见 offline-dataset-finalize.yaml。
 
-test('containers that write into one shared volume run as the same uid', () => {
-  // Two containers share an `emptyDir`, both write into it, and the images disagree about
-  // their default uid: `data-generator` runs as root, `apache/hadoop:3.3.6` runs as
-  // uid 1000(hadoop). Whoever creates a subdirectory first decides its owner and mode, so
-  // the other one gets `Permission denied` on every create — the v1 finalize Job died
-  // exactly this way, after the eight-shard generation it was there to finish:
-  //   get: /work/m/_manifest-part-00.json._COPYING_ (Permission denied)
-  //   touch: cannot touch '/work/m/.fetched': Permission denied
-  // Neither `fsGroup` nor a `chmod 777` fixes it: /work/m is created *after* both
-  // containers start, so kubelet's fsGroup pass (volume root only) never sees it, and the
-  // chmod races the first write. Pinning the uid does, which is what this demands.
+
+test('every container that mounts the dataset PVC runs as the same uid', () => {
+  // 落点从 S3 换成一块 **RWX 的 NFS PVC** 之后，共享写者的范围从"同一个 pod 的两个
+  // 容器"扩大到"四个作业"：生成（16 个 pod）→ 收尾（merge + 重渲文档）→ parquet
+  // （driver + executors）→ 上传前的 staging。它们写的是同一棵目录树，而 **uid 决定
+  // 属主** —— 谁先建目录谁定 owner/mode，后写的换个 uid 就是 Permission denied。
   //
-  // The image defaults are invisible to a manifest reader, so the check is not "the uids
-  // match the images" but the only statically decidable consequence: a writable volume
-  // with more than one writer must pin every writer to the same explicit `runAsUser`.
-  // Read-only sidecars (`-put` reading /work, `-ls`) don't count — the generation jobs
-  // pass on that basis alone.
-  const WRITE_CMD = /(^|\s)(mkdir|touch|tee|chmod|chown)\b|\s-(get|copyToLocal|moveFromLocal)\b|>>?[^&=]/;
-  const problems = [];
-  let shared = 0;
+  // 这不是假想：v1 的 finalize 正是死在这（node 容器以 root 建 /work/m，hadoop sidecar
+  // 的 uid 1000 往里写，`get: …_COPYING_ (Permission denied)`），当时是靠钉 uid 修的。
+  // 现在跨作业共享一块卷，同一个坑只是变大了，所以这条断言按 PVC 归组、跨 manifest 查。
+  //
+  // 注意 Spark 的 executor 不在这个检查范围内：它们的 pod 由 Spark 按 conf 与共享模板
+  // 生成，不在这批 manifest 里；而卷里那些目录是 root 建的，executor 换 uid 也写得进去。
+  const CLAIM = 'offline-dataset-nfs';
+  const mounters = [];
   for (const file of yamlFiles(MANIFEST_DIR)) {
     const rel = path.relative(MANIFEST_DIR, file);
     for (const doc of YAML.parseAllDocuments(fs.readFileSync(file, 'utf8'), { uniqueKeys: true })) {
       const job = doc.toJS();
       const spec = job && job.spec && job.spec.template && job.spec.template.spec;
       if (!spec) continue;
-      const readOnlyVolumes = new Set(
+      const claimed = new Set(
         (spec.volumes || [])
-          .filter((v) => v.configMap || v.secret || v.projected || v.downwardAPI)
+          .filter((v) => v.persistentVolumeClaim && v.persistentVolumeClaim.claimName === CLAIM)
           .map((v) => v.name)
       );
-      const podUid = spec.securityContext && spec.securityContext.runAsUser;
-      // volume name → [{ container, mountPath, uid }]
-      const mounters = new Map();
+      if (claimed.size === 0) continue;
+      const jobUid = spec.securityContext && spec.securityContext.runAsUser;
       for (const c of [...(spec.initContainers || []), ...(spec.containers || [])]) {
         for (const m of c.volumeMounts || []) {
-          if (m.readOnly || readOnlyVolumes.has(m.name)) continue;
-          if (!mounters.has(m.name)) mounters.set(m.name, []);
-          mounters.get(m.name).push({
-            name: c.name,
-            mountPath: m.mountPath,
+          if (!claimed.has(m.name) || m.readOnly) continue;
+          mounters.push({
+            where: `${rel} ${job.metadata.name}/${c.name}`,
             uid: (c.securityContext && c.securityContext.runAsUser) !== undefined
               ? c.securityContext.runAsUser
-              : podUid,
-            script: [c.command, c.args]
-              .flat()
-              .filter((x) => typeof x === 'string')
-              .join('\n')
-              .split('\n')
-              .filter((l) => !/^\s*#/.test(l)) // the explanations name these very paths
-              .join('\n'),
+              : jobUid,
           });
         }
       }
-      for (const [volume, all] of mounters) {
-        if (all.length < 2) continue;
-        const writers = all.filter((m) =>
-          m.script.split('\n').some((line) => line.includes(m.mountPath) && !/\s-put\b/.test(line) && WRITE_CMD.test(line))
-        );
-        if (writers.length < 2) continue;
-        shared++;
-        const uids = new Set(writers.map((w) => w.uid));
-        const where = `${rel} ${job.metadata.name} volume ${volume} (${writers.map((w) => w.name).join(', ')})`;
-        if (uids.has(undefined)) {
-          problems.push(`${where}: ${writers.filter((w) => w.uid === undefined).map((w) => w.name).join(', ')} write it without pinning runAsUser`);
-        } else if (uids.size > 1) {
-          problems.push(`${where}: writers disagree on uid (${writers.map((w) => `${w.name}=${w.uid}`).join(', ')})`);
+    }
+  }
+  // 守卫不能变成摆设：落点全在这块 PVC 上，认不出挂载就说明解析坏了。
+  assert.ok(mounters.length >= 5, `only ${mounters.length} containers mount ${CLAIM} — did the parsing stop working?`);
+  const uids = new Set(mounters.map((m) => m.uid));
+  const problems = [];
+  if (uids.has(undefined)) {
+    problems.push(...mounters.filter((m) => m.uid === undefined).map((m) => `${m.where}: 没钉 runAsUser`));
+  } else if (uids.size > 1) {
+    problems.push(`挂 ${CLAIM} 的容器 uid 不一致（必须全一样，否则属主冲突）：` +
+      mounters.map((m) => `${m.where}=${m.uid}`).join(', '));
+  }
+  assert.deepEqual(problems, [], problems.join('\n'));
+});
+
+
+test('every job that touches the dataset mounts the same PVC at the same path', () => {
+  // 落点从 `s3a://db-course/datasets/dining-user-behavior/v1/seed=42` 换成一块 NFS PVC
+  // 之后，"路径写死在哪几处"并没有消失，只是从 4 个 S3 URI 变成 4 个挂载点：生成写
+  // /data、收尾就地改 /data、parquet 读写 /data、上传前从 /data 取。漏一个就是"读空
+  // 目录"或"写丢数据"，而且都要长跑之后才暴露 —— 所以静态断言两件事：
+  //   (1) 指向数据集卷的挂载，claimName 与 mountPath 必须一致；
+  //   (2) 没有 manifest 还指向旧的 S3 数据集前缀（迁移漏网）。
+  const CLAIM = 'offline-dataset-nfs';
+  const MOUNT = '/data';
+  const problems = [];
+  const staleS3 = [];
+  let mounts = 0;
+  for (const file of yamlFiles(MANIFEST_DIR)) {
+    const rel = path.relative(MANIFEST_DIR, file);
+    const text = fs.readFileSync(file, 'utf8');
+    // 注释行先剥掉：迁移说明里会**提到**旧前缀（"2026-11-26 之前写在这里"），
+    // 那是在解释历史，不是在把作业指过去。与本文件其他几处同样的处理。
+    const live = text.split('\n').filter((l) => !/^\s*#/.test(l)).join('\n');
+    for (const m of live.matchAll(/s3a:\/\/[^\s'"`)]*\/datasets\/dining-user-behavior/g)) staleS3.push(`${rel} ${m[0]}`);
+    for (const doc of YAML.parseAllDocuments(text, { uniqueKeys: true })) {
+      const job = doc.toJS();
+      const spec = job && job.spec && job.spec.template && job.spec.template.spec;
+      if (!spec) continue;
+      const pvcs = (spec.volumes || []).filter((v) => v.persistentVolumeClaim);
+      for (const c of [...(spec.initContainers || []), ...(spec.containers || [])]) {
+        for (const m of c.volumeMounts || []) {
+          const v = pvcs.find((x) => x.name === m.name);
+          if (!v) continue;
+          // 只查数据集这块卷：仓库里还有别的 PVC（assets-pvc 等），它们挂在哪、
+          // 挂成什么路径不归这条规则管。
+          if (v.persistentVolumeClaim.claimName !== CLAIM) continue;
+          mounts++;
+          if (m.mountPath !== MOUNT) {
+            problems.push(`${rel} ${job.metadata.name}/${c.name}: ${CLAIM} 挂在 ${m.mountPath}，应为 ${MOUNT}`);
+          }
         }
       }
     }
   }
-  // The finalize Job is the one that must trip this. If the detector stops seeing it, the
-  // test has gone blind rather than the manifests having got safer.
-  assert.ok(shared > 0, 'no shared-volume writers detected — did the mount parsing stop working?');
-  assert.deepEqual(problems, [], `one volume, one uid:\n  ${problems.join('\n  ')}`);
+  assert.ok(mounts >= 5, `only ${mounts} PVC mounts found — did the parsing stop working?`);
+  assert.deepEqual(problems, [], problems.join('\n'));
+  assert.deepEqual(staleS3, [], `数据集已不落 S3，这些地方还指着旧前缀：\n  ${staleS3.join('\n  ')}`);
 });
 
-test('every manifest points at the dataset root the generator writes to', () => {
-  // Each job hard-codes its prefix three or four times (DEST, S3_ROOT, the source of a
-  // `-copyToLocal`, the target of an `-ls`). They are compared as text here rather than
-  // through the parsed objects, because the same path also appears inside shell heredocs
-  // where YAML has no opinion about it. A stale seed or a renamed dataset would send the
-  // Parquet job looking at an empty prefix and the Kaggle job uploading nothing — both
-  // only after a long run.
-  //
-  // The generation jobs take the seed from `${SEED}`/`<SEED>`, so those roots are compared
-  // with the seed normalised away; what must hold is that the *path* is identical
-  // everywhere, and that every seed written as a literal matches the generator's default.
-  const root42 = s3RootOf(42);
-  const at = root42.lastIndexOf('/seed=');
-  const expectedPrefix = root42.slice(0, at);
-  const expectedSeed = root42.slice(at + 6);
-  const byPrefix = new Map();
-  const literalSeeds = new Map();
-  let matches = 0;
-  for (const file of yamlFiles(MANIFEST_DIR)) {
-    const rel = path.relative(MANIFEST_DIR, file);
-    for (const m of fs.readFileSync(file, 'utf8').matchAll(/s3a:\/\/[^\s'"`)]*?\/seed=[^\s'"`)/]+/g)) {
-      matches++;
-      const at = m[0].lastIndexOf('/seed=');
-      const prefix = m[0].slice(0, at);
-      const seed = m[0].slice(at + 6);
-      if (!byPrefix.has(prefix)) byPrefix.set(prefix, new Set());
-      byPrefix.get(prefix).add(rel);
-      if (/^\d+$/.test(seed)) literalSeeds.set(seed, rel);
-    }
-  }
-  // Guard against the test passing vacuously if the pattern ever stops matching.
-  assert.ok(matches >= 5, `only ${matches} dataset roots found under ${MANIFEST_DIR}`);
-  const wrongPrefix = [...byPrefix.keys()].filter((p) => p !== expectedPrefix)
-    .map((p) => `${p} (in ${[...byPrefix.get(p)].join(', ')})`);
-  assert.deepEqual(wrongPrefix, [], `manifests must use ${expectedPrefix}, not:\n  ${wrongPrefix.join('\n  ')}`);
-  assert.deepEqual(
-    [...literalSeeds.keys()].filter((s) => s !== expectedSeed),
-    [],
-    `a literal seed other than ${expectedSeed} sends a job at a prefix no generator writes`
-  );
-});
 
 test('the Kaggle page promises exactly the directories the upload ships', () => {
   // The upload's init container decides what readers actually get; the description in
@@ -292,9 +217,11 @@ test('the Kaggle page promises exactly the directories the upload ships', () => 
   // bug that described 7 of the dataset's 8 shards.)
   const file = path.join(MANIFEST_DIR, 'dataset-kaggle-upload.yaml');
   const job = YAML.parse(fs.readFileSync(file, 'utf8'), { uniqueKeys: true });
-  const fetch = job.spec.template.spec.initContainers.find((c) => c.name === 'fetch');
+  const fetch = job.spec.template.spec.initContainers.find((c) => c.name === 'stage');
   const script = [fetch.command, fetch.args].flat().filter((x) => typeof x === 'string').join('\n');
-  const copied = new Set([...script.matchAll(/\$DEST\/([a-z_]+)/g)].map((m) => m[1]));
+  // 取数步骤现在是从数据集 PVC 拷（`cp -a "$SRC/<dir>"`），不再是
+  // `hadoop -copyToLocal "$DEST/<dir>"`。
+  const copied = new Set([...script.matchAll(/cp -a "\$SRC\/([a-z_]+)/g)].map((m) => m[1]));
   assert.ok(copied.size >= 2, `only found ${[...copied]} in the fetch step — did the parsing stop working?`);
 
   const described = new Set(

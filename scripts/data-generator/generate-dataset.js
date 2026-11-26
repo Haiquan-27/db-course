@@ -603,7 +603,13 @@ function cmdDocs(opts) {
     fs.writeFileSync(
       path.join(out, 'parquet.sql'),
       renderParquetSql({
-        root: s3RootOf(manifest.seed),
+        // The dataset root **as built**. Defaults to the published S3 location, but a run
+        // that lives on a mounted volume passes its own (`--s3-root file:///data`): the SQL
+        // has to name paths the converting job can actually open, or Spark fails on a prefix
+        // nobody wrote. `cmdGenerate` has the same knob, so both renders agree when both are
+        // given one — and when only this one is, this is the copy that survives (it is the
+        // authoritative one: merged row counts, every shard's days).
+        root: opts.s3Root || s3RootOf(manifest.seed),
         dts: dtsOf(manifest),
         rowsOf: tableRowCounts(manifest),
         bytesOf: tableByteCounts(manifest),
@@ -761,6 +767,7 @@ program
 program.command('docs').description('render README/DATA_DICTIONARY/COLUMN_MAPPING (+ splits with --manifest)')
   .option('--out <dir>', 'output directory', './docs-out')
   .option('--manifest <file>', 'manifest to render the README from (merged manifest.json)')
+  .option('--s3-root <uri>', 'dataset root as built (names the paths in parquet.sql; default: the S3 location)')
   .action(cmdDocs);
 
 program.command('merge').description('merge per-shard manifests into manifest.json')

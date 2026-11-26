@@ -1,19 +1,23 @@
----
 # =============================================================================
-# 收尾：合并分片 manifest → manifest.json，并重渲染 README / 数据字典 / 划分文件
-# 8 个分片**都上传完成后**再 apply：
-#   kubectl apply -f deploy/k8s/offline-dataset-standard.yaml   # 先跑分片
-#   kubectl wait --for=condition=complete job/offline-dataset-standard -n advisor-bbt --timeout=8h
-#   kubectl apply -f deploy/k8s/offline-dataset-finalize.yaml   # 再收尾
+# 收尾：合并分片 manifest → manifest.json，并重渲染 README / 数据字典 / parquet.sql
+# 16 个分片**都跑完**之后再 apply：
+#   kubectl apply -f deploy/k8s/offline-dataset-standard.yaml
+#   kubectl wait --for=condition=complete job/offline-dataset-standard -n advisor-bbt --timeout=4h
+#   kubectl apply -f deploy/k8s/offline-dataset-finalize.yaml
 #
-# 为什么要收尾：8 个 pod 各按**自己那一片**的行数渲染 README/概览表，上传时互相覆盖，
-# 所以 S3 上那份 README 只描述 1/8 的数据；_manifest-part-NN.json 也是分散的 8 份。
-# 这一步把 8 份 manifest 取回来 merge 成 manifest.json，再按合并后的行数重渲染文档。
+# 为什么要收尾：每个 pod 各按**自己那一片**的行数渲染 README/概览表，所以数据根目录里
+# 那份 README 只描述 1/64 的数据；`_manifest-part-NN.json` 也是分散的 64 份。这一步把
+# 64 份 merge 成 manifest.json，再按合并后的行数重渲染文档。
 #
-# 为什么是两个容器：merge/docs 是 node（data-generator 镜像里没有 hadoop），
-# 取/传文件是 hadoop（apache/hadoop:3.3.6 + 挂在 /tmp/s3conf 的 core-site.xml，
-# 与 spark 作业同一份）——和 gen/standard 两个 Job 同一套 sidecar 模式，
-# 中间靠 /work 上的标记文件握手。
+# 为什么只有一个容器：数据在共享的 NFS PVC 上（`/data`），不需要再"取回来"再"传上去"。
+# 原来那版是两个容器（node + hadoop sidecar 走 S3 取/传，还得靠 /work 上的标记文件握手、
+# 显式对齐 uid），现在 merge 和 docs 就地读写 —— 少一层搬运，也少一类权限坑。
+#
+# 为什么这里**不**跑全量 verify：verify 是逐文件解压算 sha256 + 点行数，23,360 个文件、
+# 89 GB gzip 在单 pod 上要一小时（700 GB 解压量，单线程）。而每个生成 pod **已经**用它
+# 自己那份分片 manifest 校验过自己产出的全部文件（generate 里的 verify 步骤，16 路并行）。
+# 这里改做**结构自检**：分片清单齐不齐、盘上的 part 文件数对不对、合并后的行数是否等于
+# 声明的规模 —— 这一层才是 merge 会出错的地方（历史上 merge 就悄悄发布过 7/8 的数据）。
 # =============================================================================
 apiVersion: batch/v1
 kind: Job
@@ -37,12 +41,12 @@ spec:
     spec:
       restartPolicy: Never
       containers:
-        # ── node：等分片 manifest 落在 /work/m，合并 + 重渲染文档 ──
         - name: finalize
           image: harbor.bbt.sspu.edu.cn/sspu/data-generator:latest
           imagePullPolicy: Always
           workingDir: /app
-          # 两个容器**都**写 /work/m，所以 uid 必须显式对齐（见 s3cli 那段的长注释）。
+          # 与生成/parquet/kaggle 作业里的同一个 uid：这块卷是跨作业共享的，谁先建目录
+          # 谁定属主（守卫测试会静态检查所有 PVC 写者钉的是同一个值）。
           securityContext:
             runAsUser: 0
             runAsGroup: 0
@@ -50,119 +54,56 @@ spec:
           args:
             - |
               set -e
-              mkdir -p /work/m
-              echo "waiting for shard manifests to be fetched ..."
-              for i in $(seq 1 180); do [ -f /work/m/.fetched ] && break; sleep 10; done
-              [ -f /work/m/.fetched ] || { echo "s3cli never fetched the shard manifests"; exit 1; }
-              ls -l /work/m
-              node generate-dataset.js merge --root /work/m
-              node generate-dataset.js docs --out /work/m --manifest /work/m/manifest.json
-              # 上传标记：只有 merge + docs 都成功才创建，s3cli 等它
-              touch /work/m/.merged
-          env:
-            - name: TZ
-              value: "UTC"
-            - name: SEED
-              value: "42"
-          resources:
-            requests:
-              cpu: "200m"
-              memory: 512Mi
-            limits:
-              cpu: "1"
-              memory: 1Gi
-          volumeMounts:
-            - name: work
-              mountPath: /work
-        # ── hadoop：取回分片 manifest + 根级文档，然后把合并后的文档传上去 ──
-        - name: s3cli
-          image: apache/hadoop:3.3.6
-          # apache/hadoop:3.3.6 默认 uid 1000(hadoop)，而 /work 下这层目录是 node 容器
-          # （root）建的 —— 0755，hadoop 用户往里写就是 `Permission denied`：
-          #   get: /work/m/_manifest-part-00.json._COPYING_ (Permission denied)
-          #   touch: cannot touch '/work/m/.fetched': Permission denied
-          # 生成作业里的同名 sidecar 没这个毛病，因为它**只读** /work/out；这个收尾
-          # sidecar 必须往共享卷里写（分片清单要落下来给 node 合并），所以显式对齐到
-          # root，与 node 容器同 uid。（不靠 `chmod 777` 或 fsGroup：/work/m 是两个容器
-          # 启动**之后**才建的，kubelet 的 fsGroup 只管卷根，谁先建谁定 owner，会随机
-          # 失败。把 uid 钉死才是无竞态的。）
-          securityContext:
-            runAsUser: 0
-            runAsGroup: 0
-          command: ["/bin/sh", "-c"]
-          args:
-            - |
-              set -e
-              DEST="s3a://db-course/datasets/dining-user-behavior/v1/seed=${SEED}"
-              export HADOOP_CLASSPATH=/opt/hadoop/share/hadoop/tools/lib/*
-              # 这个镜像里的 java 是 **1.8.0_212**：不认识 cgroup，`hadoop fs` 的 JVM
-              # 按节点物理内存给自己开 30 GiB 堆（初始 2 GiB），而容器上限只有 1–4 GiB
-              # —— 传小文件侥幸没事、传大文件必被 OOMKilled(137)。把堆钉死：
-              #   HADOOP_CLIENT_OPTS="-Xmx512m -XX:+PrintFlagsFinal" → MaxHeapSize=512 MiB
-              # 实测记录见 offline-dataset-gen.yaml 文件头。
-              export HADOOP_CLIENT_OPTS="-Xms256m -Xmx1024m"
-              # rustfs 在 NFS 上：批量删除（Overwrite 时先删后写）会 SlowDown，退化成逐个删。
-              # 与 spark 作业里的 fs.s3a.multiobjectdelete.enable=false 同一个原因。
-              S3="hadoop --config /tmp/s3conf fs -Dfs.s3a.multiobjectdelete.enable=false"
-              mkdir -p /work/m
-              echo "--- fetch shard manifests ---"
-              # 只有 manifest（KB 级）+ 根级文档，数据本体不下载
-              # `-get` 的 glob 是 hadoop 侧展开的，实测有效（3 个 *.md 一次取回、逐个落进
-              # 目标目录）。同一个 glob 在 finalize 时若一个都没匹配（比如分片清单没传上去），
-              # hadoop 会以 `No such file or directory` **非零退出**，不会假装成功 —— 所以这里
-              # 的 `|| true` 不是在吞错误，而是让下面的 node 容器抛出更有信息量的那句
-              # "no _manifest-part-*.json under /work/m"。
-              $S3 -get -f "$DEST/_manifest-part-*.json" /work/m/ || true
-              for f in README.md DATA_DICTIONARY.md COLUMN_MAPPING.md _SUCCESS; do
-                $S3 -get -f "$DEST/$f" /work/m/ || true
-              done
-              ls -l /work/m
-              touch /work/m/.fetched
-              echo "waiting for merge + docs ..."
-              for i in $(seq 1 180); do [ -f /work/m/.merged ] && break; sleep 10; done
-              [ -f /work/m/.merged ] || { echo "merge/docs never finished"; exit 1; }
-              echo "--- upload merged manifest + docs ---"
-              # parquet.sql 与 dataset-metadata.json 也要重传：分片 pod 各自上传过一份
-              # **只按自己那 1/8 行数**渲染的副本，S3 上留的是最后覆盖上去的那一片
-              # （upload 容器里是 `for f in *.json *.md *.sql`，谁最后结束谁说了算）。
-              # 不重传的话，发布出去的 Kaggle description 会写"12.5 万用户"而不是 100 万，
-              # parquet.sql 的 `-- (N rows)` 注释也全是 1/8。两份权威副本都由上面
-              # `docs --manifest` 渲染，这里只是把它们送上去。
-              for f in manifest.json README.md DATA_DICTIONARY.md COLUMN_MAPPING.md parquet.sql dataset-metadata.json _SUCCESS; do
-                [ -f "/work/m/$f" ] && $S3 -put -f "/work/m/$f" "$DEST/"
-              done
-              [ -d /work/m/splits ] && $S3 -put -f /work/m/splits "$DEST/"
+              ROOT=/data
+              echo "--- 分片清单 ---"
+              n=$(ls -1 "$ROOT"/_manifest-part-*.json 2>/dev/null | wc -l)
+              echo "$n 份"
+              [ "$n" -ge 2 ] || { echo "!! 分片清单不足（$n），先确认 standard 作业 16/16 跑完"; exit 1; }
+              echo "--- merge ---"
+              node generate-dataset.js merge --root "$ROOT"
+              echo "--- docs（按合并后的行数重渲染；SQL 的路径按本次实际落点 file:///data）---"
+              node generate-dataset.js docs --out "$ROOT" --manifest "$ROOT/manifest.json" --s3-root "file:///data"
+              echo "--- 结构自检 ---"
+              # 盘上的 part 文件数 = 天数 × 分片数。这是"merge 是否完整"的独立口径：
+              # manifest 里数出来的和盘上实际存在的都查一遍，两边不一致就停。
+              # （events 一条 INSERT 一个 dt 目录，每目录每分片一个 part 文件。）
+              node --input-type=commonjs -e '
+                const fs = require("fs");
+                const m = JSON.parse(fs.readFileSync("/data/manifest.json", "utf8"));
+                const days = m.days ? m.days.count : 0;
+                const shards = m.shard ? m.shard.count : 0;
+                const users = (m.tables.users && m.tables.users.rows) || 0;
+                console.log(`manifest: 天数=${days} 分片=${shards} users=${users.toLocaleString()} 文件=${m.totals.files.toLocaleString()} 行=${m.totals.rows.toLocaleString()}`);
+                const bad = [];
+                if (shards !== 64) bad.push(`分片数 ${shards} != 64`);
+                if (days !== 365) bad.push(`天数 ${days} != 365`);
+                if (users !== 1000000) bad.push(`users ${users} != 1000000`);
+                if (m.totals.rows < 2e9) bad.push(`总行数 ${m.totals.rows} < 2e9`);
+                if (bad.length) { console.error("!! 合并结果不合格：" + bad.join("；")); process.exit(1); }
+              '
+              disk=$(find "$ROOT/events" -name 'part-*.csv.gz' 2>/dev/null | wc -l)
+              echo "盘上 events part 文件数 = $disk（期望 365 × 64 = 23360）"
+              [ "$disk" = "23360" ] || { echo "!! 盘上 part 文件数不符 —— 有分片没生成完，或分片数变了没清目录"; exit 1; }
+              echo "--- 数据集根目录 ---"
+              ls -l "$ROOT" | head -30
+              du -sh "$ROOT" 2>/dev/null | tail -1
               echo "--- finalised ---"
-              $S3 -ls "$DEST" | head -30
           env:
-            # spark-s3-conf 里的 access/secret 写的是 ${env.S3_ACCESS_KEY}，
-            # 必须由容器环境提供（否则 hadoop fs 直接 403 Forbidden）。
-            - name: S3_ACCESS_KEY
-              valueFrom: { secretKeyRef: { name: db-course-secrets, key: s3-access-key } }
-            - name: S3_SECRET_KEY
-              valueFrom: { secretKeyRef: { name: db-course-secrets, key: s3-secret-key } }
             - name: TZ
               value: "UTC"
-            - name: SEED
-              value: "42"
           resources:
-            # 上限必须**大于**上面钉死的 1 GiB 堆（还要装 metaspace/direct/线程栈）：
-            # 堆 1 GiB 而上限也是 1 GiB 的话，容器会在堆用满之前先被 cgroup 杀掉。
-            # （finalize 那个 node 容器不需要这条：V8 认 cgroup，会自己按上限收敛。）
+            # merge 要读 64 份 manifest、docs 渲染 + 自检要遍历 23,360 个文件名。
+            # V8 认 cgroup，会自己按 limits 收敛，不需要像 hadoop 那样钉堆。
             requests:
-              cpu: "200m"
-              memory: 512Mi
+              cpu: "500m"
+              memory: 1Gi
             limits:
-              cpu: "1"
-              memory: 2Gi
+              cpu: "2"
+              memory: 4Gi
           volumeMounts:
-            - name: work
-              mountPath: /work
-            - name: s3conf
-              mountPath: /tmp/s3conf
+            - name: data
+              mountPath: /data
       volumes:
-        - name: work
-          emptyDir: {}
-        - name: s3conf
-          configMap:
-            name: spark-s3-conf
+        - name: data
+          persistentVolumeClaim:
+            claimName: offline-dataset-nfs

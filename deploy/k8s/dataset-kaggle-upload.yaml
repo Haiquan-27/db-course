@@ -65,50 +65,38 @@ spec:
     spec:
       restartPolicy: Never
       initContainers:
-        # S3 → 本地 /work/ds（tar 归档要落在同一块盘上，这里给 100Gi）
-        - name: fetch
+        # PVC → 本地 /work/ds（tar 归档要落在同一块盘上，这里给 100Gi）。
+        # 原来是从 S3 取；换成 NFS PVC 之后这一步只是同一台 NFS 上的拷贝，比走 S3 网关
+        # 快一个量级，也不再需要 S3 凭据与那套"钉 JVM 堆"的规避（本地文件系统不涉及
+        # 分块上传/提交协议）。
+        - name: stage
           image: apache/hadoop:3.3.6
-          # spark-s3-conf 用 ${env.S3_ACCESS_KEY} 取凭据：容器必须提供这两个变量，
-          # 否则 hadoop --config /tmp/s3conf 一上来就是 403 Forbidden。
-          env:
-            - name: S3_ACCESS_KEY
-              valueFrom: { secretKeyRef: { name: db-course-secrets, key: s3-access-key } }
-            - name: S3_SECRET_KEY
-              valueFrom: { secretKeyRef: { name: db-course-secrets, key: s3-secret-key } }
-            - name: DEST
-              value: "s3a://db-course/datasets/dining-user-behavior/v1/seed=42"
+          securityContext: { runAsUser: 0, runAsGroup: 0 }
           command:
             - sh
             - -c
             - |
               set -e
-              export HADOOP_CLASSPATH=/opt/hadoop/share/hadoop/tools/lib/*
-              # 这个镜像里的 java 是 **1.8.0_212**：不认识 cgroup，`hadoop fs` 的 JVM
-              # 按节点物理内存给自己开 30 GiB 堆（初始 2 GiB），而容器上限只有 1–4 GiB
-              # —— 传小文件侥幸没事、传大文件必被 OOMKilled(137)。把堆钉死：
-              #   HADOOP_CLIENT_OPTS="-Xmx512m -XX:+PrintFlagsFinal" → MaxHeapSize=512 MiB
-              # 实测记录见 offline-dataset-gen.yaml 文件头。
-              export HADOOP_CLIENT_OPTS="-Xms256m -Xmx1024m"
-              S3="hadoop --config /tmp/s3conf fs"
+              SRC=/data
               mkdir -p /work/ds
               echo "--- parquet ---"
-              $S3 -copyToLocal -f "$DEST/parquet" /work/ds/parquet
+              cp -a "$SRC/parquet" /work/ds/parquet
               echo "--- docs ---"
               for f in dataset-metadata.json README.md DATA_DICTIONARY.md COLUMN_MAPPING.md manifest.json parquet.sql; do
-                $S3 -copyToLocal -f "$DEST/$f" "/work/ds/$f" || echo "!!! 缺 $f"
+                cp -a "$SRC/$f" "/work/ds/$f" || echo "!!! 缺 $f"
               done
               # sample/ 也必须传：README 里那张 Files 表列了 `sample/*_head1000.csv`，
               # 只传 parquet/splits 的话，读者按 README 去找会发现目录不存在。
-              $S3 -copyToLocal -f "$DEST/splits" /work/ds/splits || true
-              $S3 -copyToLocal -f "$DEST/sample" /work/ds/sample || true
+              cp -a "$SRC/splits" /work/ds/splits || true
+              cp -a "$SRC/sample" /work/ds/sample || true
               echo "--- 本地清单 ---"
               du -sh /work/ds/* 2>/dev/null
               echo "parquet 文件数: $(find /work/ds/parquet -name '*.parquet' | wc -l)"
           volumeMounts:
             - name: work
               mountPath: /work
-            - name: s3conf
-              mountPath: /tmp/s3conf
+            - name: data
+              mountPath: /data
           resources:
             requests: { cpu: "500m", memory: 1Gi }
             limits: { cpu: "2", memory: 2Gi }
@@ -245,9 +233,9 @@ spec:
       volumes:
         - name: work
           emptyDir: {}
-        - name: s3conf
-          configMap:
-            name: spark-s3-conf
+        - name: data
+          persistentVolumeClaim:
+            claimName: offline-dataset-nfs
         # 作为文件挂载而不是 env：内容要先减去末尾换行（见上面的说明），
         # 而且挂成文件后 token 不会出现在容器的环境变量里。
         - name: kaggle-token

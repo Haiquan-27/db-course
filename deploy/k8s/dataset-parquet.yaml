@@ -1,8 +1,8 @@
 # =============================================================================
 # 把 CSV 数据集转成 Parquet（Spark SQL）—— dining-user-behavior v1
 # =============================================================================
-# 输入：s3a://db-course/datasets/dining-user-behavior/v1/seed=<SEED>/  （gzip CSV）
-# 输出：同前缀下 parquet/                                     （zstd Parquet）
+# 输入：/data/                     （NFS PVC 上的 gzip CSV，见 offline-dataset-pvc.yaml）
+# 输出：/data/parquet/             （zstd Parquet）
 #
 # 为什么跑 SQL 而不是新增一个 Scala 作业：
 #   列名与列型必须与 dataset-schema.js 逐字一致，而这份 SQL 就是**由它渲染出来的**
@@ -16,12 +16,16 @@
 #   ConfigMap `spark-s3-conf`、ConfigMap `spark-driver-scripts`。
 #   所以 apply 顺序上，那份文件必须已经 apply 过。
 #
-# 关键 conf（照抄 spark-batch.yaml，都是有实测原因的，别改）：
-#   - hadoop-aws 钉 3.3.4：Spark 3.5 带的 shaded hadoop-client-runtime 剔除了
-#     org.apache.hadoop.fs.impl.prefetch，3.3.6 的 hadoop-aws 引用它 → 一写 S3 就
-#     NoClassDefFoundError。init 容器从 s3a://db-course/jars/ 取。
-#   - fs.s3a.multiobjectdelete.enable=false：rustfs 在 NFS 上，批量删除会 SlowDown。
-#   - magic committer：多分区写提交是瓶颈（实测 245s → 45s）。
+# 关键 conf（照抄 spark-batch.yaml 的那几条，都是有实测原因的，别改）：
+#   - **本作业不碰 S3**：入出都在 NFS PVC 上，所以整套 s3a conf（endpoint / 凭据 /
+#     magic committer / multiobjectdelete / extraClassPath=/s3jars/*）连同取
+#     hadoop-aws jar 的 init 容器一起删掉了 —— 那些是为"读写 S3 的对象存储语义"
+#     服务的（分块上传、提交协议、批量删除的 SlowDown），本地文件系统不需要。
+#     唯一还留着的 S3 依赖是 init 容器从 s3a://db-course/spark/ 取 410 MB 的 Spark
+#     发行包（节点到不了公网 Maven，那是个大文件、和本作业的读写路径无关）。
+#   - 代替它的是：fs.defaultFS=file:/// + 用 spark.kubernetes.executor.volumes.* 给
+#     executor 加挂同一块 PVC（SQL 里是 file:///data/…，executor 打不开就是
+#     NoSuchFileException；走 conf 加挂是为了不动共享的 spark-pod-templates）。
 #   - spark.sql.session.timeZone=UTC：数据集全 UTC，不能落到 driver JVM 默认时区上。
 #   - Hive 侧：**`spark.sql.catalogImplementation=inmemory` 在 spark-sql CLI 上是无效的** ——
 #     CLI（SparkSQLCLIDriver）自己会调 enableHiveSupport()，把 catalog 强制成 hive。
@@ -34,8 +38,13 @@
 #     /tmp 里（spark.hadoop.* 优先于 hive-site.xml），让隔离变成有意为之。
 #     注：这不影响 Parquet 产物本身，改动只决定元数据落在哪儿。
 #
-# 规模：smoke 全量 1 分钟级；standard（70 万... 见 generate-dataset.js PROFILES，
-# 100 万用户/365 天、gzip ≈71 GB）约 1–2 小时，靠 EXEC_INSTANCES 调。
+# 规模：standard 档是 100 万用户 / 365 天、gzip ≈89 GB，但输入是 **23,360 个小文件**
+# （365 天 × 64 分片），所以这个作业的耗时既取决于 89 GB 的读取带宽（NFS 实测聚合
+# 850 MB/s），也取决于文件数带来的任务调度开销 —— 靠 EXEC_INSTANCES 调并发。
+#
+# 前置：**先删掉 offline-dataset-standard**（或确认它已完成）。它的 16 个 pod 占着
+#   16×5 = 80 核的 limits，而本作业要 128 核 —— 两者叠加会把 limits.cpu 顶穿，
+#   Spark 只会拿到光杆 driver 并一直 Pending。
 #
 # 配额（advisor-bbt 是本命名空间里**唯一**的硬约束，改资源前先算这一步）：
 #   ns-bbt-quota 的 limits.cpu 硬上限 128，常驻服务（dining-api/kafka/hbase…）已占 60。
@@ -74,7 +83,10 @@ data:
     # driver，而裸 pod 名解析不到，所以 driver.host 必须显式设成 POD_IP。
     set -euo pipefail
     SPARK_HOME=/opt/sparkdist/spark-3.5.9-bin-hadoop3-scala2.13
-    SQL=/app/parquet.sql
+    # SQL 就放在数据集根目录（由 finalize 按合并后的 manifest 重渲染），不再从 S3 取。
+    # 里面的 LOCATION 是 file:///data/…，所以 executors 也必须挂同一块 PVC（见下面的
+    # spark.kubernetes.executor.volumes.*），driver 侧由 pod spec 挂。
+    SQL=/data/parquet.sql
     [ -s "$SQL" ] || { echo "!!! $SQL 不存在或为空"; exit 1; }
     echo "=== parquet.sql: $(grep -c '^INSERT OVERWRITE' "$SQL") INSERT 语句, $(wc -c <"$SQL") 字节 ==="
     exec "$SPARK_HOME/bin/spark-sql" \
@@ -90,20 +102,17 @@ data:
       --conf spark.kubernetes.executor.podTemplateFile=/opt/spark/podtemplate/executor.yaml \
       --conf spark.kubernetes.executor.podTemplateContainerName=spark-kubernetes-executor \
       --conf spark.kubernetes.executor.deleteOnTermination=true \
-      --conf spark.driver.extraClassPath=/s3jars/* \
-      --conf spark.executor.extraClassPath=/s3jars/* \
-      --conf spark.hadoop.fs.defaultFS=s3a://db-course \
-      --conf spark.hadoop.fs.s3a.endpoint=http://s3.bbt.sspu.edu.cn \
-      --conf spark.hadoop.fs.s3a.path.style.access=true \
-      --conf spark.hadoop.fs.s3a.connection.ssl.enabled=false \
-      --conf spark.hadoop.fs.s3a.aws.credentials.provider=org.apache.hadoop.fs.s3a.SimpleAWSCredentialsProvider \
-      --conf spark.hadoop.fs.s3a.access.key=dbcourse \
-      --conf spark.hadoop.fs.s3a.secret.key=dbcourse \
-      --conf spark.hadoop.fs.s3a.impl=org.apache.hadoop.fs.s3a.S3AFileSystem \
-      --conf spark.hadoop.fs.s3a.multiobjectdelete.enable=false \
-      --conf spark.hadoop.mapreduce.outputcommitter.factory.scheme.s3a=org.apache.hadoop.fs.s3a.commit.S3ACommitterFactory \
-      --conf spark.hadoop.fs.s3a.committer.name=magic \
-      --conf spark.hadoop.fs.s3a.committer.magic.enabled=true \
+      # 输入输出都在 NFS PVC 上（file:///data），**不再碰 S3**：小文件 PUT 的吞吐封顶
+      # （实测 ~1.5 文件/秒）是当初的瓶颈，反过来读 23,360 个 CSV 同样不划算。
+      # 整套 s3a conf（endpoint/凭据/magic committer/multiobjectdelete）随之删掉 ——
+      # 本地文件系统不需要 commit 协议，写就是写。
+      --conf spark.hadoop.fs.defaultFS=file:/// \
+      # executors 也得挂这块 PVC：SQL 里是 file:///data/…，executor 打不开就是
+      # NoSuchFileException。走 spark.kubernetes.executor.volumes.* 加挂，而不是改共享的
+      # spark-pod-templates/executor.yaml（那份模板别的批作业也在用，动它影响面更大）。
+      --conf spark.kubernetes.executor.volumes.persistentVolumeClaim.datasetpvc.mount.path=/data \
+      --conf spark.kubernetes.executor.volumes.persistentVolumeClaim.datasetpvc.mount.readOnly=false \
+      --conf spark.kubernetes.executor.volumes.persistentVolumeClaim.datasetpvc.options.claimName=offline-dataset-nfs \
       --conf spark.sql.session.timeZone=UTC \
       --conf spark.sql.catalogImplementation=inmemory \
       --conf spark.sql.warehouse.dir=/tmp/warehouse \
@@ -163,86 +172,41 @@ spec:
               mountPath: /opt/sparkdist
             - name: s3conf
               mountPath: /tmp/s3conf
-        # s3a jar（hadoop-aws 必须 3.3.4，见文件头注释）
-        - name: s3-aws-jars
+        # driver 侧的准备：写 log4j2 配置 + 确认 SQL 在位。SQL 本体由 finalize 按合并后的
+        # manifest 渲染在数据集根目录（/data/parquet.sql），随 PVC 挂进来，不再从 S3 取。
+        - name: prep
           image: apache/hadoop:3.3.6
+          # 写这卷的容器必须钉同一个 uid（守卫测试静态检查）：数据集 PVC 跨作业共享，
+          # 谁先建目录谁定属主，换个 uid 就是 Permission denied。
+          securityContext:
+            runAsUser: 0
+            runAsGroup: 0
           command:
             - sh
             - -c
             - |
               set -e
-              NEXUS=http://repo.bbt.sspu.edu.cn/repository/maven-public
-              mkdir -p /s3jars /tmp/s3cli
-              cat > /tmp/s3cli/core-site.xml <<XML
-              <?xml version="1.0"?>
-              <configuration>
-                <property><name>fs.s3a.endpoint</name><value>http://s3.bbt.sspu.edu.cn</value></property>
-                <property><name>fs.s3a.path.style.access</name><value>true</value></property>
-                <property><name>fs.s3a.connection.ssl.enabled</name><value>false</value></property>
-                <property><name>fs.s3a.access.key</name><value>${S3_ACCESS_KEY}</value></property>
-                <property><name>fs.s3a.secret.key</name><value>${S3_SECRET_KEY}</value></property>
-              </configuration>
-              XML
-              export HADOOP_CLASSPATH=/opt/hadoop/share/hadoop/tools/lib/*
-              # 这个镜像里的 java 是 **1.8.0_212**：不认识 cgroup，`hadoop fs` 的 JVM
-              # 按节点物理内存给自己开 30 GiB 堆（初始 2 GiB），而容器上限只有 1–4 GiB
-              # —— 传小文件侥幸没事、传大文件必被 OOMKilled(137)。把堆钉死：
-              #   HADOOP_CLIENT_OPTS="-Xmx512m -XX:+PrintFlagsFinal" → MaxHeapSize=512 MiB
-              # 实测记录见 offline-dataset-gen.yaml 文件头。
-              export HADOOP_CLIENT_OPTS="-Xms256m -Xmx1024m"
-              hadoop --config /tmp/s3cli fs -copyToLocal -f s3a://db-course/jars/hadoop-aws-3.3.4.jar /s3jars/ \
-                || curl -fsSkL -o /s3jars/hadoop-aws-3.3.4.jar "$NEXUS/org/apache/hadoop/hadoop-aws/3.3.4/hadoop-aws-3.3.4.jar"
-              hadoop --config /tmp/s3cli fs -copyToLocal -f s3a://db-course/jars/aws-java-sdk-bundle-1.12.262.jar /s3jars/ \
-                || curl -fsSkL -o /s3jars/aws-java-sdk-bundle-1.12.262.jar "$NEXUS/com/amazonaws/aws-java-sdk-bundle/1.12.262/aws-java-sdk-bundle-1.12.262.jar"
-              chmod 0644 /s3jars/*.jar
-              ls -l /s3jars
-          env:
-            - name: S3_ACCESS_KEY
-              valueFrom: { secretKeyRef: { name: db-course-secrets, key: s3-access-key } }
-            - name: S3_SECRET_KEY
-              valueFrom: { secretKeyRef: { name: db-course-secrets, key: s3-secret-key } }
-          volumeMounts:
-            - name: s3-jars
-              mountPath: /s3jars
-        # 要转换的 SQL（由 generate-dataset.js 随数据集一起放在 S3 根目录）
-        - name: fetch-sql
-          image: apache/hadoop:3.3.6
-          # spark-s3-conf 用 ${env.S3_ACCESS_KEY} 取凭据：容器必须提供这两个变量，
-          # 否则 hadoop --config /tmp/s3conf 一上来就是 403 Forbidden。
-          env:
-            - name: S3_ACCESS_KEY
-              valueFrom: { secretKeyRef: { name: db-course-secrets, key: s3-access-key } }
-            - name: S3_SECRET_KEY
-              valueFrom: { secretKeyRef: { name: db-course-secrets, key: s3-secret-key } }
-            - name: S3_ROOT
-              value: "s3a://db-course/datasets/dining-user-behavior/v1/seed=42"
-          command:
-            - sh
-            - -c
-            - |
-              set -e
-              export HADOOP_CLASSPATH=/opt/hadoop/share/hadoop/tools/lib/*
-              # 这个镜像里的 java 是 **1.8.0_212**：不认识 cgroup，`hadoop fs` 的 JVM
-              # 按节点物理内存给自己开 30 GiB 堆（初始 2 GiB），而容器上限只有 1–4 GiB
-              # —— 传小文件侥幸没事、传大文件必被 OOMKilled(137)。把堆钉死：
-              #   HADOOP_CLIENT_OPTS="-Xmx512m -XX:+PrintFlagsFinal" → MaxHeapSize=512 MiB
-              # 实测记录见 offline-dataset-gen.yaml 文件头。
-              export HADOOP_CLIENT_OPTS="-Xms256m -Xmx1024m"
-              S3="hadoop --config /tmp/s3conf fs"
-              $S3 -copyToLocal -f "$S3_ROOT/parquet.sql" /app/parquet.sql
               # 自己的 log4j2 配置：集群默认 appender 会往 Kafka 写。
               # 注意 `HH:mm:ss` 的小写 mm 才是分钟：写成 `HH:MM:ss` 会印出**月份**，
               # driver 日志的"分钟"于是恒等于 11，读日志时没法判断先后（踩过一次）。
               printf 'rootLogger.level=WARN\nrootLogger.appenderRef.console.ref=ConsoleAppender\nappender.console.name=ConsoleAppender\nappender.console.type=CONSOLE\nappender.console.layout.type=PatternLayout\nappender.console.layout.pattern=%%d{yy/MM/dd HH:mm:ss} %%p %%c{1}: %%m%%n\n' > /app/spark-log4j2.properties
-              wc -l /app/parquet.sql
+              test -s /data/parquet.sql || { echo "!!! /data/parquet.sql 不存在 —— 先跑 offline-dataset-finalize"; exit 1; }
+              echo "parquet.sql: $(grep -c '^INSERT OVERWRITE' /data/parquet.sql) 条 INSERT, $(wc -c < /data/parquet.sql) 字节"
+              grep -m1 -o "file:///data[^']*" /data/parquet.sql \
+                || { echo "!! SQL 的 LOCATION 不是 file:///data —— finalize 的 --s3-root 没生效"; exit 1; }
           volumeMounts:
             - name: app
               mountPath: /app
-            - name: s3conf
-              mountPath: /tmp/s3conf
+            - name: data
+              mountPath: /data
+
       containers:
         - name: spark-sql
           image: harbor.bbt.sspu.edu.cn/dockerhub/library/eclipse-temurin:17-jre
+          # 同上：driver 要把 parquet/ 写进这块共享卷，uid 必须与生成/收尾/上传一致。
+          securityContext:
+            runAsUser: 0
+            runAsGroup: 0
           command: ["/bin/bash", "/opt/sparkctl/run-sql.sh"]
           env:
             - name: POD_IP
@@ -257,17 +221,13 @@ spec:
               value: "2g"
             - name: DRIVER_MEM
               value: "16g"
-            - name: HADOOP_CLASSPATH
-              value: "/s3jars/*:/opt/spark/jars/*"
           volumeMounts:
             - name: app
               mountPath: /app
-            - name: s3-jars
-              mountPath: /s3jars
+            - name: data
+              mountPath: /data
             - name: sparkdist
               mountPath: /opt/sparkdist
-            - name: s3conf
-              mountPath: /tmp/s3conf
             - name: podtemplates
               mountPath: /opt/spark/podtemplate
             - name: drvscripts
@@ -286,8 +246,9 @@ spec:
       volumes:
         - name: app
           emptyDir: {}
-        - name: s3-jars
-          emptyDir: {}
+        - name: data
+          persistentVolumeClaim:
+            claimName: offline-dataset-nfs
         - name: sparkdist
           emptyDir: {}
         - name: s3conf

@@ -1,0 +1,36 @@
+---
+# =============================================================================
+# 离线数据集的落点：一块 RWX 的 NFS PVC
+# =============================================================================
+# 为什么不是 S3：rustfs 在 NFS 上，**小文件 PUT 的聚合吞吐约 1.5 个/秒封顶**
+# （实测 8 路并发 0.89/秒、64 路 1.55/秒 —— 并发翻 8 倍只涨 1.7 倍，瓶颈在服务端
+# 每个对象的固定开销）。而 events 是「每天每分片一个文件」，64 分片 × 365 天
+# = 23,360 个文件，实测要 4 小时以上，把生成省下的时间全吃回去还倒亏。
+#
+# 改成 16 个 pod 直接写这块共享卷：写的是 2.75 MB 的文件本体，不是"每个文件一次
+# S3 往返"，开销从"每对象一次 HTTP+元数据"变成普通文件 I/O。于是整个"上传阶段"
+# **消失**（不存在了，不是变快），生成结束即数据就位。
+#
+# RWX 是硬要求：16 个 pod 同时挂同一块卷（各写自己的 part 文件，互不覆盖 ——
+# 进程自己 tmp+rename 原子落盘，这点本来就是为本地盘设计的，NFS 上一样成立）。
+#
+# 容量：gzip CSV ≈ 89 GB + Parquet 产物 ≈ 40 GB ⇒ 140 GB 上下。**每块 PVC 上限 200Gi**
+# （命名空间的 LimitRange 卡的，500Gi 会被 apiserver 直接拒），所以这里就请求到顶；
+# 真不够时再挂第二块（配额里还有 20Ti/50 块 claim）。
+# reclaimPolicy 是 Delete（nfs-client 这个 SC 的属性），所以**别删这块 PVC**。
+# =============================================================================
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: offline-dataset-nfs
+  namespace: advisor-bbt
+  labels:
+    app: data-generator
+    job: offline-dataset
+spec:
+  accessModes:
+    - ReadWriteMany
+  storageClassName: nfs-client
+  resources:
+    requests:
+      storage: 200Gi
