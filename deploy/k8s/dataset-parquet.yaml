@@ -107,6 +107,10 @@ data:
     # executors 也得挂这块 PVC：SQL 里是 file:///data/…，executor 打不开就是
     # NoSuchFileException。走 spark.kubernetes.executor.volumes.* 加挂，而不是改共享的
     # spark-pod-templates/executor.yaml（那份模板别的批作业也在用，动它影响面更大）。
+    # 还有 `fs.file.impl=RawLocalFileSystem`：写 file:// 时 Hadoop 默认走 ChecksumFileSystem，
+    # 每写一个 part 文件就多一个 `.part-xxxxx….parquet.crc`（实测 8,629 个 parquet 配
+    # 8,637 个 .crc、0.55 GB）。在 PVC 上只是噪音，但**会被打包上传到 Kaggle** —— 已发布的
+    # 那一版文件数因此从 8,629 涨到 17,266。本地文件系统本就有块级校验，这层是多余的。
     "$SPARK_HOME/bin/spark-sql" \
       --master k8s://https://kubernetes.default.svc \
       --deploy-mode client \
@@ -125,6 +129,7 @@ data:
       --conf spark.kubernetes.executor.volumes.persistentVolumeClaim.datasetpvc.mount.readOnly=false \
       --conf spark.kubernetes.executor.volumes.persistentVolumeClaim.datasetpvc.options.claimName=offline-dataset-nfs \
       --conf spark.sql.session.timeZone=UTC \
+      --conf spark.hadoop.fs.file.impl=org.apache.hadoop.fs.RawLocalFileSystem \
       --conf spark.sql.catalogImplementation=inmemory \
       --conf spark.sql.warehouse.dir=/tmp/warehouse \
       --conf "spark.hadoop.javax.jdo.option.ConnectionURL=jdbc:derby:;databaseName=/tmp/metastore_db;create=true" \

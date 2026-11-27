@@ -90,6 +90,17 @@ spec:
               # 只传 parquet/splits 的话，读者按 README 去找会发现目录不存在。
               cp -a "$SRC/splits" /work/ds/splits || true
               cp -a "$SRC/sample" /work/ds/sample || true
+              # ── 清掉 Hadoop 的 .crc 校验和旁文件 ──
+              # 写 file:// 时 ChecksumFileSystem 会给每个 part 文件配一个 `.xxx.parquet.crc`：
+              # 实测 8,629 个 parquet 配 8,637 个 .crc、0.55 GB。它们会被 tar 原样打进去，
+              # 于是已发布的那一版文件数从 8,629 变成 17,266 —— 读者列目录先看到一半是校验和。
+              # parquet 作业侧已改走 RawLocalFileSystem（不再产生），这里兜底的是别的写者
+              # 留下的、以及这次重传要清掉的历史遗留。
+              # 只删暂存副本，**不动 PVC 上的原文件**：那边留着一份校验和没有坏处，
+              # 而且删了会让后续本地读取每读一个文件就 warn 一次 "Could not find checksum"。
+              n=$(find /work/ds -name '*.crc' | wc -l)
+              find /work/ds -name '*.crc' -delete
+              echo "清掉 .crc 旁文件 $n 个"
               echo "--- 本地清单 ---"
               du -sh /work/ds/* 2>/dev/null
               echo "parquet 文件数: $(find /work/ds/parquet -name '*.parquet' | wc -l)"
@@ -179,7 +190,11 @@ spec:
               test -d parquet || { echo "!!! 没有 parquet/ 目录"; exit 1; }
               cnt=$(find parquet -name '*.parquet' | wc -l)
               [ "$cnt" -gt 0 ] || { echo "!!! parquet/ 里没有 .parquet 文件"; exit 1; }
-              echo "parquet 文件 $cnt 个，$(du -sh parquet | cut -f1)"
+              # 校验和旁文件一个都不许混进来：上一版就是这么把文件数从 8,629 涨到 17,266 的
+              # （stage 里已经删过一轮，这里再数一遍 —— 删漏了要当场停，不能靠"看日志里那行数字"）。
+              crc=$(find . -name '*.crc' | wc -l)
+              [ "$crc" = "0" ] || { echo "!!! 暂存目录里还有 $crc 个 .crc 校验和旁文件"; exit 1; }
+              echo "parquet 文件 $cnt 个，$(du -sh parquet | cut -f1)，.crc 0 个"
               test -f dataset-metadata.json || { echo "!!! 没有 dataset-metadata.json"; exit 1; }
               python3 -c "import json;m=json.load(open('dataset-metadata.json'));print('slug:',m['id']);print('title:',m['title'])"
 
