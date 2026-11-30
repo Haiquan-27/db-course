@@ -6,16 +6,15 @@ import java.time.format.DateTimeFormatter
 
 /**
  * Helper for writing one row into `t_job_run_stats` at the end of each Spark
- * job run. The table lives in the student's own crowd database
- * (`db_course_crowd_<id>`), reached via the `--mysql-url` argument passed to
- * each job.
+ * job run. The table lives in the analytics database (`db_course_analytics`),
+ * reached via the `--mysql-url` argument passed to each job.
  *
  * <p>The INSERT is wrapped in try/catch and logs only a warning on failure — a
  * missing or out-of-date `t_job_run_stats` table (e.g. on older student
  * databases that predate this feature) must NEVER cause the Spark job itself
  * to fail.
  *
- * <p>Column layout (see `db-course-crowd/src/test/resources/schema.sql`):
+ * <p>Column layout (see `deploy/helm/db-course/files/schema/analytics.sql`):
  * {{{
  * INSERT INTO t_job_run_stats
  *   (job_name, dt, input_rows, output_rows, target_store, duration_ms, summary_json)
@@ -39,8 +38,8 @@ object JobRunStatsWriter {
   /**
    * Insert one stats row. Always closes the supplied connection.
    *
-   * @param conn        JDBC connection to `db_course_crowd_<id>` (may be null → no-op)
-   * @param jobName     short job identifier, e.g. "CrowdComputeJob"
+   * @param conn        JDBC connection to `db_course_analytics` (may be null → no-op)
+   * @param jobName     short job identifier, e.g. "AdsBuildJob"
    * @param dt          partition date yyyyMMdd (may be null)
    * @param inputRows   rows read by the job (0 if N/A)
    * @param outputRows  rows written by the job (0 if N/A)
