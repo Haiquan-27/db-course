@@ -188,7 +188,7 @@ CREATE TABLE IF NOT EXISTS ads_board_meta (
 -- 这几张表与上面的 ADS 形成对照：ADS 是 Spark 批处理算出来的、T+1；
 -- 这几张是 Flink 消费 Kafka 时按**处理时间**窗口滚出来的，延迟以秒计。
 -- 注意是处理时间不是事件时间：源端 parallelism=1 且 Kafka 有空闲分区时，
--- 事件时间水位线会被冻住，窗口永远不触发（这个坑记在 docs/tutorial/03）。
+-- 事件时间水位线会被冻住，窗口永远不触发。
 CREATE TABLE IF NOT EXISTS t_rt_event_stats_daily (
   dt         DATE        NOT NULL,
   event_name VARCHAR(64) NOT NULL,

@@ -279,7 +279,7 @@ TBLPROPERTIES ('external.table.purge'='false');
 --
 -- 格式必须与 Flink sink 实际写出的格式一致：这里是 PARQUET，Flink 侧就必须是
 -- Parquet bulk sink。历史坑：表声明 PARQUET 而作业写的是 JSON 文本，查询直接
--- 报 "not a Parquet file"，而且是等到有人查这张表才暴露（见 docs/tutorial/03）。
+-- 报 "not a Parquet file"，而且是等到有人查这张表才暴露。
 -- 若集群上 Parquet bulk sink 仍不可用，退路是把这里改成
 --   ROW FORMAT SERDE 'org.apache.hadoop.hive.serde2.JsonSerDe'
 -- 并把 Flink 侧退回文本 sink —— 两边一起改，不允许只改一边。

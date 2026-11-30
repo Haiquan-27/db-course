@@ -53,7 +53,7 @@ import { emptyOption } from '../utils/charts'
  *
  * 特意把 error 与 note 分开：error 是"这次请求失败了"，note 是"请求成功了但
  * 这件事本身有话说"（例如实时层还没有数据 —— 那不是故障，是回放器没起）。
- * 混成一个的话，教学时没法区分"链路断了"和"这一层本来就没开"。
+ * 混成一个的话，就没法区分"链路断了"和"这一层本来就没开"。
  */
 const props = defineProps({
   title: { type: String, required: true },

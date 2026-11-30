@@ -14,7 +14,7 @@ const path = require('path');
  *
  * 为什么在内存里攒够一批再 writeSync：
  *   4.6M 条事件每条一次 write(2) 系统调用，光系统调用就够慢一截。
- *   攒到 1MB 或 200ms 落一次盘，写入吞吐提升一个数量级，而延迟对教学演示无影响。
+ *   攒到 1MB 或 200ms 落一次盘，写入吞吐提升一个数量级，而这点延迟对看板无影响。
  */
 class RollingNdjsonWriter {
   constructor({ dir, prefix = 'replay', rollBytes = 64 * 1024 * 1024, flushBytes = 1 << 20 }) {

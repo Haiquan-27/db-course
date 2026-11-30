@@ -187,7 +187,7 @@ function buildOrderIndex(header) {
  * extra_data 的键和类型必须与 DWD 批腿从 dwd_order 派生时一致（那边用
  * to_json(named_struct(...))，数值一律先 CAST 成 STRING）—— 不是为了去重
  * （去重按 event_id，批腿优先），而是为了让"同一条订单事件"在两腿里长得一样，
- * 教学时对比两份数据才不会莫名其妙。
+ * 对比两腿的数据时才不会莫名其妙。
  */
 function mapOrderRow(row, index) {
   const pick = (c) => {

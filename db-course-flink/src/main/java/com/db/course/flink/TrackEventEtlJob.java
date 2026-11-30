@@ -124,7 +124,7 @@ public class TrackEventEtlJob {
         //
         // 为什么用 forReflectRecord(Class) 而不是 forGenericRecord(Schema)：
         //   历史坑 —— GenericRecord 在 Flink 里没有 TypeInformation，会退化成 Kryo
-        //   序列化，作业一跑就炸（docs/tutorial/03 记着那次失败）。
+        //   序列化，作业一跑就炸。
         //   forReflectRecord 走 Avro 的 ReflectData 从 POJO 生成 schema，
         //   而 TrackEventRow 是一个合格的 Flink POJO（public 类 + public 无参构造 +
         //   public 字段），于是类型信息正常推导，不经过 Kryo。

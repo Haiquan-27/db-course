@@ -1,5 +1,5 @@
 #!/bin/bash
-# 部署/重建 db-course 到单一 namespace（单实例，无学生隔离层）。
+# 部署/重建 db-course 到单一 namespace（单实例）。
 #
 # 中间件与应用层放同一个 namespace，因此应用 ConfigMap 里的短服务名可直接解析。
 # 用法:

@@ -40,7 +40,7 @@ import java.util.Map;
  *   单条 Get 是 rowkey 点查，正常 1ms 量级；回放器把整条链路压在每秒几千条，
  *   同步点查撑得住，而异步版要自己管 连接池 + 结果顺序 + 超时，
  *   Flink 1.13 的 async I/O 还要额外的 AsyncWaitOperator，
- *   教学场景下复杂度换来的吞吐收益看不见。真到了点查成为瓶颈那天再换。
+ *   当前吞吐下复杂度换来的收益看不见。真到了点查成为瓶颈那天再换。
  *
  * 缓存：LinkedHashMap（accessOrder=true）+ 上限淘汰。
  *   维表是**静态**的（DimToHBaseJob 一次性灌完，作业运行期不再变），

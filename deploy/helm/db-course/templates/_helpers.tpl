@@ -1,5 +1,5 @@
 {{/*
-namespace: 单实例部署，直接用 release namespace（不再有 db-course-<id> 学生层）。
+namespace: 单实例部署，直接用 release namespace。
 */}}
 {{- define "db-course.namespace" -}}{{ .Release.Namespace }}{{- end -}}
 

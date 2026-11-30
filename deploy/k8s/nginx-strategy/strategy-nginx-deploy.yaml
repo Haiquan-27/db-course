@@ -101,7 +101,7 @@ data:
         resolver 10.45.0.10 valid=30s;
 
         # 单用户点查（Spark Thrift Server）单独给长超时 —— 其它端点毫秒级返回，
-        # 只有这条要扫一年的 DWD/DWS。两者的耗时差就是这门课的教学对比点。
+        # 只有这条要扫一年的 DWD/DWS。两者的耗时差就是快慢路径的对比点。
         location ~ ^/api/analytics/retention/user/ {
             proxy_pass http://$analytics_api;
             proxy_read_timeout 120s;

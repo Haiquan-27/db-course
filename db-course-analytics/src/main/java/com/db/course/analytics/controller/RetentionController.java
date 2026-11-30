@@ -89,7 +89,7 @@ public class RetentionController {
     /**
      * 逃生口：直接把一条 SELECT 交给 Spark SQL 执行。
      *
-     * <p>存在的理由是教学演示 —— 前面那些接口都是固定形状的，而这个能让人自己写查询
+     * <p>存在的理由是逃生口 —— 前面那些接口都是固定形状的，而这个能让人自己写查询
      * 去验证前面的数字是怎么来的。护栏（只读、库白名单 dws/ads/dwd、强制 LIMIT、
      * 查询超时）见 {@link SparkQueryService}，写操作会被 400 拒绝，理由写在响应里。
      *

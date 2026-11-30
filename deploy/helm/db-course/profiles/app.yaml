@@ -1,4 +1,4 @@
-# 应用层：单实例部署（无学生 <id> 隔离）。
+# 应用层：单实例部署。
 # 与 profiles/infra.yaml 一起用，两个 profile 可同时 apply：
 #   helm upgrade --install db-course . -n advisor-bbt \
 #     -f profiles/infra.yaml -f profiles/app.yaml --create-namespace
