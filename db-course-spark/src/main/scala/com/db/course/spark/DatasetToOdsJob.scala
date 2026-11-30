@@ -28,6 +28,8 @@ import org.apache.spark.sql.functions._
  *   3. S3 上用 magic committer + 关掉 multiobject delete
  *      （NFS 后端的 S3 网关上，默认 committer 的逐文件 rename 是纯 copy+delete，
  *       实测 245s → 45s；而 overwrite 时的批量删除会挂在 multi-object delete 上）
+ *      例外：**分区表**（只有 events）在写的时候临时退回经典 FileOutputCommitter ——
+ *      magic 属于 PathOutputCommitter 系，Spark 不允许它做动态分区覆盖（见 writeTable）。
  *
  * 对账：装完逐表 count(*) 必须等于 manifest.json 里 tables.<t>.rows，九张表都要过。
  *   这是这个作业唯一能自证"没装丢、没装重"的手段 —— 数据集本身有 0.3% 的事件是
@@ -250,9 +252,36 @@ object DatasetToOdsJob {
       else src.repartition(partCols.map(col): _*)
 
     reshaped.createOrReplaceTempView("__ods_source")
-    // INSERT 是**命令**，spark.sql() 调用时就已经执行完（不是惰性的 DataFrame），
-    // 所以这里不需要（也不能）从返回值里取行数 —— 行数由调用方 count 目标表来对账。
-    spark.sql(s"INSERT OVERWRITE TABLE $target $partitionClause SELECT $selectList FROM __ods_source")
+
+    // 分区表必须临时关掉 magic committer —— 这是 Spark 的硬限制，不是配置没调对：
+    //   spark.sql.sources.partitionOverwriteMode=dynamic 时，Spark 在执行 INSERT 前会
+    //   检查 committer 能不能"只覆盖有数据的那些分区"，而 PathOutputCommitter 系的
+    //   committer（magic / directory）不实现这个语义，直接抛
+    //     IOException: PathOutputCommitter does not support dynamicPartitionOverwrite
+    //   （实测撞在 ods.events 上，前面 8 张非分区表全部正常 —— 所以问题只在分区表）。
+    // → 分区表退回经典 FileOutputCommitter（Spark 默认的 SQLHadoopMapReduceCommitProtocol），
+    //   它支持动态覆盖。代价是提交阶段逐文件 rename = S3 上 copy+delete（非原子、更慢），
+    //   但 events 一个 dt 一个文件、30 天窗口才 30 个文件，可以接受；而"补一天的数据
+    //   不抹掉其余 364 天"是动态覆盖给的**语义**，不能为了提交速度丢掉。
+    // 非分区表（前面的 8 张，都是整表重写）继续用 magic。
+    val partitioned = partCols.nonEmpty
+    if (partitioned) {
+      spark.conf.set("spark.sql.sources.commitProtocolClass",
+        "org.apache.spark.sql.execution.datasources.SQLHadoopMapReduceCommitProtocol")
+      // 双保险：即使有哪条路径还会去问 S3ACommitterFactory，也别让它挑到 magic。
+      spark.sparkContext.hadoopConfiguration.set("fs.s3a.committer.name", "file")
+    }
+    try {
+      // INSERT 是**命令**，spark.sql() 调用时就已经执行完（不是惰性的 DataFrame），
+      // 所以这里不需要（也不能）从返回值里取行数 —— 行数由调用方 count 目标表来对账。
+      spark.sql(s"INSERT OVERWRITE TABLE $target $partitionClause SELECT $selectList FROM __ods_source")
+    } finally {
+      if (partitioned) {
+        spark.conf.set("spark.sql.sources.commitProtocolClass",
+          "org.apache.spark.internal.io.cloud.PathOutputCommitProtocol")
+        spark.sparkContext.hadoopConfiguration.set("fs.s3a.committer.name", "magic")
+      }
+    }
     ()
   }
 
