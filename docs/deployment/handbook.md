@@ -354,7 +354,8 @@ mkdocs serve     # 本地预览（源码在 docs/，配置 mkdocs.yml）
 |---|---|---|
 | Spark 的 driver / executor pod 一直 `Pending` 或 `FailedCreate` | driver 的 `requests/limits` 比值超过 namespace LimitRange（memory ≤ 4）；或 executor 的 `EXEC_CORES/EXEC_MEM` 对不上 pod 模板的 limits | `kubectl -n advisor-bbt describe pod <pod>` 看事件里的 `FailedCreate`；把资源对回 `run-stage.sh` 顶部注释与 `spark-batch-common.yaml` |
 | 整个节点上的 pod 被驱逐 | 回放器写日志的 `emptyDir` 撑满节点磁盘 | 日志文件应滚动 + `deletePolicy=immediate` 读完即删（见 `replayer.yaml`）。确认 emptyDir 有 `sizeLimit` |
-| api 容器 `CrashLoopBackOff`，日志里看不到任何应用代码，栈全是 `org.springframework.boot.loader.*` | Spring Boot 3.2.0 的嵌套 jar 读取 bug：条目数上万的 shaded jar（`hive-jdbc-standalone`）会算出负长度，`NegativeArraySizeException` 把 `JarLauncher` 打死 | 确认栈顶是 `ZipContent$Loader.<init>` + `NegativeArraySizeException`；根 pom 的 `spring-boot.version` 必须在 3.2.1 以上（现在钉 3.2.12）。**与 juli/apache-jsp 无关**——那个 provider 能正常实例化 |
+| api 容器 `CrashLoopBackOff`，日志里看不到任何应用代码，栈全是 `org.springframework.boot.loader.*` | Spring Boot 3.2.0 的嵌套 jar 读取 bug：条目数上万的 shaded jar（`hive-jdbc-standalone`，45244 条）会算出负长度，`NegativeArraySizeException` 打死 `JarLauncher` | 确认栈顶是 `ZipContent$Loader.<init>` + `NegativeArraySizeException`；根 pom 的 `spring-boot.version` 必须在 3.2.1 以上（现在钉 3.2.12） |
+| api 容器 `CrashLoopBackOff`，栈里有 `TomcatEmbeddedContext.deferredLoadOnStartup`，`ClassCastException: org.apache.jasper.servlet.JspServlet cannot be cast to jakarta.servlet.Servlet` | 同一个 shaded jar 的第二层：里面的 `org.apache.jasper.servlet.JspServlet` 是 javax 编译的，Tomcat 10 是 Jakarta EE 9；Boot 的 `shouldRegisterJspServlet()` 只看"类在不在 classpath 上"，于是把它当 JSP servlet 注册 | `application.yml` 里 `server.servlet.jsp.registered=false`（本服务没有 JSP）。**这一层只有把 loader bug 修掉之后才看得到**——3.2.0 时 JVM 根本活不到 Tomcat 启动 |
 | 拉镜像失败 `ImagePullBackOff` | 镜像没推成功或 tag 写错 | `kubectl -n advisor-bbt describe pod` 看事件；确认 `harbor.bbt.sspu.edu.cn/sspu/` 下有对应 tag |
 
 ### 8.2 数据相关

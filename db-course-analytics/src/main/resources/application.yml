@@ -1,5 +1,30 @@
 server:
   port: 8081
+  servlet:
+    jsp:
+      # 这个服务只吐 JSON，一个 JSP 都没有，但**必须**显式关掉 JSP servlet 注册。
+      #
+      # 原因在 hive-jdbc 那一侧：`hive-jdbc-standalone` 是把 HiveServer2 整条栈 shade 进
+      # 去的单 jar，里面带着一套 javax 时代的 web 栈（org.apache.jasper.* / javax.servlet.* /
+      # jetty）。Boot 决定要不要注册 JSP servlet 的判据是「类在不在 classpath 上」：
+      #
+      #   AbstractServletWebServerFactory.shouldRegisterJspServlet()
+      #     = jsp.registered && ClassUtils.isPresent(jsp.className, classLoader)
+      #
+      # shaded jar 里正好有 org.apache.jasper.servlet.JspServlet，于是 Boot 把它当成 JSP
+      # servlet 注册进 Tomcat 10。而 Tomcat 10 是 Jakarta EE 9：那个类继承的是
+      # javax.servlet.http.HttpServlet，不是 jakarta.servlet.Servlet，
+      # 启动时 StandardWrapper.loadServlet 直接
+      #
+      #   ClassCastException: org.apache.jasper.servlet.JspServlet cannot be cast to
+      #                       jakarta.servlet.Servlet
+      #
+      # 把容器打死（栈顶是 TomcatEmbeddedContext.deferredLoadOnStartup，看不到任何应用代码）。
+      #
+      # 关掉这个开关是最贴切的表述——本服务没有 JSP；同时也避免了去改造那个 shaded jar。
+      # 这与 Boot 3.2.0 的嵌套 jar bug 是两件事：那个 bug 在 3.2.12 修掉之后（见根 pom），
+      # Tomcat 才终于能起，然后立刻撞上这一个。
+      registered: false
 
 spring:
   profiles:
