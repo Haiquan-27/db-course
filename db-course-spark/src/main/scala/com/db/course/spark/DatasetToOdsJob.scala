@@ -40,6 +40,9 @@ import org.apache.spark.sql.functions._
  *   只装几张表： … --tables users,orders
  *   只装一段事件： … --tables events --dt-from 2026-11-01 --dt-to 2026-11-25
  *   只看计划不写： … --dry-run
+ *
+ * `--dataset-root` 写本地目录就行（`/data`），不带 scheme 的会被补成 `file://`：
+ * 集群的默认 FS 是 s3a，裸路径会指到 S3 上的同名目录（见 withLocalScheme）。
  */
 object DatasetToOdsJob {
 
@@ -52,7 +55,7 @@ object DatasetToOdsJob {
 
   def main(args: Array[String]): Unit = {
     val a = parseArgs(args)
-    val datasetRoot   = a.getOrElse("--dataset-root", "/data")
+    val datasetRoot   = withLocalScheme(a.getOrElse("--dataset-root", "/data"))
     val parquetSubdir = a.getOrElse("--parquet-subdir", "parquet")
     val manifestPath  = a.getOrElse("--manifest", s"$datasetRoot/manifest.json")
     val odsDb         = a.getOrElse("--ods-db", "ods")
@@ -78,7 +81,7 @@ object DatasetToOdsJob {
     val mysqlPass = a.getOrElse("--mysql-password", "root")
     val jobStartMs = System.currentTimeMillis()
 
-    val expectedRows = readManifestRows(manifestPath)
+    val manifest = readManifest(manifestPath)
 
     val spark = SparkSession.builder()
       .appName("DatasetToOdsJob")
@@ -112,12 +115,14 @@ object DatasetToOdsJob {
       tables.foreach { t =>
         val srcPath = s"$datasetRoot/$parquetSubdir/$t"
         val target  = s"$odsDb.$t"
-        val expected = expectedRows.getOrElse(t,
-          throw new IllegalArgumentException(
-            s"manifest.json 里没有 tables.$t.rows —— 对账无依据，拒绝盲装"))
 
-        // 用路径自己解析 FS：数据集在本地 PVC（file://），数仓在 s3a。
-        // 不能图省事用默认 FS —— 集群里 fs.defaultFS 是 s3a，拿它去找 /data 会找不到。
+        // 路径必须带 scheme，且这里**救不了**：cluster 的 driver 配置里
+        // spark.hadoop.fs.defaultFS=s3a://db-course（见 spark-stage-job.yaml.tmpl 的
+        // spark-submit），而 Hadoop 对不带 scheme 的路径一律按默认 FS 解析
+        //   ⇒ new Path("/data/parquet/users") 会变成 s3a://db-course/data/parquet/users，
+        //     exists() 永远 false，报"源目录不存在（PVC 挂上了吗？）" —— 而 PVC 其实
+        //     挂得好好的，人去查挂载只会白查一轮。所以 --dataset-root 在 main 里
+        //     就被 withLocalScheme 补成 file://（见那里的注释）。
         val srcFs = new Path(srcPath).getFileSystem(spark.sparkContext.hadoopConfiguration)
         if (!srcFs.exists(new Path(srcPath))) {
           throw new IllegalArgumentException(s"源目录不存在: $srcPath（PVC 挂上了吗？）")
@@ -134,6 +139,10 @@ object DatasetToOdsJob {
         require(cols.nonEmpty, s"$target 不存在或没有列 —— hive-ddl.sql 跑过了吗？")
         val partCols = cols.filter(_.isPartition).map(_.name)
         val dataCols = cols.filterNot(_.isPartition).map(_.name)
+
+        // 期望行数：没给 dt 窗口就是 manifest 的全量 rows；给了窗口（此时只有分区表
+        // events 会真的被裁）就用窗口内各文件的 rows 之和 —— 见 expectedRowsFor。
+        val expected = expectedRowsFor(manifest, t, partCols, dtFrom, dtTo)
 
         val raw = spark.read.parquet(srcPath)
         // 源里分区列叫 event_date，目标里叫 dt（和下游各层统一）。
@@ -153,7 +162,8 @@ object DatasetToOdsJob {
         println(s"[DatasetToOdsJob]   目标   $target（${dataCols.length} 数据列" +
           (if (partCols.nonEmpty) s" + 分区 ${partCols.mkString(",")}" else "") + "）")
         println(s"[DatasetToOdsJob]   计划   ${plan.describe}")
-        println(s"[DatasetToOdsJob]   期望   $expected 行（manifest.json）")
+        println(s"[DatasetToOdsJob]   期望   $expected 行（manifest.json" +
+          (if (partCols.contains("dt") && (dtFrom.nonEmpty || dtTo.nonEmpty)) "，dt 窗口内" else "，全量") + "）")
 
         if (dryRun) {
           results += TableResult(t, expected, -1L, plan.describe, None)
@@ -260,27 +270,83 @@ object DatasetToOdsJob {
     }
   }
 
+  /**
+   * 给本地路径补 `file://`。
+   *
+   * driver 的 `fs.defaultFS` 是 `s3a://db-course`，Hadoop 对**不带 scheme**的路径
+   * 一律按默认 FS 解析 —— `/data/parquet/users` 会变成
+   * `s3a://db-course/data/parquet/users`。只补 `--dataset-root` 一处就够了：源目录、
+   * 默认 manifest 路径都是从它拼出来的。
+   *
+   * 带 scheme 的照样放行（`file:///data`、`s3a://…` 都能直接用）。
+   */
+  private def withLocalScheme(p: String): String =
+    if (p.contains("://")) p else "file://" + p
+
   // ---------------------------------------------------------------------------
   // 对账
   // ---------------------------------------------------------------------------
   /**
-   * 读 manifest.json 的 tables.<t>.rows。文件 ~6 MB，直接整棵读进来即可
+   * 读 manifest.json 整棵树。文件 ~6 MB，直接整棵读进来即可
    * （里面逐文件的 sha256 只占空间，不参与判断）。
+   *
+   * 用的是**新建的** Configuration（不是 Spark 那个），所以这里的相对路径按
+   * 默认的 file:/// 解析。仍然给 manifestPath 补 file://（见 withLocalScheme），
+   * 免得哪天有人把它改成带 scheme 之外的写法时行为又跟着默认 FS 变。
    */
-  private def readManifestRows(path: String): Map[String, Long] = {
+  private def readManifest(path: String): JsonNode = {
     val p = new Path(path)
     val fs = p.getFileSystem(new org.apache.hadoop.conf.Configuration())
     require(fs.exists(p), s"找不到 manifest: $path —— 对账是这个作业的核心，没有它就别装")
     val in = fs.open(p)
     try {
       val root: JsonNode = new ObjectMapper().readTree(in)
-      val tables = root.path("tables")
-      require(!tables.isMissingNode, s"$path 里没有 tables 节点，格式变了？")
-      import scala.jdk.CollectionConverters._
-      tables.fields().asScala.map { e =>
-        e.getKey -> e.getValue.path("rows").asLong(-1L)
-      }.toMap.filter(_._2 >= 0)
+      require(!root.path("tables").isMissingNode, s"$path 里没有 tables 节点，格式变了？")
+      root
     } finally in.close()
+  }
+
+  /** 从文件名里抠日期：`events/dt=2025-11-26/part-00.csv.gz`。 */
+  private val DAY_IN_PATH = """dt=(\d{4}-\d{2}-\d{2})""".r
+
+  /**
+   * 这张表在本次装载范围内**应该**有多少行。
+   *
+   * 不分区 / 没给窗口 → manifest 的全量 `tables.<t>.rows`。
+   * 分区表（只有 events）+ 给了 dt 窗口 → manifest 里**窗口内**各文件的 rows 之和。
+   *
+   * 为什么必须按窗口对账：把窗口内的 days 装载后拿全量 total 去比，差额恒等于
+   * "窗口外那些天"，于是所有写入都对、却在对账收尾时 sys.exit(1) —— 一个只在
+   * 最后一秒炸的假失败。之前脚本注释里写的"events 差值是预期内的，不是失败"
+   * 本身就是错的：代码会把它当失败并退出 1。
+   *
+   * 日期是 ISO（yyyy-MM-dd），字典序即时间序，所以直接字符串比较。
+   */
+  private def expectedRowsFor(manifest: JsonNode, table: String,
+                              partCols: Array[String],
+                              dtFrom: String, dtTo: String): Long = {
+    val node = manifest.path("tables").path(table)
+    require(!node.isMissingNode, s"manifest.json 里没有 tables.$table —— 对账无依据，拒绝盲装")
+    val total = node.path("rows").asLong(-1L)
+    require(total >= 0, s"manifest.json 里没有 tables.$table.rows —— 对账无依据，拒绝盲装")
+
+    val windowed = partCols.contains("dt") && (dtFrom.nonEmpty || dtTo.nonEmpty)
+    if (!windowed) total
+    else {
+      import scala.jdk.CollectionConverters._
+      val byDay = scala.collection.mutable.Map.empty[String, Long]
+      node.path("files").elements().asScala.foreach { f =>
+        DAY_IN_PATH.findFirstMatchIn(f.path("path").asText("")).foreach { m =>
+          val d = m.group(1)
+          if ((dtFrom.isEmpty || d >= dtFrom) && (dtTo.isEmpty || d <= dtTo))
+            byDay(d) = byDay.getOrElse(d, 0L) + f.path("rows").asLong(0L)
+        }
+      }
+      require(byDay.nonEmpty,
+        s"manifest.json 的 tables.$table.files 里没有 dt=yyyy-MM-dd 形式的路径，" +
+          s"没法按窗口对账 —— 要么给全量窗口，要么改这里的解析规则；不要静默放过")
+      byDay.values.sum
+    }
   }
 
   private case class TableResult(table: String, expected: Long, actual: Long,

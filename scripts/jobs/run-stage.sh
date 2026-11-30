@@ -6,9 +6,13 @@
 #                                 [--no-wait] [-- ARGS...]
 #
 #   bash scripts/jobs/run-stage.sh dwd-build --dt-from today-30 --dt-to today-1
-#   bash scripts/jobs/run-stage.sh dataset-to-ods --dt-from 2025-11-26 --dt-to 2026-11-25
+#   bash scripts/jobs/run-stage.sh dataset-to-ods --extra '--dt-from 2026-10-27 --dt-to 2026-11-25'
 #   bash scripts/jobs/run-stage.sh ads-to-mysql --dry-run          # 只看会写什么
 #   bash scripts/jobs/run-stage.sh ads-build --extra '--tables overview,funnel'
+#
+# 第二行要留意：`dataset-to-ods` 的 ARGS 里没有 @DT@，所以 `--dt-from/--dt-to` 对它
+# **静默无效**，要限窗口只能走 `--extra`。传错的表现不是报错，是安静地装了整份 71GB
+# （脚本会打一行提醒，见下面的 DT_GIVEN）。
 #
 # ---------------------------------------------------------------------------
 # 这张表就是"哪个作业吃什么参数、给多少资源"的全部
@@ -39,11 +43,11 @@ usage() { sed -n '2,20p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 1; }
 STAGE="$1"; shift
 
 DT_FROM="today-1"; DT_TO="today-1"
-DRY_RUN="0"; WAIT="1"; EXTRA=""
+DRY_RUN="0"; WAIT="1"; EXTRA=""; DT_GIVEN="0"
 while [ $# -gt 0 ]; do
   case "$1" in
-    --dt-from) DT_FROM="$2"; shift 2 ;;
-    --dt-to)   DT_TO="$2";   shift 2 ;;
+    --dt-from) DT_FROM="$2"; DT_GIVEN="1"; shift 2 ;;
+    --dt-to)   DT_TO="$2";   DT_GIVEN="1"; shift 2 ;;
     --dry-run) DRY_RUN="1";  shift ;;
     --no-wait) WAIT="0";     shift ;;
     --extra)   EXTRA="$2";   shift 2 ;;
@@ -111,7 +115,13 @@ case "$STAGE" in
     DRIVER_REQ_CPU=4; DRIVER_REQ_MEM=6Gi; DRIVER_LIM_MEM=12Gi
     DATASET_PVC=1; S3A_COMMITTER=magic; PACKAGES=""
     ARGS="--dataset-root /data --target-file-mb 256"
-    # dt 窗口只对 events（唯一的分区表）有意义；不显式给就整份装。
+    # 没有 @DT@ —— 这一条 stage 默认整份装载，且**不会**因为命令行给了窗口就变小
+    # （传了也无效，脚本会打提醒）。理由：ODS 是数据集的镜像，末尾要对 manifest 的
+    # 行数；只有 events 是分区表，窗口从 dwd-build 起才有意义。
+    # 想只装一段（首次打通链路、省掉 64GB 的 events）：
+    #   --extra '--dt-from 2026-10-27 --dt-to 2026-11-25'
+    # 对账是**按窗口**的：events 的期望行数取 manifest 里窗口内各文件的 rows 之和
+    # （只有 events 是分区表），所以窗口装载照样能对平、作业退 0。
     ;;
   id-map)
     JOB_CLASS=com.db.course.spark.IdMapBuildJob
@@ -173,6 +183,17 @@ ARGS="${ARGS//@DT@/--dt-from $DT_FROM --dt-to $DT_TO}"
 # 它到底会不会退出 —— 这种需要想的地方就是将来出错的地方。
 if [ -n "$EXTRA" ]; then ARGS="$ARGS $EXTRA"; fi
 if [ "$DRY_RUN" = "1" ]; then ARGS="$ARGS --dry-run"; fi
+
+# 提醒：这个 stage 的 ARGS 里没有 @DT@，命令行给的窗口被丢掉了。
+# 为什么值得单独喊一声：`dataset-to-ods` 就是这样（它整份装载数据集，只有 ods.events
+# 分区，窗口从 dwd-build 起才起作用）。而 `run-all.sh --dt-from today-30 --dt-to today-1`
+# 会把窗口转发给每一个 stage —— docs 里的例子也是这么写的。用户以为跑了 30 天，
+# 实际 ODS 装了整份 71GB，而且**不会报任何错**。属于本仓最讨厌的那类"安静地做了别的事"。
+if [ "$DT_GIVEN" = "1" ] && [[ "$ARGS" != *"--dt-from"* ]]; then
+  echo "!! $STAGE 不吃 --dt-from/--dt-to（ARGS 里没有 @DT@），你给的 $DT_FROM .. $DT_TO 已被丢弃。"
+  echo "!! 该 stage 会按自己的默认范围跑（dataset-to-ods 就是整份数据集）。"
+  echo "!! 要限窗口请用 --extra '--dt-from ... --dt-to ...'。"
+fi
 
 JOB_NAME="spark-$(printf '%s' "$STAGE" | tr '_' '-')"
 

@@ -289,7 +289,7 @@ spec:
                 s3a://db-course/jars/db-course-spark-1.0.0.jar /app/job.jar
               # 日志配置：默认的 log4j2.properties 只往 stderr 打 WARN 以上，
               # 集群上排障时看不到"在读哪个路径、剩下多少分区"，等于盲跑。
-              printf 'rootLogger.level=INFO\nrootLogger.appenderRef.console.ref=ConsoleAppender\nappender.console.name=ConsoleAppender\nappender.console.type=CONSOLE\nappender.console.layout.type=PatternLayout\nappender.console.layout.pattern=%%d{yy/MM/dd HH:MM:ss} %%p %%c{1}: %%m%%n\n' > /app/spark-log4j2.properties
+              printf 'rootLogger.level=INFO\nrootLogger.appenderRef.console.ref=ConsoleAppender\nappender.console.name=ConsoleAppender\nappender.console.type=CONSOLE\nappender.console.layout.type=PatternLayout\nappender.console.layout.pattern=%%d{yy/MM/dd HH:mm:ss} %%p %%c{1}: %%m%%n\n' > /app/spark-log4j2.properties
           volumeMounts:
             - name: app
               mountPath: /app
