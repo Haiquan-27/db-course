@@ -60,32 +60,37 @@
           Hive JDBC: the client for the Spark Thrift Server, which is where per-user
           point queries are computed. This is the *slow path* on purpose — it is what
           the "pre-aggregate what you can, compute the rest on demand" story rests on.
-          Exclusions mirror the ones the project already applies elsewhere to keep
-          Hive's transitive servlet/log4j/hadoop copies from fighting Spring Boot.
+
+          必须是 standalone classifier —— 普通 hive-jdbc 的 pom 会把**整个 HiveServer2
+          服务端栈**拖进来（hive-service / hive-llap / hadoop-yarn / jetty 9.3.20 …，
+          实测 356 个 jar）。这对一个只会开 socket 说 Thrift 的客户端毫无用处，而且
+          其中 apache-jsp-9.3.20.jar 的 META-INF/services 里注册了一个
+          org.apache.juli.logging.Log 的 provider（org.eclipse.jetty.apache.jsp.JuliLog），
+          Tomcat 启动时 LogFactory 会去加载它：
+              ServiceConfigurationError: … JuliLog could not be instantiated
+            → NoClassDefFoundError: Could not initialize class …LogFactory
+            → tomcatServletWebServerFactory 建不出来 → 容器 CrashLoopBackOff。
+          这个故障的表现离原因很远（报的是 Tomcat 起不来，根因是一个 JSP 桥接 jar），
+          所以别改回普通版本；要加排除也要先确认 apache-jsp 不在 classpath 上。
+
+          standalone 是官方提供的 shaded 单 jar，自身实例化这些类、不再依赖谁；
+          下面的 *:* 排除只是把它的 pom 依赖声明一并切掉（否则 Maven 仍会解析并
+          下载那一串 transitive —— 只排除具体坐标就得维护一份永远追不全的名单）。
         -->
         <dependency>
             <groupId>org.apache.hive</groupId>
             <artifactId>hive-jdbc</artifactId>
+            <classifier>standalone</classifier>
+            <!-- 版本必须显式写：根 pom 的 dependencyManagement 管的是
+                 groupId:artifactId:type:classifier 这个四元组，带上 standalone 之后
+                 就和被管理的那条对不上了 —— 少了这行报的是
+                 "'dependencies.dependency.version' … is missing"，看起来像"忘了写版本"，
+                 实际是 classifier 让它脱离了版本管理。 -->
+            <version>${hive.version}</version>
             <exclusions>
                 <exclusion>
-                    <groupId>javax.servlet</groupId>
-                    <artifactId>servlet-api</artifactId>
-                </exclusion>
-                <exclusion>
-                    <groupId>javax.servlet</groupId>
-                    <artifactId>javax.servlet-api</artifactId>
-                </exclusion>
-                <exclusion>
-                    <groupId>org.slf4j</groupId>
-                    <artifactId>slf4j-log4j12</artifactId>
-                </exclusion>
-                <exclusion>
-                    <groupId>log4j</groupId>
-                    <artifactId>log4j</artifactId>
-                </exclusion>
-                <exclusion>
-                    <groupId>org.eclipse.jetty.aggregate</groupId>
-                    <artifactId>jetty-all</artifactId>
+                    <groupId>*</groupId>
+                    <artifactId>*</artifactId>
                 </exclusion>
             </exclusions>
         </dependency>
