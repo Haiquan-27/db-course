@@ -153,7 +153,8 @@ case "$STAGE" in
     DEADLINE=21600
     EXEC_INSTANCES=12; EXEC_CORES=4; EXEC_MEM=8g; EXEC_OVERHEAD=8g; DRIVER_MEM=8g
     DRIVER_REQ_CPU=4; DRIVER_REQ_MEM=6Gi; DRIVER_LIM_MEM=12Gi
-    DATASET_PVC=0; S3A_COMMITTER=magic; PACKAGES=""
+    # 不用 magic：dwd 全是按 dt 分区的表，magic 不支持动态分区覆盖（见 SparkSupport.session 的注释）。
+    DATASET_PVC=0; S3A_COMMITTER=""; PACKAGES=""
     ARGS="@DT@ --ods-db ods --dwd-db dwd"
     ;;
   dws-build)
@@ -161,7 +162,8 @@ case "$STAGE" in
     DEADLINE=14400
     EXEC_INSTANCES=10; EXEC_CORES=4; EXEC_MEM=8g; EXEC_OVERHEAD=6g; DRIVER_MEM=8g
     DRIVER_REQ_CPU=4; DRIVER_REQ_MEM=6Gi; DRIVER_LIM_MEM=12Gi
-    DATASET_PVC=0; S3A_COMMITTER=magic; PACKAGES=""
+    # 同上：dws 也是分区表，走 Spark 默认 committer。
+    DATASET_PVC=0; S3A_COMMITTER=""; PACKAGES=""
     ARGS="@DT@ --dwd-db dwd --dws-db dws"
     ;;
   ads-build)
@@ -169,7 +171,8 @@ case "$STAGE" in
     DEADLINE=10800
     EXEC_INSTANCES=8; EXEC_CORES=4; EXEC_MEM=8g; EXEC_OVERHEAD=4g; DRIVER_MEM=8g
     DRIVER_REQ_CPU=4; DRIVER_REQ_MEM=6Gi; DRIVER_LIM_MEM=12Gi
-    DATASET_PVC=0; S3A_COMMITTER=magic; PACKAGES=""
+    # 同上：ads 也是分区表，走 Spark 默认 committer。
+    DATASET_PVC=0; S3A_COMMITTER=""; PACKAGES=""
     ARGS="@DT@ --dws-db dws --dwd-db dwd --ads-db ads"
     ;;
   ads-to-mysql)

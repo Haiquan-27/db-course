@@ -112,6 +112,12 @@ data:
     #   rustfs 实测可用）。
     # S3A_COMMITTER=directory：把暂存目录放在目标桶里，提交时仍是一次 copy ——
     #   只省掉中间那一轮，比 magic 保守。
+    #
+    # ⚠️ magic 不能用于"按 dt 分区的表"：它属于 PathOutputCommitter 系，
+    #   Spark 的 partitionOverwriteMode=dynamic 和它互斥，写分区表时直接抛
+    #     IOException: PathOutputCommitter does not support dynamicPartitionOverwrite
+    #   所以 dwd/dws/ads 三个 stage 都传空（走上面的经典 committer）；
+    #   只有 dataset-to-ods（非分区大表）和 id-map（单表快照）用 magic。
     COMMITTER_ARGS=()
     case "${S3A_COMMITTER:-}" in
       magic|directory)

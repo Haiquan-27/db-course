@@ -59,10 +59,18 @@ object SparkSupport {
    *  - partitionOverwriteMode=dynamic：INSERT OVERWRITE **只覆盖本次写到的分区**。
    *    默认的 static 语义是"覆盖整张表" —— 跑单日补数会把 364 天全删掉。
    *  - convertMetastoreOrc=true：让 ORC 外表走 Spark 自己的 datasource 写入路径。
-   *    它为 false 时退回 Hive 的 committer，下面那套 S3A committer 配置全部失效。
-   *  - S3A magic committer：这台 S3 网关（rustfs，数据盘是 NFS）上，默认 committer
-   *    的"逐文件 rename"实际是服务端 COPY+DELETE 真拷（记忆 s3a-magic-committer：
-   *    实测 245s → 45s）。magic 提交用最终 key 完成 multipart，没有 copy。
+   *    它为 false 时退回 Hive 的 committer，S3A 那套配置全部失效。
+   *  - **不配 S3A magic committer（和 dataset-to-ods 相反）**：DWD/DWS/ADS 写的
+   *    全是按 dt 分区的表，而 magic 属于 PathOutputCommitter 系 —— Spark 的
+   *    partitionOverwriteMode=dynamic 与它互斥，执行 INSERT 前就抛
+   *      IOException: PathOutputCommitter does not support dynamicPartitionOverwrite
+   *    2026-11-30 实测：dwd-build 在 dwd_event 上必炸。这里用 Spark 默认的
+   *    SQLHadoopMapReduceCommitProtocol + FileOutputCommitter（它支持动态覆盖）。
+   *    代价是提交阶段的逐文件 rename 在 rustfs 上是服务端 copy+delete，比 magic
+   *    的 245s→45s 慢；但这一层输出是聚合后的小数据集，而"补一天不抹掉其余 364 天"
+   *    的语义更重要。ODS 那层（dataset-to-ods）是非分区大表，用自己的 session
+   *    继续走 magic；它唯一的分区表 events 在那一层单独退回经典 committer
+   *    （见 DatasetToOdsJob.writeTable）。
    *  - multiobjectdelete.enable=false：该网关的批量删除接口会回 503 SlowDown
    *    （记忆 rustfs-s3-slowdown-bulk-delete），overwrite 的大目录会挂住。
    */
@@ -77,12 +85,6 @@ object SparkSupport {
       .config("hive.exec.dynamic.partition.mode", "nonstrict")
       .config("spark.sql.sources.partitionOverwriteMode", "dynamic")
       .config("spark.sql.hive.convertMetastoreOrc", "true")
-      .config("spark.hadoop.fs.s3a.committer.name", "magic")
-      .config("spark.hadoop.fs.s3a.committer.magic.enabled", "true")
-      .config("spark.sql.sources.commitProtocolClass",
-              "org.apache.spark.internal.io.cloud.PathOutputCommitProtocol")
-      .config("spark.hadoop.mapreduce.outputcommitter.factory.scheme.s3a",
-              "org.apache.hadoop.fs.s3a.commit.S3ACommitterFactory")
       .config("spark.hadoop.fs.s3a.multiobjectdelete.enable", "false")
       .getOrCreate()
 
