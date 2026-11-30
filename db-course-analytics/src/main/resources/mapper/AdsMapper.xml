@@ -1,0 +1,202 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<!--
+  =============================================================================
+  ADS 汇总层 + 实时层的读取语句（快路径）
+  =============================================================================
+  这些表全部由 Spark 批处理（AdsBuildJob → AdsToMySQLJob）提前算好，
+  或由 Flink 实时写入。刻意没有任何 JOIN、没有聚合 —— 聚合已经在 Spark 里做完了，
+  这里再算一遍等于把"毫秒级"这个卖点自己丢掉。前端的每个"快速"页面都来自这里。
+
+  列名一律显式列出，理由见 AdsMapper 的类注释。
+
+  `rank` 必须加反引号：MySQL 8.0 把 RANK 列入保留字（窗口函数），裸写直接语法错误。
+-->
+<mapper namespace="com.db.course.analytics.mapper.AdsMapper">
+
+    <!-- ================= 总览 ================= -->
+
+    <select id="selectOverview" resultType="com.db.course.analytics.model.OverviewDaily">
+        SELECT dt, pv, sessions, dau, new_users, order_users, order_cnt,
+               pay_users, pay_cnt, gmv, arpu, aov, refund_cnt
+        FROM ads_overview_daily
+        WHERE dt BETWEEN #{from} AND #{to}
+        ORDER BY dt
+    </select>
+
+    <select id="selectLatestOverview" resultType="com.db.course.analytics.model.OverviewDaily">
+        SELECT dt, pv, sessions, dau, new_users, order_users, order_cnt,
+               pay_users, pay_cnt, gmv, arpu, aov, refund_cnt
+        FROM ads_overview_daily
+        ORDER BY dt DESC
+        LIMIT 1
+    </select>
+
+    <!-- ================= 事件分析 ================= -->
+
+    <select id="selectEventDaily" resultType="com.db.course.analytics.model.EventDaily">
+        SELECT dt, event_name, pv, uv, device_uv, sessions, events_per_user
+        FROM ads_event_daily
+        WHERE dt BETWEEN #{from} AND #{to}
+        <if test="eventName != null and eventName != ''">
+            AND event_name = #{eventName}
+        </if>
+        ORDER BY dt, event_name
+    </select>
+
+    <select id="selectEventNames" resultType="java.lang.String">
+        SELECT DISTINCT event_name
+        FROM ads_event_daily
+        WHERE dt BETWEEN #{from} AND #{to}
+        ORDER BY event_name
+    </select>
+
+    <!-- ================= 漏斗分析 ================= -->
+
+    <!--
+      按 step_no 升序：users 沿这个顺序单调不增（链式交集已在 ADS 算好）。
+      前端拿到的就是可以直接画漏斗的顺序，不需要自己排。
+    -->
+    <select id="selectFunnel" resultType="com.db.course.analytics.model.FunnelStep">
+        SELECT dt, window_days, step_no, step_name, users, step_rate, overall_rate
+        FROM ads_funnel_daily
+        WHERE dt BETWEEN #{from} AND #{to}
+          AND window_days = #{windowDays}
+        ORDER BY dt, step_no
+    </select>
+
+    <select id="selectFunnelWindows" resultType="java.lang.Integer">
+        SELECT DISTINCT window_days FROM ads_funnel_daily ORDER BY window_days
+    </select>
+
+    <!-- ================= 分布分析 ================= -->
+
+    <select id="selectDimensions" resultType="com.db.course.analytics.model.DimensionMeta">
+        SELECT subject, dimension, dimension_cn, bucket_unit, remark
+        FROM ads_dimension_meta
+        <if test="subject != null and subject != ''">
+            WHERE subject = #{subject}
+        </if>
+        ORDER BY subject, dimension
+    </select>
+
+    <!--
+      锚定区间内最新的 dt（见 AdsMapper 的注释）：窗口口径是一个跨日快照，不是趋势。
+      用 = (SELECT MAX(dt) ...) 而不是 ORDER BY dt DESC LIMIT N —— MySQL 里
+      "先按 dt 排再截断"会在 bucket_order 上重新排序，等于白排一次还要靠
+      LIMIT 猜行数；子查询直接锁定那一天，永远返回一整套区间。
+    -->
+    <select id="selectDistribution" resultType="com.db.course.analytics.model.DistributionBucket">
+        SELECT dt, window_days, subject, dimension, dimension_cn,
+               bucket, bucket_order, users, ratio
+        FROM ads_distribution
+        WHERE window_days = #{windowDays}
+          AND subject = #{subject}
+          AND dimension = #{dimension}
+          AND dt = (
+              SELECT MAX(dt) FROM ads_distribution
+              WHERE dt BETWEEN #{from} AND #{to}
+                AND window_days = #{windowDays}
+                AND subject = #{subject}
+                AND dimension = #{dimension}
+          )
+        ORDER BY bucket_order
+    </select>
+
+    <select id="selectDistributionWindows" resultType="java.lang.Integer">
+        SELECT DISTINCT window_days FROM ads_distribution ORDER BY window_days
+    </select>
+
+    <!-- ================= 排行榜 ================= -->
+
+    <select id="selectBoards" resultType="com.db.course.analytics.model.BoardMeta">
+        SELECT board, board_cn, metric_unit, sort_desc
+        FROM ads_board_meta
+        ORDER BY board
+    </select>
+
+    <select id="selectLeaderboard" resultType="com.db.course.analytics.model.LeaderboardRow">
+        SELECT dt, period, board, board_cn, dim_key, dim_name,
+               metric_value, metric_unit, `rank`, prev_rank, rank_delta
+        FROM ads_leaderboard
+        WHERE dt = #{dt}
+          AND period = #{period}
+          AND board = #{board}
+        ORDER BY `rank`
+        LIMIT #{topN}
+    </select>
+
+    <select id="selectLatestLeaderboardDt" resultType="java.time.LocalDate">
+        SELECT MAX(dt) FROM ads_leaderboard
+        WHERE period = #{period} AND board = #{board}
+    </select>
+
+    <select id="selectLeaderboardDates" resultType="java.time.LocalDate">
+        SELECT DISTINCT dt FROM ads_leaderboard
+        WHERE period = #{period} AND board = #{board}
+        ORDER BY dt DESC
+        LIMIT #{limit}
+    </select>
+
+    <!-- ================= 留存分析 ================= -->
+
+    <select id="selectRetentionCohort" resultType="com.db.course.analytics.model.RetentionCohort">
+        SELECT cohort_date, day_n, cohort_size, retained_users, retention_rate
+        FROM ads_retention_cohort
+        WHERE cohort_date BETWEEN #{from} AND #{to}
+          AND day_n &lt;= #{maxDayN}
+        ORDER BY cohort_date, day_n
+    </select>
+
+    <select id="selectRetentionDays" resultType="java.lang.Integer">
+        SELECT DISTINCT day_n FROM ads_retention_cohort ORDER BY day_n
+    </select>
+
+    <!-- ================= 点击热力 ================= -->
+
+    <select id="selectClickGrid" resultType="com.db.course.analytics.model.ClickGridCell">
+        SELECT dt, placement, grid_x, grid_y, grid_size, clicks, users
+        FROM ads_click_grid
+        WHERE dt = (SELECT MAX(dt) FROM ads_click_grid WHERE dt BETWEEN #{from} AND #{to})
+        <if test="placement != null and placement != ''">
+            AND placement = #{placement}
+        </if>
+        ORDER BY placement, grid_y, grid_x
+    </select>
+
+    <select id="selectPlacements" resultType="java.lang.String">
+        SELECT DISTINCT placement
+        FROM ads_click_grid
+        WHERE dt = (SELECT MAX(dt) FROM ads_click_grid WHERE dt BETWEEN #{from} AND #{to})
+        ORDER BY placement
+    </select>
+
+    <!-- ================= 实时层 ================= -->
+
+    <select id="selectLatestRealtimeDt" resultType="java.time.LocalDate">
+        SELECT MAX(dt) FROM t_rt_event_stats_daily
+    </select>
+
+    <select id="selectRealtimeDaily" resultType="com.db.course.analytics.model.RealtimeEventStat">
+        SELECT dt, NULL AS hour_of_day, event_name, cnt
+        FROM t_rt_event_stats_daily
+        WHERE dt = #{dt}
+        ORDER BY cnt DESC
+    </select>
+
+    <select id="selectRealtimeHourly" resultType="com.db.course.analytics.model.RealtimeEventStat">
+        SELECT dt, hour_of_day, event_name, cnt
+        FROM t_rt_event_stats_hourly
+        WHERE dt = #{dt}
+        ORDER BY hour_of_day, event_name
+    </select>
+
+    <select id="selectOnlineDevices" resultType="com.db.course.analytics.model.OnlineDevicePoint">
+        SELECT dt, minute_of_day, online_uv
+        FROM t_rt_online_devices
+        WHERE dt = #{dt}
+        ORDER BY minute_of_day
+    </select>
+
+</mapper>

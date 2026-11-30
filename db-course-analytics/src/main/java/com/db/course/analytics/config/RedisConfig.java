@@ -26,7 +26,11 @@ public class RedisConfig {
 
     /**
      * RedisTemplate with Jackson JSON serializer for general-purpose caching.
-     * Used by CrowdCacheService for storing complex objects like crowd export data.
+     *
+     * <p>Note that {@code AnalyticsCacheService} deliberately does <em>not</em> use this bean:
+     * it keeps its own plain-string template and ObjectMapper so that cached values stay
+     * free of {@code activateDefaultTyping} class metadata. This one stays available for
+     * callers that genuinely need to store arbitrary Java objects.
      */
     @Bean
     public RedisTemplate<String, Object> redisTemplate(RedisConnectionFactory connectionFactory) {

@@ -33,5 +33,6 @@ analytics:
     jdbc-url: ""
     query-timeout-seconds: 5
     max-rows: 100
+    max-concurrent: 1
   cache:
     ttl-seconds: 60

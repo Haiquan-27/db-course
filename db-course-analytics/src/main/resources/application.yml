@@ -46,6 +46,9 @@ analytics:
     # (a partition predicate) rather than a bigger timeout.
     query-timeout-seconds: ${SPARK_QUERY_TIMEOUT:60}
     max-rows: ${SPARK_MAX_ROWS:1000}
+    # 同时最多几个 Spark 查询。STS 上的每个查询都是一个真作业；不限并发的话
+    # 一个页面刷几次就能把它排满。超出就排队（可见），打挂是不可见的。
+    max-concurrent: ${SPARK_MAX_CONCURRENT:4}
   cache:
     ttl-seconds: ${ADS_CACHE_TTL:300}
 
