@@ -1,9 +1,9 @@
 # 自行部署与打包（进阶 · 可选）
 
 !!! abstract "本页定位"
-    标准教学下，集群环境已由教师预置、镜像由 CI 直出，普通同学**跟着[教学实验](../tutorial/01-overview.md)走即可**。
-    本页给**有余力自己部署、打包、运维**的同学参考：Helm chart 结构、存储基座、建表 hook、打包与镜像、
-    作业提交、本地单机路径、以及排障清单。读之前请先读[教学指南](../TEACHING_GUIDE.md)第 1~3 节。
+    集群环境通常已预置、镜像由 CI 直出，日常只需跑作业与查数——那部分见[数据流全景](../architecture/data-flow.md)。
+    本页面向**从零部署、打包、运维**：Helm chart 结构、存储基座、建表 hook、打包与镜像、
+    作业提交、本地单机路径、以及排障清单。
 
 ---
 
@@ -15,7 +15,7 @@
 | `helm` | v3+ | 装 chart |
 | `kubeconfig` | 指向 BBT 集群（Rancher `bbt.sspu.edu.cn`） | 文件通常叫 `teacher.yaml` / `student.yaml` |
 | 镜像仓库凭据 | `harbor.bbt.sspu.edu.cn/sspu` | 拉 `analytics-api` / `analytics-frontend` / `dataset-replayer` 等镜像 |
-| JDK 21 | `java-1.21.0-openjdk` | **Spring Boot 应用**（analytics-api）构建 |
+| JDK 17 | `java-17-openjdk` | **Spring Boot 应用**（analytics-api）构建 |
 | JDK 8 | `java-1.8.0-openjdk` | **大数据作业**（Spark / Flink）构建 |
 
 ```bash

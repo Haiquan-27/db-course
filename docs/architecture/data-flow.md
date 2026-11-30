@@ -1,7 +1,7 @@
 # 数据流全景
 
-这一页讲整套系统**怎么搭、数据怎么流、每个决定为什么这么定**。想看动手步骤去
-[教学实验](../tutorial/01-overview.md)，想看部署细节去 [部署手册](../deployment/handbook.md)。
+这一页讲整套系统**怎么搭、数据怎么流、每个决定为什么这么定**。部署与作业提交细节见
+[部署手册](../deployment/handbook.md)。
 
 ## 全景图
 
@@ -260,8 +260,8 @@ metastore），对外 `spark-thrift-svc:10000`，`analytics-api` 通过 `SPARK_J
 - 没写 `LIMIT` 会被服务端补上
 - 写操作、多语句、注释一律拒绝
 
-这是教学演示口径：STS 默认是关的（`profiles/app.yaml` 的 `app.sparkThrift.enabled`），
-讲到"点查 vs 预聚合"那一节才开。
+STS 默认是关的（`profiles/app.yaml` 的 `app.sparkThrift.enabled` 为 `false`），
+需要单用户点查时才打开。
 
 ## 前端：7 个分析页面
 
@@ -324,8 +324,7 @@ spark / flink 的作业本身**不部署成常驻服务**：批作业由 `script
 实时腿补当天的增量。
 
 **批处理不由调度平台驱动** —— 作业走手工脚本 `scripts/jobs/run-all.sh` /
-`run-stage.sh`。这是有意的：教学场景下"点一下跑一层、看一层的结果"比"等一个 DAG 到点触发"有用得多，
-出问题时也少一层要排查的间接。
+`run-stage.sh`。这是有意的：链路顺序必须显式可见、失败即停，出问题时也少一层要排查的间接。
 
 ## 监控
 

@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-A teaching-oriented big data experiment platform: **用户行为分析平台**. It starts from a public
+A big data analytics platform: **用户行为分析平台**. It starts from a public
 Kaggle dataset (365 days, 1.69 billion events) and drives it all the way to analytics dashboards —
 采集 → 消息队列 → 流式 ETL → 数仓分层 → 服务化 → 可视化.
 
@@ -20,7 +20,7 @@ Two legs converge on one ODS:
   with **HBase id-mapping** (`dim:id_map` backfills anonymous `user_id`, then dim tables enrich) →
   Parquet `ods.track_stream` + MySQL realtime tables + Redis counters.
 
-The teaching spine is the **fast/slow path split**: statistics *not* tied to a specific user are
+The core design is the **fast/slow path split**: statistics *not* tied to a specific user are
 pre-aggregated by Spark into MySQL (plus a Redis cache) ⇒ milliseconds; queries about *one* user go
 through **Spark Thrift Server** against Hive `dws`/`dwd` on demand ⇒ seconds. Overall freshness is T+1.
 
