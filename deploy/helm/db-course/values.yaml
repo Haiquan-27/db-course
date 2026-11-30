@@ -43,6 +43,7 @@ image:
   spark: apache/spark:3.5.0                  # 完整引用 (dockerhub/aliyun)
   flink: harbor.bbt.sspu.edu.cn/sspu/flink-hadoop:1.12.7   # 完整引用 (自定义 hadoop 镜像)
   hive: apache/hive:3.1.3                    # 自带 hadoop-aws/aws-sdk，可直接读 s3a
+  hadoop: apache/hadoop:3.3.6                 # 只当"从 S3 取文件"的 init 容器用（spark-thrift）
 
 # ===== 公用层组件 (profiles/infra.yaml 启用) =====
 # 注: 批处理不再由 DolphinScheduler 调度，作业走手工脚本 (见 scripts/jobs/)。
