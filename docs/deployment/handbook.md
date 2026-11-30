@@ -222,6 +222,20 @@ kubectl logs -n advisor-bbt -l app=flink-submit --tail=100
     `dim:*` 维表（盖属性列）。**表不存在时每条事件都走空查** —— 不报错，只是 `user_id_mapped`
     全空、富化列全是 null。所以顺序是：`id-map`、`dim-to-hbase` 先跑完，再 `kubectl apply` 这个 Job。
 
+!!! warning "改过作业代码之后，`kubectl apply` 不会换掉正在跑的那个作业"
+    提交 Job 是一次性的：`kubectl apply` 到已存在的 Job 只是 no-op，而 session 集群里
+    那个**旧作业还在跑**（用的是旧 jar 的代码）。重新上线要走三步：
+
+    ```bash
+    kubectl delete job -n advisor-bbt flink-track-etl-submit --ignore-not-found
+    kubectl apply -f deploy/k8s/flink/flink-track-etl.yaml   # initContainer 从 S3 取新 jar
+    # 旧作业先停：Flink Web UI（flink-jobmanager:8081）里 Cancel，
+    # 或 kubectl exec 进 jobmanager 用 flink cancel <jobId>
+    ```
+
+    顺序上先 cancel 再提交更好：否则两版作业会同时写到同一批 sink
+    （MySQL 的 `t_rt_*` 是 upsert 会互相覆盖，Redis 计数会双算，Parquet 会出两份文件）。
+
 ### 6.3 实时腿上线：一个不能换的顺序
 
 链路是 `回放器写日志 → Flume TAILDIR → Kafka track-raw → Flink → Parquet / MySQL / Redis`。
