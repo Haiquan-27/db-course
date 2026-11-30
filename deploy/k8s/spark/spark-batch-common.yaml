@@ -224,6 +224,14 @@ data:
       || curl -fsSkL -o /s3jars/hadoop-aws-3.3.4.jar "$NEXUS/org/apache/hadoop/hadoop-aws/3.3.4/hadoop-aws-3.3.4.jar"
     hadoop --config /tmp/s3cli fs -copyToLocal -f s3a://db-course/jars/aws-java-sdk-bundle-1.12.262.jar /s3jars/ \
       || curl -fsSkL -o /s3jars/aws-java-sdk-bundle-1.12.262.jar "$NEXUS/com/amazonaws/aws-java-sdk-bundle/1.12.262/aws-java-sdk-bundle-1.12.262.jar"
+    # Spark 侧的 S3A committer 桥接类（org.apache.spark.internal.io.cloud.PathOutputCommitProtocol）。
+    # 官方 Spark 发行包里**没有**它（是独立发布的 spark-hadoop-cloud 模块），缺了的表现是
+    # 写数据时 `ClassNotFoundException: ...PathOutputCommitProtocol` —— 而读/计算全部正常，
+    # 所以只在第一个写到 s3a 的 stage 上炸。Hadoop 侧的 org.apache.hadoop.fs.s3a.commit.*
+    # 已经在 hadoop-aws 里，不需要额外的 hadoop-cloud-storage（那个 jar 其实是空的）。
+    # 版本必须与发行版一致（3.5.9），CI 里不会带它，所以单独放在 S3 的 jars/ 前缀里。
+    hadoop --config /tmp/s3cli fs -copyToLocal -f s3a://db-course/jars/spark-hadoop-cloud_2.13-3.5.9.jar /s3jars/ \
+      || curl -fsSkL -o /s3jars/spark-hadoop-cloud_2.13-3.5.9.jar "$NEXUS/org/apache/spark/spark-hadoop-cloud_2.13/3.5.9/spark-hadoop-cloud_2.13-3.5.9.jar"
     chmod 0644 /s3jars/*.jar
     ls -l /s3jars
 ---
