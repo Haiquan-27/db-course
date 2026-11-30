@@ -9,10 +9,14 @@
 # 合在一个 pod 里是因为它们中间的那份日志是 emptyDir（本地卷），
 # 跨 pod 挂不上；顺带也让"采集"这件事和"生产"这块拼图贴在一起看得见。
 #
-# 为什么日志要轮转、Flume 要 deletePolicy=immediate：
+# 为什么日志要轮转、Flume 要 deletePolicy=immediate、还要一个 log-gc 兜底：
 #   实测一个回放日约 2.6 GB / 约 2000 万行（563 B/行）。不删的话 emptyDir 会把
 #   节点磁盘撑满 —— 而 emptyDir 撑满的后果是**整个节点**上的 pod 被驱逐，
 #   不是这一个 pod 出问题。轮转 + 读完即删把占用钳在一个文件的大小上。
+#   deletePolicy=immediate 管的是"读完的 .log"；管不到两种残留：容器被
+#   SIGKILL 时正在写的 .tmp（永不 rename、永不删，循环回放会越积越多），
+#   以及 sink 卡住时堆积的 .log。第三种容器 log-gc（见 files/log-gc/log-gc.js）
+#   按 Flume 位点做确定性回收，两种残留一起兜住。
 #
 # 为什么挂的是 PVC 而不是先拷一份到 S3：
 #   数据集是 8,629 个小 parquet/csv 文件。走 S3 网关是按"每对象一次往返"计费，
@@ -77,6 +81,17 @@ data:
 
     a1.sources.r1.channels = c1
     a1.sinks.k1.channel = c1
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: replayer-log-gc
+  namespace: {{ include "db-course.namespace" . }}
+  labels:
+    app: replayer
+data:
+  log-gc.js: |
+{{ .Files.Get "files/log-gc/log-gc.js" | indent 4 }}
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -170,6 +185,34 @@ spec:
             limits:
               cpu: "1"
               memory: 2Gi
+        # ---------------- 3/3 日志回收 ----------------
+        # 见 files/log-gc/log-gc.js 与文件头。用同一个回放器镜像（里面就是 node），
+        # 只读 Flume 的位点文件、只删"确定读完"或"确定没人写"的文件。
+        - name: log-gc
+          image: {{ .Values.image.registry }}/{{ .Values.image.replayer }}:{{ .Values.image.tag }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["node", "/opt/gc/log-gc.js"]
+          env:
+            - name: LOG_DIR
+              value: /var/log/db-course/track
+            - name: POS_FILE
+              value: /opt/flume/checkpoint/taildir_position.json
+          volumeMounts:
+            - name: track-logs
+              mountPath: /var/log/db-course/track
+            - name: flume-checkpoint
+              mountPath: /opt/flume/checkpoint
+              readOnly: true
+            - name: log-gc
+              mountPath: /opt/gc
+              readOnly: true
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 200m
+              memory: 128Mi
       volumes:
         - name: dataset
           persistentVolumeClaim:
@@ -177,10 +220,15 @@ spec:
         # 回放器和 Flume 之间那份日志：本地卷，和 pod 同生共死。
         # 大小上限显式给：不设的话 emptyDir 默认吃满节点磁盘，
         # 而节点磁盘满会驱逐同节点上所有 pod（包括 MySQL）。
-        # 64MB/文件 × 几个在途文件 + Flume 的缓冲，给 1Gi 富余充足。
+        # 正常稳态只要 ≤128MB（一个在途 .log + 一个在写的 .tmp）；2Gi 是给
+        # "sink 卡住 + 正在补读"这种瞬时堆积留的余量 —— 2026-11-30 实测 1Gi
+        # 曾在重放期间被击穿并驱逐 pod，所以上限抬高、同时由 log-gc 兜底回收。
         - name: track-logs
           emptyDir:
-            sizeLimit: 1Gi
+            sizeLimit: 2Gi
+        - name: log-gc
+          configMap:
+            name: replayer-log-gc
         # TAILDIR 的位点（inode + offset）。
         # 它必须活得比**单个日志文件**久：日志读完即删（deletePolicy=immediate），
         # 位点若跟着删，Flume 进程重启后会从 0 重读还没滚走的那份 ⇒ 重复投递。
