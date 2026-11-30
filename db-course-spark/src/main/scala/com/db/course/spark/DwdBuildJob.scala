@@ -539,6 +539,9 @@ object DwdBuildJob {
     c.spark.sql(s"""
       INSERT OVERWRITE TABLE ${c.t("dwd_order")} PARTITION (dt)
       SELECT
+        -- order_id 是表的第一列，按位置写入，少写它整条 INSERT 就是 24 列对 25 列，
+        -- Spark 会在**分析期**直接拒掉：INSERT_COLUMN_ARITY_MISMATCH.NOT_ENOUGH_DATA_COLUMNS。
+        o.order_id,
         -- 订单里也存在 user_id 为空的行（设备下单、账号未绑定）。规则与事件完全相同：
         -- 按 device_id 从 dwd_id_map 补回，补不回来保持 NULL。
         -- 补回之后，漏斗的第 4/5 步才能覆盖这部分下单。
