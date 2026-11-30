@@ -58,24 +58,22 @@
 
         <!--
           Hive JDBC: the client for the Spark Thrift Server, which is where per-user
-          point queries are computed. This is the *slow path* on purpose — it is what
-          the "pre-aggregate what you can, compute the rest on demand" story rests on.
+          point queries are computed. These are the queries that cannot be answered
+          from the pre-aggregated MySQL tables.
 
           必须是 standalone classifier —— 普通 hive-jdbc 的 pom 会把**整个 HiveServer2
           服务端栈**拖进来（hive-service / hive-llap / hadoop-yarn / jetty 9.3.20 …，
-          实测 356 个 jar）。这对一个只会开 socket 说 Thrift 的客户端毫无用处，而且
-          其中 apache-jsp-9.3.20.jar 的 META-INF/services 里注册了一个
-          org.apache.juli.logging.Log 的 provider（org.eclipse.jetty.apache.jsp.JuliLog），
-          Tomcat 启动时 LogFactory 会去加载它：
-              ServiceConfigurationError: … JuliLog could not be instantiated
-            → NoClassDefFoundError: Could not initialize class …LogFactory
-            → tomcatServletWebServerFactory 建不出来 → 容器 CrashLoopBackOff。
-          这个故障的表现离原因很远（报的是 Tomcat 起不来，根因是一个 JSP 桥接 jar），
-          所以别改回普通版本；要加排除也要先确认 apache-jsp 不在 classpath 上。
+          实测 356 个 jar）。这对一个只会开 socket 说 Thrift 的客户端毫无用处。
 
-          standalone 是官方提供的 shaded 单 jar，自身实例化这些类、不再依赖谁；
-          下面的 *:* 排除只是把它的 pom 依赖声明一并切掉（否则 Maven 仍会解析并
-          下载那一串 transitive —— 只排除具体坐标就得维护一份永远追不全的名单）。
+          这里原先还写着"apache-jsp 注册的 org.apache.juli.logging.Log provider 会让
+          Tomcat 起不来"——那不是原因。实测那个 provider 能正常实例化（standalone 自带
+          jetty-util，JuliLog 拿得到它要的类），真正打死容器的是 Spring Boot 3.2.0 的
+          嵌套 jar 读取 bug，见根 pom 里 spring-boot.version 的注释。留下这段是为了
+          别再有人顺着"juli provider"这条线再查一遍。
+
+          standalone 是官方提供的 shaded 单 jar；下面的 *:* 排除只是把它的 pom 依赖
+          声明一并切掉（否则 Maven 仍会解析并下载那一串 transitive —— 只排除具体坐标
+          就得维护一份永远追不全的名单）。
         -->
         <dependency>
             <groupId>org.apache.hive</groupId>
