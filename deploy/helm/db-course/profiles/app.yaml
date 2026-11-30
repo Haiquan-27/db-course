@@ -13,10 +13,10 @@ app:
   # ---- 应用 ----
   analyticsApi:       {enabled: true}
   analyticsFrontend:  {enabled: true}
-  # 回放器默认关：它是个常驻生产者，只在讲"实时腿"那一节开。
+  # 回放器默认关：它是个常驻生产者，需要实时数据时开启。
   # 开启后由 dataset-replayer 容器写日志、Flume sidecar 采集进 Kafka track-raw。
   replayer:       {enabled: false}
   # Spark Thrift Server 默认关：它要为单用户点查常驻一个 Spark 驱动，
-  # 内存占用不小，讲课到"点查 vs 预聚合"那一节再开。
+  # 内存占用不小，需要单用户点查时开启。
   sparkThrift:    {enabled: false}
 infra: {}

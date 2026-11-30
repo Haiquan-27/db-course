@@ -17,8 +17,8 @@ import java.util.List;
  *
  * 这两张表是"实时"这一侧的落点：Flink 每 5 分钟把窗口计数 upsert 进来，
  * 前端看板查它们就能看到"今天各类事件正在长"。
- * 与之对照的 ads_event_daily 是 Spark 次日算出来的 T+1 口径，
- * 两者**故意并存**：一个快而粗，一个慢而准，课上的对比点就在这里。
+ * ads_event_daily 则是 Spark 次日算出来的 T+1 口径 —— 两者口径不同，
+ * 同一个页面上对不齐是正常的。
  *
  * ON DUPLICATE KEY UPDATE 是累加（cnt = cnt + VALUES(cnt)），不是覆盖：
  * 每个窗口的结果是"这一窗新增了多少条"，多窗累加才是当日总数；

@@ -64,8 +64,6 @@ data:
     proxy_set_header X-Forwarded-Proto $scheme;
 
     # 注意：analytics-api 已收成单实例 (helm prod profile)，nginx 不做后端分流。
-    # 点餐平台（api.dine / track / dine 三个 server_name）与实时模拟器（/generator/）
-    # 已随 System A 一起删除 —— 见 docs/architecture/data-flow.md。
 
     # ===== 分析平台 API =====
     server {
@@ -79,7 +77,7 @@ data:
         set $analytics_api analytics-api-svc.bigdata-infra-mxk.svc.sspu.local:8081;
 
         # 单用户点查走 Spark Thrift Server，一条查询要扫一年的 DWD/DWS，
-        # 天然是秒级（对照：预聚合端点毫秒级）。超时给足，别的端点不给。
+        # 耗时天然是秒级。超时给足，别的端点不给。
         location /api/analytics/retention/user/ {
             proxy_pass http://$analytics_api;
             proxy_read_timeout 120s;
@@ -100,8 +98,7 @@ data:
         set $analytics_api analytics-api-svc.bigdata-infra-mxk.svc.sspu.local:8081;
         resolver 10.45.0.10 valid=30s;
 
-        # 单用户点查（Spark Thrift Server）单独给长超时 —— 其它端点毫秒级返回，
-        # 只有这条要扫一年的 DWD/DWS。两者的耗时差就是快慢路径的对比点。
+        # 单用户点查（Spark Thrift Server）单独给长超时 —— 它要扫一年的 DWD/DWS。
         location ~ ^/api/analytics/retention/user/ {
             proxy_pass http://$analytics_api;
             proxy_read_timeout 120s;

@@ -61,7 +61,7 @@ export function rankDeltaText(delta) {
 }
 
 /**
- * 耗时：点查面板要把它显示出来，这是"慢路径 vs 快路径"唯一的量化证据。
+ * 耗时：点查面板把它显示出来，调用方能直接看到这条查询花了多久。
  */
 export function duration(ms) {
   if (ms === null || ms === undefined) return '-'

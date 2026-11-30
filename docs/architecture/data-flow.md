@@ -43,9 +43,9 @@ flowchart TB
     RTM --> MY
 
     API["analytics-api<br/>:8081"]
-    MY -->|毫秒级：预聚合| API
+    MY -->|预聚合| API
     STS["Spark Thrift Server<br/>:10000"]
-    DWS -.->|秒级：现算| STS
+    DWS -.->|现算| STS
     STS -->|JDBC| API
 
     FE["analytics-frontend<br/>7 个分析页面"]
@@ -78,7 +78,7 @@ flowchart TB
   `/data/{README,DATA_DICTIONARY,COLUMN_MAPPING}.md`（数据字典，已抄进 [数据集说明](../dataset/README.md)）
 - **事件在 PVC 上是 `events/dt=<date>/part-NN.csv.gz`** —— 回放器读的就是这份 CSV
 - **订单在 PVC 上是 `orders/orders-part-NN.csv.gz`**（64 个分片，**不按日期分区**）——
-  回放器按 `create_time` 过滤当天的订单，派生成 `order` 事件
+  回放器按 `create_time` 过滤当天的订单，派生出 `order` 事件
 
 数据集里**没有 `login` 事件**，也没有把购买混进事件流。平台不绕过这两个缺陷，而是在 ETL 里
 把它们算出来（`id-map` + DWD 派生），所以事件分析里是 12 类事件。口径必须在文档里说死，
@@ -209,16 +209,13 @@ flowchart LR
 kubectl apply -f deploy/k8s/flink/flink-track-etl.yaml
 ```
 
-## 服务层：两种口径的分工
+## 服务层：查询怎么走
 
-这是整个平台最值得讲的一处设计。**同一套数据，两种查法，代价差两三个数量级。**
+与具体用户**无关**的统计（今天多少人下单、漏斗每步流失、上周的大 R 用户）由 Spark
+批处理提前聚合成 `ads.*` 写进 MySQL，前端查表，前面还有一层 Redis 缓存。
 
-| | 快路径 | 慢路径 |
-|---|---|---|
-| 查什么 | 与具体用户**无关**的统计 | 与**单个用户**相关的查询 |
-| 例子 | 今天多少人下单、漏斗每步流失、上周的大 R 用户 | 看某一个用户的所有信息 |
-| 怎么算 | Spark 批处理**提前聚合**成 `ads.*` → MySQL，前面还有 Redis 缓存 | Spark SQL 对 `dws`/`dwd` **现算** |
-| 延迟 | **毫秒级** | **秒级** |
+与**单个用户**相关的查询（"这个用户这一年干了什么"）没法预先对 100 万个用户各算一份，
+交给 Spark Thrift Server 对 `dws`/`dwd` 现算。
 
 接口全部挂在 `/api/analytics` 下（另有 `/api/health`）：
 
@@ -230,18 +227,18 @@ kubectl apply -f deploy/k8s/flink/flink-track-etl.yaml
 | `GET /distribution`、`/dimensions`、`/windows` | `ads_distribution` |
 | `GET /leaderboard`、`/boards` | `ads_leaderboard` |
 | `GET /retention/cohort`、`/days` | `ads_retention_cohort` |
-| `GET /retention/user/{userId}` | **Spark Thrift Server 现算**（慢路径） |
+| `GET /retention/user/{userId}` | **Spark Thrift Server 现算** |
 | `POST /retention/query` | **Spark Thrift Server 现算**（只读 SQL 控制台；由 `RetentionController` 提供，所以挂在 `/retention` 下） |
 | `GET /heatmap`、`/placements` | `ads_click_grid` |
 | `GET /meta` | 各选择器的候选项 + Spark/缓存可用性 |
 
 ### Spark Thrift Server
 
-慢路径的载体是常驻的 `spark-thrift` Deployment（`apache/spark:3.5.0` + hive-site 指向同一个
+现算点查的载体是常驻的 `spark-thrift` Deployment（`apache/spark:3.5.0` + hive-site 指向同一个
 metastore），对外 `spark-thrift-svc:10000`，`analytics-api` 通过 `SPARK_JDBC_URL`
 （ConfigMap `db-course-config` 的 `spark-thrift-jdbc`）用 HikariCP 连它。
 
-三个值得讲的取舍：
+三个实现取舍：
 
 - **用 `local[2]` 而不是 k8s 集群模式**：省掉每个会话都拉一遍 410 MB 的 Spark 发行包
   （每个 executor pod 约 66s），也避开了"driver 广播裸 pod 名"的 DNS 陷阱。

@@ -149,7 +149,7 @@ kubectl exec -n advisor-bbt deploy/flink-jobmanager -c jobmanager -- \
 
 ## 6. Spark Thrift Server（单用户点查）
 
-默认关闭。讲到"点查 vs 预聚合"那一节再开：
+默认关闭，需要时打开：
 
 ```bash
 helm upgrade --install db-course deploy/helm/db-course -n advisor-bbt \
@@ -162,7 +162,7 @@ helm upgrade --install db-course deploy/helm/db-course -n advisor-bbt \
 
 - **Prometheus 要抓 4040 端口的 `/metrics/prometheus`**，不是 10000。
   10000 说的是二进制 Thrift 协议，HTTP GET 抓不到 —— 抓错了不会报错，只会让面板空着。
-- 首查要等 Spark 建会话，**慢是正常的**（这也是它作为"慢路径"的意义）。
+- 首查要等 Spark 建会话，**第一次会慢**。
   `analytics-api` 对这条路径单独把超时放到 180s，前端的 axios 也一样 ——
   全局 30s 超时会把"本来能成功的慢查询"变成"超时错误"。
 

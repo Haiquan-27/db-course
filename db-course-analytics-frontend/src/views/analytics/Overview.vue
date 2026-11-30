@@ -44,7 +44,7 @@
           <template #footer>
             <div class="footnote">
               这是 HLL 的估计值（标准误差约 0.81%），看形状不看精确值；单位是<b>设备</b>不是人。
-              它与上面那条 T+1 的曲线刻意并排 —— "截至昨日"和"此刻"是两种不同的数。
+              它与上面那条 T+1 的曲线并排：一条是"截至昨日"，一条是"此刻"。
             </div>
           </template>
         </ChartPanel>
@@ -52,10 +52,10 @@
       <el-col :md="24" :lg="8">
         <el-card shadow="never" class="path-card">
           <template #header>
-            <div class="path-head">这两条路径为什么快慢不同</div>
+            <div class="path-head">数据从哪来</div>
           </template>
           <div class="path-item">
-            <el-tag size="small" type="success" effect="plain">毫秒</el-tag>
+            <el-tag size="small" type="success" effect="plain">预聚合</el-tag>
             <div>
               <div class="path-title">与本页所有图表</div>
               <div class="path-desc">
@@ -65,12 +65,12 @@
             </div>
           </div>
           <div class="path-item">
-            <el-tag size="small" type="warning" effect="plain">秒级</el-tag>
+            <el-tag size="small" type="warning" effect="plain">现算</el-tag>
             <div>
               <div class="path-title">留存分析页的"单用户点查"</div>
               <div class="path-desc">
-                没有预聚合，走 Spark SQL 对 Hive 现算。慢两三个数量级是设计使然，
-                不是故障 —— 去留存页能看到实测耗时。
+                没有预聚合，走 Spark SQL 对 Hive 现算，耗时随扫描量增长 ——
+                去留存页能看到实测耗时。
               </div>
             </div>
           </div>

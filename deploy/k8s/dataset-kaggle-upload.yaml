@@ -2,8 +2,7 @@
 # 把离线数据集推到 Kaggle —— dining-user-behavior v1
 # =============================================================================
 # 前提：
-#   1. NFS PVC `offline-dataset-nfs` 的 /data 下已有 `parquet/`（由
-#      deploy/k8s/dataset-parquet.yaml 生成）以及 finalize 重渲染过的文档；
+#   1. NFS PVC `offline-dataset-nfs` 的 /data 下已有 `parquet/` 以及重渲染过的文档；
 #   2. Secret `kaggle-credentials`（key `access_token`，KGAT_ 开头的 token）。
 #      创建方式（token 不进仓库、不进镜像、不进本文件的字面量）：
 #        kubectl -n advisor-bbt create secret generic kaggle-credentials \

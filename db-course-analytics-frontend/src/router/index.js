@@ -1,10 +1,9 @@
 import { createRouter, createWebHashHistory } from 'vue-router'
 
 /**
- * 七个分析页面。侧栏顺序 = 这门课的讲解顺序：
+ * 七个分析页面。侧栏顺序按分析流程排：
  * 先看整体（总览），再逐类分析（事件 → 漏斗 → 分布 → 排行榜 → 留存），
- * 最后是热力。留存页里带着"单用户点查"——那个明显更慢的面板是有意放在
- * 最后一个分析页的（见 views/analytics/Retention.vue）。
+ * 最后是热力。留存页里带着"单用户点查"面板（见 views/analytics/Retention.vue）。
  */
 const routes = [
   { path: '/', redirect: '/overview' },

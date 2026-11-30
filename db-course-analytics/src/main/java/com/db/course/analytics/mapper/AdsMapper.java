@@ -18,7 +18,7 @@ import java.time.LocalDate;
 import java.util.List;
 
 /**
- * ADS 汇总层 + 实时层的读取入口（快路径）。
+ * ADS 汇总层 + 实时层的读取入口（预聚合）。
  *
  * <p>每条语句都用<b>显式列名</b>，不用 {@code SELECT *}：列的物理顺序属于
  * {@code files/schema/analytics.sql}，这里的顺序属于响应体契约。用 {@code *} 会让
@@ -131,7 +131,7 @@ public interface AdsMapper {
     List<String> selectPlacements(@Param("from") LocalDate from, @Param("to") LocalDate to);
 
     // ------------------------------------------------------------------
-    // 实时层（Flink 直写，与 T+1 的 ADS 形成对照）
+    // 实时层（Flink 直写）
     // ------------------------------------------------------------------
 
     LocalDate selectLatestRealtimeDt();

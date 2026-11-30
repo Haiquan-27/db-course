@@ -27,9 +27,6 @@ node_modules/
 dist/
 *.local
 
-# Data generator outputs (large generated SQL, can be GBs)
-scripts/data-generator/bulk_sql/
-
 # Python / Docs
 .venv/
 __pycache__/
@@ -60,6 +57,3 @@ Thumbs.db
 # 2026-11-26：它本来是未跟踪的，被 `git add -A` 顺手扫进了 a7d957c —— 这行防的是
 # 同一件事再发生，不是"现在不想提交"。
 /AGENTS.md
-
-# Offline dataset generator output (tens of GB — never in the repo)
-scripts/data-generator/out/

@@ -20,9 +20,9 @@ Two legs converge on one ODS:
   with **HBase id-mapping** (`dim:id_map` backfills anonymous `user_id`, then dim tables enrich) →
   Parquet `ods.track_stream` + MySQL realtime tables + Redis counters.
 
-The core design is the **fast/slow path split**: statistics *not* tied to a specific user are
-pre-aggregated by Spark into MySQL (plus a Redis cache) ⇒ milliseconds; queries about *one* user go
-through **Spark Thrift Server** against Hive `dws`/`dwd` on demand ⇒ seconds. Overall freshness is T+1.
+There are **two query paths**: statistics *not* tied to a specific user are pre-aggregated by Spark
+into MySQL (plus a Redis cache); queries about *one* user go through **Spark Thrift Server** against
+Hive `dws`/`dwd` on demand. Overall freshness is T+1.
 
 Storage base is **S3** (`s3a://db-course/warehouse/`), not HDFS. HBase is the one exception (S3 has no
 rename/append, so BulkLoad fails) — it runs single-process on a local PVC.

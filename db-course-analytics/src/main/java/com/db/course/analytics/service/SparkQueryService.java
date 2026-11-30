@@ -27,13 +27,11 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * 慢路径：与单个用户相关的问题，交给 Spark Thrift Server 用 Spark SQL 现算。
+ * 现算点查：与单个用户相关的问题，交给 Spark Thrift Server 用 Spark SQL 现算。
  *
- * <p>这是整个项目里唯一一条"查一个用户要等几秒"的路，而它<b>故意</b>不被优化掉：
- * 快路径（{@link AdsQueryService} → MySQL ADS + Redis）之所以是毫秒级，前提是所有
- * 用户无关的统计都已经提前算好了；而"这个用户这一年到底干了什么"没法预先对 100 万个
- * 用户各算一份。两条路径的耗时差就是这门课要对照的东西，把它抹平（比如给用户查询也
- * 建一套预聚合表）等于把要讲的东西删掉。
+ * <p>用户无关的统计都已提前算好（{@link AdsQueryService} → MySQL + Redis），而
+ * "这个用户这一年到底干了什么"没法预先对 100 万个用户各算一份 —— 所以这类问题
+ * 直接交给 Spark SQL 对 Hive 现算。
  *
  * <h2>护栏</h2>
  * 这个接口把一条 SQL 送到一个能读整个数仓的引擎上，所以四道闸门缺一不可 —— 都写在
@@ -120,7 +118,7 @@ public class SparkQueryService {
     }
 
     /**
-     * Spark 路径是否可用。为 false 时所有快路径接口照常工作，
+     * Spark 路径是否可用。为 false 时所有预聚合接口照常工作，
      * 只有点查返回 503 —— {@code analytics.spark.jdbc-url} 为空是默认状态（见
      * application-prod.yml），本地起一个只跑 MySQL 的 API 不需要 STS。
      */
@@ -155,7 +153,7 @@ public class SparkQueryService {
      * </ul>
      * 分开查的目的不只是简单：前两张是<b>全量快照</b>（没有 dt 分区，只能全扫，
      * 100 万行），后两张是<b>按 dt 分区</b>的明细 —— 只要加上 {@code dt >= ?} 谓词就能
-     * 做分区裁剪。这是"同样一张表，加不加时间谓词差一个数量级"最直观的一次演示。
+     * 做分区裁剪 —— 加不加时间谓词，扫描量差一个数量级。
      *
      * <p>{@code days} 由调用方给（默认 90），谓词里的日期由 API 侧按 UTC 算出来。
      * 数据集固定结束在 2026-11-25，如果集群时钟与数据集时间差得远，把 {@code days} 调大
@@ -210,7 +208,7 @@ public class SparkQueryService {
         out.put("elapsedMs", elapsedMs);
         out.put("source", "spark");
         out.put("note", "这条路径没有预聚合，Spark 对 Hive 里的 dws/dwd 现算；"
-                + "耗时比其它接口高两三个数量级是设计使然，不是故障");
+                + "耗时随扫描量增长");
         return out;
     }
 

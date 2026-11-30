@@ -26,16 +26,15 @@ import java.util.Map;
 import java.util.function.Supplier;
 
 /**
- * 快路径：所有与具体用户无关的统计查询。
+ * 预聚合查询：所有与具体用户无关的统计。
  *
  * <p>这一层的形状是"缓存 + 计时 + 一次 SQL"，刻意没有任何计算 —— 计算在 Spark 批处理里
- * 已经做完了（{@code AdsBuildJob} → {@code AdsToMySQLJob}），这里再算一遍就等于把
- * 毫秒级这个前提自己拆掉。唯一允许出现在这里的是拼装（把几张表的结果放进一个响应）和
+ * 已经做完了（{@code AdsBuildJob} → {@code AdsToMySQLJob}），这里再算一遍就白费了
+ * 提前聚合。唯一允许出现在这里的是拼装（把几张表的结果放进一个响应）和
  * 选择（窗口缺省值、榜单期次的日期换算）。
  *
  * <p>每个方法都走 {@link #timed}：把 (source=mysql, operation) 记进
- * {@code analytics_query_duration_seconds}。这是"快路径 vs 慢路径"那个对比图的唯一
- * 数据来源 —— 没有它，两边的耗时差只能在文档里手写一个数字。
+ * {@code analytics_query_duration_seconds}，看板直接读这项指标。
  */
 @Slf4j
 @Service
@@ -79,8 +78,7 @@ public class AdsQueryService {
     /**
      * 首页指标卡：最新一天的 T+1 数据 + 实时层当前的状态。
      *
-     * <p>两块数据放在一个响应里是刻意的 —— 页面上要并排显示"截至昨日"和"此刻"，
-     * 让"T+1 的准，实时的快"这件事一眼可见，而不是让使用者去两个页面里对照。
+     * <p>两块数据放在一个响应里，页面上并排显示"截至昨日"和"此刻"两个口径。
      */
     public Map<String, Object> home() {
         return timed("home", "latest", T_MAP, () -> {

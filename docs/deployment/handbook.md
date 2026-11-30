@@ -61,7 +61,7 @@ deploy/helm/db-course/
 - **`profiles/app.yaml`** 启用 `app.mysql` / `app.redis` / `app.hiveMetastore` /
   `app.analyticsApi` / `app.analyticsFrontend`（`templates/app/`）。
   其中 `app.replayer` 与 `app.sparkThrift` **在 profile 里显式设为 `false`** —— 它们是可选的常驻组件，
-  只在讲"实时腿"和"点查 vs 预聚合"时打开。
+  需要时打开。
 
 一套完整环境要**两个 profile 一起** apply：
 
@@ -294,7 +294,7 @@ mkdocs serve     # 本地预览（源码在 docs/，配置 mkdocs.yml）
 | 第一次查询报 `No FileSystem for scheme s3a` | Spark 镜像不带 `hadoop-aws` / AWS SDK | 靠 initContainer 把 jar 注入（批处理 `/s3jars`，Thrift `/opt/sparkjars`）。确认 initContainer 成功 |
 | 用 `spark.hive.*` 配端口"改了没反应" | `spark.hadoop.<key>` 才会原样塞进 HiveConf；`spark.hive.*` 在 Spark 3.5 无对应转发 | 改 `spark.hadoop.hive.server2.thrift.port`（默认就是 10000，所以错了不暴露） |
 | Grafana 的 Spark 面板空白 | Prometheus 抓的是 Spark UI 的 4040 端口 `/metrics/prometheus`，不是 Thrift 的 10000 | 10000 是二进制 Thrift，HTTP GET 抓不到；检查 pod 抓取注解指向 4040 |
-| 单用户点查返回 503 | `analytics.spark.jdbc-url` 为空（Spark Thrift Server 没开） | 这是默认状态；快路径接口不受影响。讲点查那一节时开 `app.sparkThrift` |
+| 单用户点查返回 503 | `analytics.spark.jdbc-url` 为空（Spark Thrift Server 没开） | 这是默认状态；预聚合接口不受影响。需要点查时开 `app.sparkThrift` |
 | 只读 SQL 控制台拒了一条看着合法的查询 | 服务端护栏：只允许单条 `SELECT`，表必须 `dws.`/`ads.`/`dwd.` 前缀，不接受 `WITH`/分号/注释 | 见 `SparkQueryService.guard`；前端校验挡不住 curl，护栏在服务端 |
 
 ### 8.4 部署类

@@ -37,7 +37,7 @@
       </el-col>
     </el-row>
 
-    <!-- ============ 单用户点查（慢路径） ============ -->
+    <!-- ============ 单用户点查（Spark 现算） ============ -->
     <el-card shadow="never" class="slow-card mt16">
       <template #header>
         <div class="panel-head">
@@ -85,8 +85,7 @@
             这条查询由 Spark 对 Hive 里的 <code>dws</code>/<code>dwd</code> 现算
             （4 条 SQL：画像、留存、逐日明细、最近订单），耗时
             <b>{{ duration(userData.elapsedMs) }}</b>。
-            对比：本页上面的留存曲线与其它页面的所有图表都是毫秒级 ——
-            那些是 Spark 批处理提前聚合好的量。慢两三个数量级是设计使然。
+            这条查询没有预聚合，耗时随扫描量增长。
           </div>
 
           <el-row :gutter="16" class="mt12">

@@ -13,9 +13,8 @@ import java.util.Map;
  * 结果形状会随分析需要变。为它写 DTO 等于每加一列就要改三处（Spark 的 COLS、
  * Hive DDL、这里的 DTO），而这条路径的价值恰恰是"不用预先聚合、想查什么查什么"。
  *
- * <p>{@code elapsedMs} 和 {@code source} 是<b>刻意</b>放进响应体的：这条路径比其它
- * 端点慢两三个数量级，是这门课要对照的东西。让前端把耗时直接显示在页面上，
- * 比写在文档里更有说服力。
+ * <p>{@code elapsedMs} 和 {@code source} 放进响应体，是为了让调用方看到这条查询
+ * 实际花了多久、由谁算的。
  */
 @Data
 public class SqlQueryResult {

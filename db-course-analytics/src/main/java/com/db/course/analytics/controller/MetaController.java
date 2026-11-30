@@ -22,7 +22,7 @@ import java.util.Map;
  * 的加载态，而且每个页面都要自己处理"其中一个没到"的中间态。合成一次，前端启动时拉一次
  * 就够了 —— 这些清单一天也不会变几次，缓存住即可。
  *
- * <p>顺带把"Spark 路径通不通"也报出来：前端据此决定要不要渲染那个明显更慢的点查面板，
+ * <p>顺带把"Spark 路径通不通"也报出来：前端据此决定要不要渲染点查面板，
  * 而不是让用户点下去等 60 秒超时。
  */
 @RestController
@@ -48,7 +48,7 @@ public class MetaController {
         out.put("distributionWindows", adsQueryService.distributionWindows());
         out.put("boards", adsQueryService.boards());
         out.put("retentionDays", adsQueryService.retentionDays());
-        // 这两项不是数据，是"这台机器现在能不能用"—— 前端据此决定要不要显示慢路径面板。
+        // 这两项不是数据，是"这台机器现在能不能用"—— 前端据此决定要不要显示点查面板。
         out.put("sparkConfigured", sparkQueryService.isConfigured());
         out.put("cache", cacheService.status());
         return ApiResponse.ok(out);

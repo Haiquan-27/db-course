@@ -68,7 +68,7 @@ app:
   analyticsApi:   {enabled: false, replicas: 1, resources: {requests: {cpu: 500m, memory: 512Mi}}}
   analyticsFrontend: {enabled: false, replicas: 1}
   # 数据集回放器：把 PVC 上的数据集逐行吐成埋点日志，Flume sidecar 采集进 Kafka。
-  # 这是实时腿唯一的数据来源（原来的在线模拟器 data-generator 已删除）。
+  # 这是实时腿唯一的数据来源。
   # speed: 回放节奏，"3600x" = 1 秒回放 1 小时事件时间；跟不上时不额外拖慢，跑满为止。
   # dtFrom/dtTo: 只回放这段日期（留空 = 全部 365 天）。
   #   整份数据集 16.9 亿条事件，按实测 ~1.8 万条/秒要跑 26 小时；
@@ -84,7 +84,7 @@ app:
     # 下单才进得了实时腿）。注意 orders 不按日期分区，每回放一天都要整表扫一遍
     # （59.4M 行 × 64 个分片），所以多日窗口会明显变慢；只放事件就写 "events"。
     tables: "events,orders"
-  # Spark Thrift Server：单用户点查路径（秒级），与 MySQL 预聚合路径（毫秒）对比用。
+  # Spark Thrift Server：单用户点查（Spark SQL 现算）。
   sparkThrift:    {enabled: false, replicas: 1, resources: {requests: {cpu: 500m, memory: 1Gi}}}
 
 # ===== 监控 =====

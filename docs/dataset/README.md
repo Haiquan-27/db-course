@@ -99,7 +99,7 @@ All timestamps are **UTC**, formatted `YYYY-MM-DD HH:MM:SS`.
 
 ## Known data quality issues
 
-These are present on purpose — cleaning them up is part of working with the data.
+Known data-quality issues in the dataset:
 
 - 0.3% of events are re-reported: the same `event_id` appears twice.
 - 2% of city values use an alias or a different case (`北京市`, `Shanghai`, `SHENZHEN`).
@@ -120,17 +120,13 @@ CC-BY-4.0. You are free to share and adapt the material with attribution.
 Online Food-Delivery User Behavior Dataset (dining-user-behavior), v1. 2026.
 ```
 
-## Provenance
+## Source
 
 | | |
 |---|---|
 | Dataset | `dining-user-behavior` v1 |
-| Generator version | `1.0.0` |
-| Seed | `42` |
-| Profile | `standard` |
-| Built | 2026-11-26T07:37:07.059Z |
-| Rebuild | `node generate-dataset.js generate --profile standard --seed 42 --start-dt 2025-11-26 --dirty realistic --part-count 64` |
+| Published | Kaggle — [`jacksonxiu/dining-user-behavior`](https://www.kaggle.com/datasets/jacksonxiu/dining-user-behavior) |
+| License | CC-BY-4.0 |
+| Period | 2025-11-26 … 2026-11-25 (UTC) |
 
-The dataset is a deterministic function of the seed: regenerating with the same seed,
-profile and shard layout reproduces every file byte for byte, and `manifest.json` records
-the sha256 of each file so the claim can be checked.
+`manifest.json` records row counts, sizes and the sha256 of every file.

@@ -282,7 +282,7 @@ object DwdBuildJob {
       MySQLSync.append(c.spark.table(c.t(hiveTable)).select(cols.map(col): _*), url, user, pass, mysqlTable)
       println(s"[DwdBuildJob]   → MySQL $mysqlTable 同步完成")
     } catch {
-      // MySQL 是"快路径"，它挂了不该让权威副本（Hive）的构建失败。
+      // MySQL 侧挂了不该让权威副本（Hive）的构建失败。
       case NonFatal(e) =>
         val msg = s"同步 $mysqlTable 失败（忽略，Hive 侧已就绪）: ${e.getMessage}"
         println(s"[DwdBuildJob]   $msg")

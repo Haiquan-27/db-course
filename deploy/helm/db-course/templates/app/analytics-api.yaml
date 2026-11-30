@@ -84,9 +84,8 @@ spec:
                 configMapKeyRef:
                   name: db-course-config
                   key: hbase-zk-quorum
-            # 单用户点查那条慢路径：RetentionController 把这个 JDBC URL 交给
+            # 单用户点查：RetentionController 把这个 JDBC URL 交给
             # SparkQueryService（HikariCP 连 Spark Thrift Server，只读 + 库白名单）。
-            # 与走 MySQL 的预聚合端点形成对照 —— 同一页上量出"毫秒 vs 秒"。
             # STS 默认关闭（profiles/app.yaml 的 app.sparkThrift.enabled），
             # 关闭时这个 URL 指向一个不存在的 Service，健康检查会把它标成 DOWN。
             - name: SPARK_JDBC_URL

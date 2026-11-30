@@ -47,7 +47,6 @@ export const getRetentionDays = () => request.get('/analytics/retention/days')
 
 /**
  * 单用户点查 —— 走 Spark Thrift Server 现算，没有预聚合。
- * 比同页面的其它请求慢两三个数量级是设计使然（见 Retention.vue 的说明）。
  *
  * 单独覆盖 timeout：全局是 30s，而这条路径首次查询要等 Spark 建会话，
  * 30s 会在"查询本来能成功"的时候先报超时 —— 那就把一个正常的慢变成了故障。

@@ -8,7 +8,7 @@ import java.time.LocalDate;
 /**
  * 实时事件计数（对应 MySQL {@code t_rt_event_stats_daily} / {@code t_rt_event_stats_hourly}）。
  *
- * <p>这两张表由 Flink 直接写，和 {@link EventDaily} 形成对照：{@code ads_event_daily}
+ * <p>这两张表由 Flink 直接写，{@link EventDaily} 则是另一套口径：{@code ads_event_daily}
  * 是 Spark 批处理按**事件时间**算的、T+1；这里的是 Flink 按**处理时间**窗口滚出来的、
  * 延迟以秒计。两个数字放在同一个页面上时对不齐是正常的 —— 不是 bug，是口径不同。
  *

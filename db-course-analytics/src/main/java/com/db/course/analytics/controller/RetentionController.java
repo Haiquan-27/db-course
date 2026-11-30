@@ -21,14 +21,13 @@ import java.util.Map;
 /**
  * 留存分析 + 单用户点查。
  *
- * <p>这个 controller 里同时住着快慢两条路径，是刻意的对照：
+ * <p>这个 controller 里同时提供两种查询：
  * <ul>
- *   <li>{@code /cohort}、{@code /days} —— 队列留存矩阵，来自 ADS 预聚合，毫秒级</li>
+ *   <li>{@code /cohort}、{@code /days} —— 队列留存矩阵，来自 ADS 预聚合</li>
  *   <li>{@code /user/{userId}}、{@code /query} —— 与单个用户相关，走 Spark Thrift Server
- *       对 Hive 里的 DWS/DWD 现算，秒级</li>
+ *       对 Hive 里的 DWS/DWD 现算</li>
  * </ul>
- * 页面上把两者放进同一个标签页，耗时差就是这门课要讲的东西：<b>能提前算的都提前算了，
- * 剩下没法提前算的（100 万个用户各自的明细）只能现查</b>。
+ * 页面上把两者放进同一个标签页：统计类都提前算好，单用户明细只能现查。
  */
 @RestController
 @RequestMapping("/api/analytics/retention")
@@ -67,7 +66,7 @@ public class RetentionController {
     /**
      * 单用户点查：这个用户这一年到底干了什么。
      *
-     * <p><b>慢路径。</b>四张不同粒度的表分别查（快照画像 / 留存标记 / 逐日明细 / 近期订单），
+     * <p><b>现算点查。</b>四张不同粒度的表分别查（快照画像 / 留存标记 / 逐日明细 / 近期订单），
      * 秒级返回。响应里的 {@code elapsedMs} 是刻意的 —— 让页面上直接显示这个数字，比在
      * 文档里写"点查比较慢"有说服力。
      *

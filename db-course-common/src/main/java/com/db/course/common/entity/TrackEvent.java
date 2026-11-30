@@ -26,7 +26,7 @@ import java.time.LocalDateTime;
  *      改名的理由：这两个名字在 Flink / Hive / Spark 生态里是通用叫法，
  *      而 event_name/properties 是这套数据集特有的；改名只此一处，贴源层（ods.events）
  *      仍然用数据集原名，对账时逐列能对上。
- *      数据集里没有 ip / user_agent（那是原模拟器造的字段），所以这里也没有。
+ *      数据集里没有 ip / user_agent，所以这里也没有。
  *   2) 后半段（user* / registerChannel / restaurantCuisine）由
  *      {@code DimEnrichmentFunction} 在 Flink 里用 HBase 点查盖上 ——
  *      这是用户口径里的 "通过 hbase 进行用户属性和用户行为的 id-mapping"。
