@@ -211,10 +211,14 @@ spec:
             - name: log-gc
               mountPath: /opt/gc
               readOnly: true
+          # 命名空间 LimitRange 的下限是每容器 requests ≥ 100m CPU / 128Mi 内存
+          # （见 advisor-bbt 的 LimitRange）。这里本来就是空转的看门进程，但 50m/64Mi
+          # 会让 ReplicaSet 直接 FailedCreate（"minimum cpu usage per Container is 100m"），
+          # pod 根本建不出来 —— 请求值贴合下限即可。
           resources:
             requests:
-              cpu: 50m
-              memory: 64Mi
+              cpu: 100m
+              memory: 128Mi
             limits:
               cpu: 200m
               memory: 128Mi
