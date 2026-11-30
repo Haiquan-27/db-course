@@ -1,4 +1,4 @@
-{{- if .Values.app.enabled }}
+{{- if .Values.infra.hbase.enabled }}
 apiVersion: batch/v1
 kind: Job
 metadata:
