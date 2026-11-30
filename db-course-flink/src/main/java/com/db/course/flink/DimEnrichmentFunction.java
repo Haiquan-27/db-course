@@ -126,6 +126,13 @@ public class DimEnrichmentFunction extends RichMapFunction<TrackEvent, TrackEven
         // 调用方的 hconf.set 它们看不见）；这里保留同一份键值只为让"连接用的配置"自身也自洽。
         hconf.set("hadoop.security.group.mapping",
                 "shaded.org.apache.hadoop.security.ShellBasedUnixGroupsMapping");
+        // 同一个病的第二处：cell block codec 类名会随 RPC 连接头发到服务端，服务端按
+        // 字符串加载 —— 拿到的是 shaded 前缀的类名，unshaded 服务端直接
+        // UnsupportedCellCodecException 并关连接（每条 Get 都失败/挂住）。
+        // 两个键都置空 = 关掉 cell block 编码，cell 逐条走 protobuf。
+        // 生效的副本在 hbase-site.xml；这里同样设置，因为 RpcClient 读的是调用方传入的 conf。
+        hconf.set("hbase.client.rpc.codec", "");
+        hconf.set("hbase.client.default.rpc.codec", "");
         // 只读点查：重试次数压低，免得 HBase 抖动时把整个算子链拖住。
         hconf.setInt("hbase.client.retries.number", 3);
         hconf.setInt("hbase.client.operation.timeout", 5000);

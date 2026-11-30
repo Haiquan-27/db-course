@@ -20,11 +20,39 @@
   时才挂上的资源，优先级高于先前加载的 core-site.xml，同键会被它盖回去；
   hbase-site.xml 是 HBaseConfiguration 里优先级最高的一层，放在这才生效。
 
-  连接建立成功后（ZK 注册表 + dim:user 上的一次 Get 都验过）不再需要别的覆盖。
+  连接建立成功后，RPC 本身还有一处同类问题（见下面两个 codec 键）。
 -->
 <configuration>
   <property>
     <name>hbase.status.listener.class</name>
     <value>shaded.org.apache.hadoop.hbase.client.ClusterStatusListener$MulticastListener</value>
+  </property>
+
+  <!--
+    Cell block codec 的类名同样是**走字符串**的：客户端在 RPC 连接头（connection
+    header）里把 codec 类名发给服务端，服务端按名字加载。本 jar 里客户端代码被
+    shade 到 shaded.*，于是发出去的是
+      shaded.org.apache.hadoop.hbase.codec.KeyValueCodec
+    而服务端是 unshaded 的 HBase 2.5.5，加载不到这个类：
+
+      org.apache.hadoop.hbase.ipc.UnsupportedCellCodecException:
+        shaded.org.apache.hadoop.hbase.codec.KeyValueCodec
+        at ServerRpcConnection.setupCellBlockCodecs(ServerRpcConnection.java:193)
+        ← processConnectionHeader ← processOneRpc
+
+    服务端随即关闭连接，客户端每次 Get 都变成 ConnectionClosedException
+    （或干脆挂着等超时）。把两个键都置空即可关掉 cell block 编码
+    （AbstractRpcClient.getCodec 的源码注释："For NO CODEC, hbase.client.rpc.codec
+    must be configured with empty string AND hbase.client.default.rpc.codec also"），
+    此后 cell 逐条用 protobuf 传，服务端完全兼容。
+    注意不能只设一个、也不能设成 null —— Configuration 会报错，空串才是"关闭"。
+  -->
+  <property>
+    <name>hbase.client.rpc.codec</name>
+    <value></value>
+  </property>
+  <property>
+    <name>hbase.client.default.rpc.codec</name>
+    <value></value>
   </property>
 </configuration>
