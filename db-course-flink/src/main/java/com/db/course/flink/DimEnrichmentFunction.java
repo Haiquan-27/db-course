@@ -117,12 +117,13 @@ public class DimEnrichmentFunction extends RichMapFunction<TrackEvent, TrackEven
         hconf.set("hbase.zookeeper.quorum", zkQuorum);
         hconf.set("zookeeper.znode.parent", znodeParent);
         // 本模块的 shade 插件把 org.apache.hadoop.* 重定位到 shaded.org.apache.hadoop.*
-        // （见 pom 的 relocation）。HBase 的 UserProvider 在类初始化时按 **字符串配置**
-        // 反射加载 hadoop.security.group.mapping，字符串本身不会被重定位改写，于是它会
-        // 反射到 Flink 镜像里 unshaded 的 hadoop-common 类，而那个类不实现 shaded 的
-        // GroupMappingServiceProvider —— 启动即 ExceptionInInitializerError /
-        // NoClassDefFoundError: Could not initialize class ...UserProvider。
-        // 显式指到 fat jar 内的 shaded 实现即可（ShellBased 不依赖 JNI，容器里更稳）。
+        // （见 pom 的 relocation）。HBase 的 UserProvider 在**静态块**里按字符串配置
+        // 反射加载 hadoop.security.group.mapping，字符串不会被重定位改写，于是拿到
+        // Flink 镜像里 unshaded 的 hadoop-common 类 —— 它不实现 shaded 的
+        // GroupMappingServiceProvider，启动即 ExceptionInInitializerError。
+        // 真正生效的修复在本模块的 src/main/resources/core-site.xml（UserProvider
+        // 用它自己新建的 Configuration，调用方的 hconf.set 它看不见）；这里保留
+        // 同一份键值只为让"连接用的配置"自身也自洽。
         hconf.set("hadoop.security.group.mapping",
                 "shaded.org.apache.hadoop.security.ShellBasedUnixGroupsMapping");
         // 只读点查：重试次数压低，免得 HBase 抖动时把整个算子链拖住。

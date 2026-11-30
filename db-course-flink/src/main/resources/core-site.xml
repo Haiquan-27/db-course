@@ -1,0 +1,33 @@
+<?xml version="1.0"?>
+<?xml-stylesheet type="text/xsl" href="configuration.xsl"?>
+<!--
+  ===========================================================================
+  这个文件只有一个职责：把 HBase 客户端用到的 hadoop.security.group.mapping
+  指到本 jar 内的 **shaded** 实现。
+  ===========================================================================
+  背景：db-course-flink 的 shade 插件把 org.apache.hadoop.* 重定位成
+  shaded.org.apache.hadoop.*（见 pom 的 relocation）。HBase 的 UserProvider
+  在类初始化时会解析 hadoop.security.group.mapping，而这个属性在
+  core-default.xml 里是**字符串**默认值 —— shade 只改写类引用、不改写字符串，
+  所以它反射拿到的是镜像 /opt/flink/lib 里 unshaded 的 hadoop-common 类；
+  那个类不实现 shaded 的 GroupMappingServiceProvider 接口，HBase 启动即挂：
+
+    RuntimeException: class org.apache.hadoop.security.JniBasedUnixGroupsMappingWithFallback
+      not shaded.org.apache.hadoop.security.GroupMappingServiceProvider
+    → NoClassDefFoundError: Could not initialize class
+      shaded.org.apache.hadoop.hbase.security.UserProvider
+
+  在代码里 hconf.set(...) 没用：UserProvider 的静态块用的是它自己新建的
+  Configuration（类路径上的 core-default.xml / core-site.xml），看不到调用方
+  的键值。放一个 core-site.xml 进 jar（Flink 的用户类加载器是 child-first）
+  是对所有 Configuration 生效的位置。
+
+  ShellBased 而不是 JniBased：容器里没有 hadoop 的原生库，Shell 版只 fork 一次
+  组命令，不需要 libhadoop。
+-->
+<configuration>
+  <property>
+    <name>hadoop.security.group.mapping</name>
+    <value>shaded.org.apache.hadoop.security.ShellBasedUnixGroupsMapping</value>
+  </property>
+</configuration>
