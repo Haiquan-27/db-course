@@ -36,13 +36,39 @@ function log(msg) {
   console.log(`[log-gc] ${new Date().toISOString()} ${msg}`);
 }
 
-/** 读 Flume 的位点文件；读不到（不存在/半写）就返回 null，本轮只做 .tmp 回收。 */
+/**
+ * 读 Flume 的位点文件；读不到（不存在/半写）就返回 null，本轮只做 .tmp 回收。
+ *
+ * Flume 1.11 实际写出来的是一个**数组**（不是按路径索引的 map）：
+ *   [{"inode":1884341634,"pos":67127611,"file":"/var/log/.../replay-...-000.log"}, ...]
+ * 所以先按数组解析，再降级兼容 map（有的版本/工具会写成 {"路径":{"inode":…,"pos":…}}）。
+ * 统一成 Map<路径, pos>；同一 inode 有多条（文件滚过）时取最大 pos。
+ */
 function readPositions() {
+  let raw;
   try {
-    return JSON.parse(fs.readFileSync(POS_FILE, 'utf8'));
+    raw = JSON.parse(fs.readFileSync(POS_FILE, 'utf8'));
   } catch (e) {
     return null;
   }
+
+  const byPath = new Map();
+  const put = (file, pos) => {
+    if (typeof file !== 'string' || typeof pos !== 'number') return;
+    const prev = byPath.get(file);
+    if (prev === undefined || pos > prev) byPath.set(file, pos);
+  };
+
+  if (Array.isArray(raw)) {
+    for (const e of raw) {
+      if (e && typeof e === 'object') put(e.file, e.pos);
+    }
+  } else if (raw && typeof raw === 'object') {
+    for (const [file, e] of Object.entries(raw)) {
+      if (e && typeof e === 'object') put(file, e.pos);
+    }
+  }
+  return byPath;
 }
 
 function sweep() {
@@ -76,9 +102,9 @@ function sweep() {
         reason = `孤儿 .tmp（${Math.round(ageMs / 1000)}s 未写入）`;
       }
     } else if (LOG_RE.test(name)) {
-      const entry = positions ? positions[full] : null;
-      if (entry && typeof entry.pos === 'number' && entry.pos >= st.size && ageMs >= LOG_MIN_AGE_MS) {
-        reason = `已读完（pos=${entry.pos} size=${st.size}）`;
+      const pos = positions ? positions.get(full) : undefined;
+      if (pos !== undefined && pos >= st.size && ageMs >= LOG_MIN_AGE_MS) {
+        reason = `已读完（pos=${pos} size=${st.size}）`;
       }
     }
 

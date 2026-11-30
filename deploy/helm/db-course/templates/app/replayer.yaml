@@ -170,9 +170,14 @@ spec:
             - name: FLUME_JAVA_OPTS
               value: "-Xms256m -Xmx1024m"
           volumeMounts:
+            # 注意：这个挂载**不能**是 readOnly。TAILDIR 的 deletePolicy=immediate
+            # 是对日志文件做 unlink —— 只读挂载下会拿到 EROFS（"Read-only file system"），
+            # 删除静默失败，目录一直涨到 emptyDir 上限、kubelet 驱逐整个 pod。
+            # 实测 2026-11-30：1.4G 的 21 个 replay-*.log 全部读完（位点 pos≈文件大小）
+            # 却没有一个被删，每 ~17 分钟驱逐一次。
+            # Flume 只在这块卷上删文件，写位点的是另一块 flume-checkpoint。
             - name: track-logs
               mountPath: /var/log/db-course/track
-              readOnly: true
             - name: flume-config
               mountPath: /opt/flume-config
               readOnly: true
