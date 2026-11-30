@@ -72,7 +72,8 @@
           <b>口径：</b>第 2 步的 <code>login</code> 事件由 DWD 派生（每个用户每天一条），
           判定条件 = 当天有会话（按 <code>session_id</code> 去重）的用户，也就是活跃用户；
           "支付" = <code>orders.pay_time</code> 非空（不是 <code>status='paid'</code>）。
-          步骤 1 是注册，所以首步用户数不等于当日 DAU —— 那是两个口径。
+          步骤 1 是<strong>截至当日已注册的全部用户</strong>（不是当日新注册），所以首步用户数
+          远大于当日 DAU —— 漏斗看的是"注册用户里有多少人走完后续步骤"，DAU 是另一个口径。
         </div>
       </template>
     </el-card>

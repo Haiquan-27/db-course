@@ -86,7 +86,7 @@ flowchart TB
 
 | 口径 | 定义 |
 |---|---|
-| 注册 | `users.register_time` 落在窗口内 |
+| 注册 | 漏斗首步的 cohort 是**截至窗口末日已注册的全部用户**（`dwd_user.register_dt <= dt`），不是"窗口内新注册"。这份数据集的 `register_time` 只到 2026-09-13，按"窗口内"取会让任何以 10~11 月结束的窗口首项为 0、五步全被乘成 0；"窗口内新注册人数"单独看 `ads_overview_daily.new_users` |
 | **登录** | DWD 派生的 `login` 事件：每个"当天有会话"的 `(user_id, dt)` 一条（判据 = `session_id` 去重），`uv ≡ DAU` |
 | 浏览 | `event_name = 'page_view'`（不做 `page_name` 白名单过滤 —— `DwdBuildJob.buildFunnel` 就是这么写的） |
 | 下单 | DWD 派生的 `order` 事件（由 `orders.create_time`；实时腿回放同一批订单，`event_id = order:<order_id>`） |

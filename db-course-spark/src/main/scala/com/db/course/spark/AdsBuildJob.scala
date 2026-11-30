@@ -293,8 +293,16 @@ object AdsBuildJob {
     println(s"[AdsBuildJob] === ads_funnel_daily ===")
 
     // 第 2..5 步直接来自 dwd_funnel_step；第 1 步（注册）改用 dwd_user.register_dt。
-    // 两者在"窗口内注册用户集合"上等价，但 dwd_user 是一人一行的 100 万行快照，
-    // 而 dwd_funnel_step 还要带着 2..5 步的全部行 —— 只读快照更便宜，也不必再过滤 step_no。
+    //
+    // ⚠️ 第 1 步的 cohort 是**截至窗口末日已注册的全部用户**（register_dt <= dt），
+    // 不是"窗口内新注册"。这不是口径漂移，是被数据集逼出来的一条：这份 Kaggle 数据集的
+    // users 表 register_time 只到 2026-09-13（实测 1,000,000 行的 min/max），而事件覆盖到
+    // 2026-11-25 —— 最近两个多月**一个注册都没有**。若按"窗口内注册"取 cohort，任何以
+    // 2026-10~11 结束的窗口漏斗都会是 0/0/0/0/0（链式交集的首项为 0，后面全被乘成 0），
+    // 看起来像链路坏了，其实是把"新客漏斗"套在了一段没有新客的数据上。
+    // 改成累计注册用户作为 cohort 后，漏斗回答的是"注册用户里多少人登录/浏览/下单/支付"，
+    // 五步单调、且第 2 步仍精确等于 uv(login)（登录者必然有 user_id，已含于注册 cohort）。
+    // "窗口内新注册人数"仍然单独体现在 ads_overview_daily.new_users（那里 0 是对的）。
     //
     // 关键：向量是**逐级取交集**，不是各步各自 distinct。
     //   S_1 = T_1,  S_k = S_{k-1} ∩ T_k
@@ -315,7 +323,7 @@ object AdsBuildJob {
         UNION ALL
         SELECT c.dt, c.window_days, u.user_id, CAST(1 AS TINYINT)
         FROM __combos c
-        JOIN ${c.dwdT("dwd_user")} u ON u.register_dt BETWEEN c.start_dt AND c.dt
+        JOIN ${c.dwdT("dwd_user")} u ON u.register_dt <= c.dt
       ) z
       GROUP BY dt, window_days, user_id
     """).createOrReplaceTempView("__fmem")
