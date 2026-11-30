@@ -1,0 +1,30 @@
+<?xml version="1.0"?>
+<?xml-stylesheet type="text/xsl" href="configuration.xsl"?>
+<!--
+  ===========================================================================
+  这个文件的职责：覆盖 hbase-default.xml 里那些**值是类名字符串**的默认项，
+  把它们指到本 jar 内的 shaded 实现。
+  ===========================================================================
+  和 core-site.xml 是同一个病：shade 只改写字节码里的类引用，不改写 XML 里
+  的字符串，而 HBase 用 conf.getClass(键, ...) 按字符串反射加载。本 jar 把
+  org.apache.hadoop.* 重定位到 shaded.org.apache.hadoop.*（hbase-client 跟着
+  一起被重定位），于是 hbase-default.xml 里的 unshaded 类名在用户类加载器里
+  解析不到：
+
+    IOException: UndeclaredThrowableException
+      → RuntimeException: ClassNotFoundException:
+          Class org.apache.hadoop.hbase.client.ClusterStatusListener$MulticastListener not found
+        由 ConnectionImplementation 的构造函数抛到 ConnectionFactory.createConnection
+
+  为什么不写在 core-site.xml：hbase-default.xml 是 HBaseConfiguration.create()
+  时才挂上的资源，优先级高于先前加载的 core-site.xml，同键会被它盖回去；
+  hbase-site.xml 是 HBaseConfiguration 里优先级最高的一层，放在这才生效。
+
+  连接建立成功后（ZK 注册表 + dim:user 上的一次 Get 都验过）不再需要别的覆盖。
+-->
+<configuration>
+  <property>
+    <name>hbase.status.listener.class</name>
+    <value>shaded.org.apache.hadoop.hbase.client.ClusterStatusListener$MulticastListener</value>
+  </property>
+</configuration>
