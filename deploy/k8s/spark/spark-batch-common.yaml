@@ -183,7 +183,13 @@ data:
         - name: fetchjars
           configMap:
             name: spark-fetch-jars
-            defaultMode: 0755
+            # 必须写成 **493**（= 0755）。两条都不能省：
+            #  * 别写 `0755`：Spark 用 Jackson 读 pod template，会把它当十进制 755，
+            #    超过 0777 上限，API server 422 直接拒掉整个 pod；
+            #  * 别省掉：init 容器里是 `sh -c "/fetchjars/fetch-jars.sh"`，即把脚本
+            #    当**可执行文件**跑，缺执行位就是 exit 126 Permission denied。
+            #  （driver 模板里同样的 0755 由 kubectl 解析、走的是八进制，没问题。）
+            defaultMode: 493
 ---
 # 拉 hadoop-aws + aws-java-sdk-bundle 的脚本。抽成 ConfigMap 是因为 **driver pod 和
 # executor pod 要拉同一份**：原来这段 25 行 shell 在文件里抄了两遍，改一处漏一处
