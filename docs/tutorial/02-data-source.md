@@ -1,224 +1,312 @@
-# 实验 2 · 数据生成与埋点
+# 实验 2 · 数据回放与采集
 
-整条管道的数据源头在这里。这个实验偏理解：搞清楚那批"看起来挺真实"的餐厅/菜品/用户/行为数据是怎么来的，一次用户点击是怎么从浏览器走到 Kafka 的。代码任务很轻，主要是读懂一条埋点事件结构、调 profile 参数看数据量变化。
+数据集是躺在磁盘上的**历史**文件，而实时链路的意义在于"正在发生的事"。回放器把
+365 天的历史事件按时间轴重新"发生"一遍 —— Flink 的窗口、Redis 的在线计数、看板上的
+实时曲线才有东西可算。它是这条链路上**唯一一个"造流量"的组件，但它造的不是假数据**：
+每一条都是数据集里的真实事件。
 
----
-
-## 数据从哪来
-
-数据生成器（Node.js）读两份输入：种子文件和行为参数。种子文件里是餐厅、菜品、地理、姓氏、行为模板；参数文件控制用户数、天数、并发、QPS。生成器按这些参数回放用户旅程，把每次操作变成一条 TrackEvent。
-
-业务数据（餐厅、菜品、订单）直接落 MySQL。埋点事件走另一条路：dining-api 收到请求后，通过 Logback 把事件写进 `events.log`，Flume 采集这个文件推到 Kafka topic `track-raw-<id>`，下游才消费。
-
-dining-api 和 crowd-api 之间唯一的耦合点就是 `events.log`。A 写文件，Flume 采集，Kafka 解耦——这是工业界常见的日志解耦模式，两个系统彼此不直接调用。
-
-**输入**
-
-```
-scripts/data-generator/profiles.yml      行为参数（用户数 / 天数 / 并发 / QPS）
-scripts/data-generator/seed/             种子
-  ├── restaurants/    连锁 + 独立餐厅
-  ├── dishes/         13 种菜系菜品
-  ├── geo/            城市/区县/菜系亲和度
-  ├── users/          百家姓/常用名/号段
-  └── behavior/       用餐时段权重 + 马尔可夫旅程模板
-```
-
-**输出**
-
-```
-MySQL  db_course_dining_<id>             业务表
-         t_user / t_restaurant / t_menu_item /
-         t_menu_category / t_menu_sku / t_order / t_order_item /
-         t_id_mapping / t_track_event
-MySQL  db_course_crowd_<id>              广告侧表
-         t_advertiser / t_ad_campaign
-Kafka  track-raw-<id>   (16 分区)        埋点事件流
-```
-
-几个核对源码得出的关键事实：
-
-- 数据生成器入口是 `scripts/data-generator/master-coordinator.js`，由 `--profile / --mode / --api-base` 控制。`workers / max_qps / batch_size / days` 不是 CLI flag，而是写在 `profiles.yml` 里——要调并发就改 profile。
-- 装载器是 `inject-data.js`，它直接用 `mysql2` 批量 INSERT，不走中间 SQL 文件；`generate-seed-sql.js` 是另一条路径，把种子文件转成 `seed_sql/*.sql` 备用（产出 `t_restaurant / t_menu_item / t_menu_category / t_menu_sku / t_advertiser / t_ad_campaign` 六张表的 INSERT）。学生只跑 workflow，不碰这两个脚本。
-- Worker 类就叫 `Worker`（在 `worker.js` 里），默认 `mode='http'`，用 axios 批量 POST 到 `/api/v1/track/batch`；只有 `playwright` 模式才启动无头浏览器回放。
-- 埋点落盘：dining-api 通过 `@TrackEventLog` AOP 切面（`TrackEventLogAspect`）+ Logback 写 `/var/log/db-course/track/events.log`。用 `FixedWindowRollingPolicy + SizeBasedTriggeringPolicy 64MB` 才滚动，是为了避免 inode 频繁变化影响 Flume 采集。
-- Flume sidecar 配置在 `config/flume-track.conf`：Spooldir Source（监控 `track/` 目录）→ File Channel（崩溃不丢）→ Kafka Sink（topic `track-raw`）。注意是 spooldir，不是 TAILDIR。
-- Kafka topic `track-raw`（`config/kafka-setup.sh`）：16 分区，RF=1，保留 7 天，对应 Flink 并行度 16。
-
----
-
-## 数据链路
+链路本身很短：
 
 ```mermaid
 flowchart LR
-    P["profiles.yml<br/>+ seed/"] --> G["data-generator<br/>master-coordinator.js"]
-    G -->|"HTTP POST<br/>/api/v1/track/batch"| D["dining-api"]
-    D -->|"mysql2 / JPA"| M["MySQL<br/>db_course_dining_⟨id⟩"]
-    D -->|"@TrackEventLog AOP<br/>+ Logback"| L["events.log<br/>/var/log/db-course/track/"]
-    L -->|"Spooldir Source<br/>64MB 滚动"| F["Flume sidecar"]
-    F -->|"File Channel<br/>→ Kafka Sink"| K["Kafka<br/>track-raw-⟨id⟩ 16 分区"]
+    CSV["PVC /data/events/dt=&lt;date&gt;/part-NN.csv.gz<br/>（数据集自带的分片形态，只读）"]
+    R["回放器<br/>读 events 与 orders，按 event_time 近似有序，逐行吐 JSON"]
+    LOG["滚动日志 replay-*.log<br/>（回放器与 Flume 之间的 emptyDir）"]
+    F["Flume TAILDIR"]
+    K["Kafka track-raw<br/>16 分区"]
+    CSV --> R --> LOG --> F --> K
+    K -.->|实验 3| FLINK["Flink TrackEventEtlJob"]
 ```
 
-| 环节 | 角色 | 关键参数 |
-|------|------|---------|
-| data-generator | 生成用户旅程、按 QPS 限速回放 | `--profile`（用户数/天数/QPS 在 yml 里） |
-| dining-api | 接收埋点 → 落 MySQL + 写 events.log | `@TrackEventLog` 切面、`TRACK_LOGGER` |
-| events.log | A/B 系统唯一耦合点 | FixedWindow + 64MB 滚动 |
-| Flume sidecar | 采集日志 → Kafka | spooldir + File Channel + Kafka Sink |
-| Kafka `track-raw-<id>` | 解耦缓冲，下游 Flink 消费 | 16 分区，保留 7 天 |
+难点全在"两边怎么对齐"：一边是**哈希分片**的 CSV，一边是 Flume 的 **tail 语义**。
+这份文档只讲这两件事，以及它们各自为什么要那么做。
+
+> 全貌与数据集介绍见 [实验 1](./01-overview.md)；回放器产出的消费端见
+> [实验 3 Flink 实时消费与 id-mapping](./03-flink-consumer.md)；
+> 分层职责的全局视角见 [数据流全景](../architecture/data-flow.md)。
 
 ---
 
-## 任务 1：读懂一条 TrackEvent
+## 数据集在 PVC 上的样子
 
-学生不部署、不打包。在跑实验 3 之前，先看清一条埋点事件长什么样。
-
-下面是 TrackEvent 在 Kafka 上的真实 JSON 形态（21 字段，与 `db-course-common` 的 `TrackEvent.java` 一一对应，`@JsonNaming(SnakeCaseStrategy)` 把驼峰自动转下划线）：
-
-```json
-{
-  "event_id": "e_20260605A3F2B9C",
-  "device_id": "d_A3F2B9C01D04",
-  "user_id": "u_B4E3A1D02C05",
-  "event_type": "page_view",
-  "page_url": "/restaurant/r_001",
-  "element_id": null,
-  "restaurant_id": "r_001",
-  "duration_ms": 45000,
-  "city": "上海",
-  "district": "浦东新区",
-  "device_type": "mobile",
-  "os_type": "ios",
-  "extra_data": "{\"source\":\"ad_banner\"}",
-  "event_time": "2026-06-05T18:30:00.000",
-  "ip": null,
-  "user_agent": null,
-  "session_id": null,
-  "referrer": null,
-  "utm_source": null,
-  "utm_medium": null,
-  "utm_campaign": null
-}
+```text
+/data
+├── manifest.json                 # 行数 / 大小 / 每个文件的 sha256
+├── events/
+│   ├── dt=2025-11-26/
+│   │   ├── part-00.csv.gz
+│   │   ├── part-01.csv.gz
+│   │   └── …                     # 每天 64 个 part
+│   └── dt=2026-11-25/ …
+├── parquet/
+│   ├── users/                    # 批腿（实验 4）读的是这一份
+│   ├── events/                   # 按 event_date 分区的列式文件
+│   └── …                         # 共九张表
+├── splits/{train,test}.txt       # 按时间切的训练/测试天数
+└── sample/*_head1000.csv         # 每张表头 1000 行，方便先看一眼
 ```
 
-字段分类（21 个）：
+**`manifest.json` 是这一版系统的"账本"**，回放和装载都围着它转：
 
-| 类别 | 字段 |
-|------|------|
-| 标识（4） | `event_id` / `device_id` / `user_id` / `session_id` |
-| 行为（4） | `event_type` / `page_url` / `element_id` / `restaurant_id` |
-| 测量（2） | `duration_ms` / `event_time` |
-| 上下文（4） | `city` / `district` / `device_type` / `os_type` |
-| 归因（4） | `referrer` / `utm_source` / `utm_medium` / `utm_campaign` |
-| 网络（2） | `ip` / `user_agent` |
-| 扩展（1） | `extra_data`（JSON 字符串，放任意附加字段） |
+- 它记录每张表的 `tables.<t>.rows`（行数），以及每个文件的 sha256（对**解压后**的字节算）。
+- 批腿的 `DatasetToOdsJob` 拿 `tables.<t>.rows` 做**行数对账**：装载后的 `count(*)`
+  必须等于它，否则作业以非 0 退出（见 [实验 4](./04-spark-ods.md)）。
+- 文件有若干 MB（逐文件 sha256 占空间），但**判断只用到 `rows` 字段**。
 
-严格 21 字段清单见 `db-course-common/.../TrackEvent.java`——实验 3 的 Flink 作业会用 `TrackEventDeserializationSchema` 把上面这行 JSON 反序列化成 `TrackEvent` 对象。
+同一份数据集在磁盘上有两种物理形态：`events/dt=<date>/part-NN.csv.gz` 是**逐行**的
+CSV 分片（每天 64 个 part），`parquet/` 是**列式**的副本。回放器读的是前者，不是
+`parquet/` —— 原因下一节就讲。
 
-思考一下：脏数据为什么是"跳过"而不是"抛异常"？如果改成抛异常，Flink 作业会怎样？这和 exactly-once / at-least-once 语义有什么关系？答案在实验 3 揭晓。
-
----
-
-## 任务 2：profile 对数据规模的影响
-
-打开 `scripts/data-generator/profiles.yml`，对照下表填空（不要改文件，在笔记里答）：
-
-| profile | total_users | days | workers | max_qps | 粗估单次运行事件量级 |
-|---------|-------------|------|---------|---------|---------------------|
-| demo | 1,000 | 3 | 1 | 5 | 千 ~ 万 |
-| lab | 500,000 | 7 | 4 | 500 | ____________ |
-| inject | 1,000,000 | 30 | 8 | 5,000 | ____________ |
-| production | 10,000,000 | 30 | 16 | 10,000 | ____________ |
-| full_day | 50,000,000 | 1 | 16 | 10,000 | ____________ |
-
-单用户日均事件数服从幂律（头部 1% 用户 85 次/天，尾部 80% 用户仅 1.4 次/天），所以"事件量 ≈ 用户数 × 天数 × 加权日均事件数"。量级估算即可。
-
-填完对照下表（数量级对得上就行）：
-
-| profile | 用户数 × 天数 | 大致事件量级 | 说明 |
-|---------|--------------|-------------|------|
-| `demo` | 1k × 3 | 千级（~10³） | 演示/调试，单机几秒跑完，主要看链路通不通 |
-| `lab` | 50 万 × 7 | 百万级（~10⁶） | 课堂默认 profile，能撑起 HBase/MySQL 延迟差异 |
-| `inject` | 100 万 × 30 | 亿级（~10⁸，Kafka 侧） | 压测 Kafka 吞吐 + Flume 采集，QPS=5000 会触发背压 |
-| `production` | 1000 万 × 30 | 十亿级（~10⁹） | 模拟生产规模，单机跑不完，仅供观察 DS 任务分布 |
-| `full_day` | 5000 万 × 1 | 单日千万级（~10⁷） | 短时间高并发灌入单日数据，验证 Flink 实时落盘 |
-
-关注两个跨数量级跃迁：① `demo → lab`（千→百万，HBase/MySQL 延迟差开始显现）；② `lab → inject`（百万→亿，Kafka 分区与 Flink 并行度开始成为瓶颈）。这两个拐点是后续实验要量化对比的地方。
+`orders/orders-part-NN.csv.gz`（64 个分片，59.4M 行）也是逐行 CSV，但它**不按日期分区**：
+回放某一天的订单要把 64 个分片整表扫一遍，再按 `create_time` 的日期过滤。所以回放器把
+订单**补在当天事件之后**，而不是插进事件的严格时间序里 —— 这是为省一次重排做的取舍，
+`--tables events` 可以单独关掉它。
 
 ---
 
-## 参考实现
+## 回放器：`scripts/dataset-replayer/`
 
-本实验不需要写管道 job（数据生成器是 Node.js 脚本，不是大数据 job）。好奇的话对照下面几个文件读：
+一个零依赖的 Node 程序（`src/index.js` 是入口）。`package.json` 里
+`"test": "node --test tests/"`，测试用 Node 内建的 `node:test`，不需要装任何东西。
 
-| 文件 | 作用 |
-|------|------|
-| `scripts/data-generator/master-coordinator.js` | 入口协调器：加载 profile/seed → 按天生成事件 → TokenBucket 限速 → 分发到 worker |
-| `scripts/data-generator/worker.js` | `class Worker`：默认 http 模式批量 POST `/api/v1/track/batch`，playwright 模式启动无头浏览器 |
-| `scripts/data-generator/generate-seed-sql.js` | 把 seed YAML/CSV 转成 `seed_sql/*.sql`（6 张维表 INSERT） |
-| `scripts/data-generator/inject-data.js` | 用 `mysql2` 直接批量 INSERT 业务表，不走中间 SQL 文件 |
-| `db-course-dining/.../TrackEventLogAspect.java` | `@TrackEventLog` AOP 切面：方法返回后构造 TrackEvent 调 `trackService.receiveEvent` |
-| `db-course-dining/.../logback-spring.xml` | `TRACK_FILE` appender：FixedWindow + 64MB → `events.log` / `events.%i.log` |
-| `config/flume-track.conf` | Flume agent a1：spooldir → file channel → kafka sink |
-| `config/kafka-setup.sh` | 建 topic `track-raw`（16 分区 RF=1）/ `track-clean`（8 分区） |
+### 为什么读 CSV.gz，而不是 Parquet
+
+回放器的需求是"**逐行吐事件**"——按 `event_time` 顺序，一行一条，吐完就走。
+Parquet 是**列式**存储，它的价值（列裁剪、谓词下推、压缩比）在这个场景一条都用不上，
+反而要引一个 Parquet 读取器。而这个镜像刻意**不碰任何 npm 依赖**：`Dockerfile` 里
+只 `COPY package.json ./` 和 `COPY src ./src`，根本没有 `npm install` 这一步 ——
+内网构建机上没有外网也能出镜像。CSV 就不同：`src/csv.js` 里手写了一个 RFC4180
+状态机（按状态机逐字符走，不 `split`——`properties` 是 JSON，里面本来就有逗号），
+gzip 用 Node 自带的 `zlib` 就能解开，整条路零外部依赖。
+
+所以分工是明确的：**列式数据留给 Spark（实验 4），逐行回放走 CSV**。这份 CSV 是数据集
+自带的、和 `dt=` 目录一一对应的形态，回放器不需要自己再造一份。
+
+`orders` 的 CSV 同理：数据集里的下单**不是埋点事件**（`event_name` 里没有 `order`），
+回放器把一行订单**派生**成一条 `order` 事件（`event_id = order:<order_id>`，`properties`
+里放订单状态、件数、实付金额）。这个 id 与 DWD 批腿从 `dwd_order` 派生出来的那条**逐字相同**，
+两腿最终在 `dwd_event` 里按 `event_id` 去重收敛。
+
+### 为什么要"近似有序"，而不是严格有序
+
+数据集的 64 个 part 是**哈希分片，不是时间分片** —— 实测 `part-00` 的 73,327 行里有
+5,534 处时间倒挂，`part-30` 的跨度是 19:41 → 13:12（跨了大半天）。所以简单的 k 路归并
+（每路取一行比大小）得不到有序输出。
+
+`src/replay.js` 的做法是"**读进一个有界的最小堆，堆满了才吐最小值**"：
+
+- `bufferSize` 条事件之内严格有序，超出这个窗口的次序不做保证。
+- 代价恒定（`bufferSize` 条事件占内存），`--buffer` 调大就把窗口调大。
+- 乱序**如实计数**，最后打印在"乱序条数"里，不藏起来。
+
+这个保证对下游够用：Flink 侧的水位线是 `forBoundedOutOfOrderness(5 秒)`，而且 MySQL
+看板 sink 用的是**处理时间**窗口（[实验 3](./03-flink-consumer.md) 详解）—— 实时腿本来
+就不依赖事件时间的严格有序。回放器保持大致有序，是为了让"看板跟着回放进度走"在语义上
+说得通，而不是为了满足窗口。
+
+### 公开列名怎样映射回内部 schema
+
+`src/mapping.js` 是**唯一做改名的地方**。ODS 贴源层用的是数据集的公开列名，只有实时腿
+要过 Flink，而 Flink 的事件模型是平台自己的字段名，所以改名只能发生在这里：
+
+| 数据集列名 | 输出字段 | 说明 |
+|---|---|---|
+| `event_name` | `event_type` | 平台的历史字段名，Flink 的分支/统计按它走 |
+| `properties` | `extra_data` | 同上 |
+| `event_date` | （丢弃） | 分区列，拿它和 `event_time` 互相校验；不一致会被计数 |
+
+时间也要规整：数据集是 UTC 的 `'YYYY-MM-DD HH:MM:SS'`，而 Flink 侧
+`@JsonFormat(pattern = "yyyy-MM-dd'T'HH:mm:ss.SSS")`。`normalizeEventTime()` 补上 `T`
+和毫秒。**不补的话 Flink 侧 `readValue` 直接抛异常 → 被当成畸形记录静默丢掉**，
+表现为"Kafka 在进、Flink 一条不出"，极难查。
+
+另外两条纪律：
+
+- **空串一律变 `null`**：数据集用空串表示"这个字段没有值"，而 JSON 里 `null` 才是不存在。
+  Flink 侧两者都进不了分支，但 `null` 在 Hive 里是 `NULL`、空串是 `''`，到 DWS 做
+  `count(distinct)` 时口径就分了叉。
+- **缺必需列就硬失败**：`buildIndex()` 要求 `event_id` / `event_name` / `event_time` 必须在，
+  其余列缺了只警告（数据集版本迭代时多一列少一列不该让回放器起不来）。
+
+### 为什么要 tmp + rename 写滚动日志
+
+`src/sink.js` 的 `RollingNdjsonWriter` 不是往"一个永远增长的 `events.log`"里写，而是攒到
+`--roll-mb`（默认 64 MB）就 close + rename 成一个新文件：
+
+```text
+.replay-20261130T101530Z-000.tmp   ← 正在写（点开头，Flume 的 glob 匹配不到）
+replay-20261130T101530Z-000.log    ← 写完 rename 过来，从这一刻才可采
+```
+
+原因是 **Flume 的 TAILDIR 语义**：它会在文件刚建、内容还只有半行的时候就追上去，
+并按 `idleTimeout` 判定"这条写完了"然后关掉它 —— 之后再往同一个文件追加，那部分就
+永远丢了。**滚动 + rename 让每个 `.log` 都是完整且终态的**：Flume 追上就追上了。
+代价是采集延迟多一个滚动周期（64 MB ≈ 6 秒）。
+
+顺带一个细节：Flume 侧 `deletePolicy=immediate`，读完即删。日志目录是 pod 内的
+`emptyDir`，不删会把节点磁盘撑满 —— 而节点磁盘满会连带驱逐**同节点上的其它 pod**
+（包括 MySQL），不是只坏这一个。
+
+### 主要参数
+
+`node src/index.js` 认这些参数（`index.js` 顶部的 `USAGE` 就是权威列表）：
+
+| 参数 | 含义 |
+|---|---|
+| `--data-root DIR` | 数据集根目录，默认 `/data` |
+| `--out DIR` | 输出目录，默认 `/var/log/db-course/track` |
+| `--dt-from` / `--dt-to` | 起始/结束日期 `YYYY-MM-DD`（含），按 `dt=` 目录裁剪 |
+| `--tables LIST` | 回放哪几张表，逗号分隔：`events,orders`（默认两张都放）。`events` 必选 —— 日期窗口是从 `events/dt=*` 列出来的；`--tables events` = 不回放下单 |
+| `--speed N` | 加速倍数，`3600` = 1 秒回放 1 小时事件时间（可写 `3600x`）；`0` = 尽快 |
+| `--rate N` | 每秒最多吐 N 条（默认 0 = 不限），护集群用 |
+| `--buffer N` | 排序缓冲条数（默认 200000，0 = 不缓冲）|
+| `--roll-mb N` | 单文件滚动阈值 MB（默认 64）|
+| `--max-events N` | 吐 N 条后停止（冒烟测试）|
+| `--loop` | 放完一轮回到起始日期继续 |
+| `--dry-run` | 只解析、只统计，不写文件 |
+| `--progress-sec N` | 进度打印间隔秒数（默认 10，0 = 不打印）|
+
+两个节奏闸门（`src/pacer.js`）取更慢的那个：`--speed` 是"让课堂上的看板能看着数字往上
+跳"；`--rate` 是"回放器不限速时能把 Kafka 打成背压，最后表现成回放器卡住（其实是被
+下游堵住了）"。注意 `--speed` 是**上限不是下限**：读盘和解析跟不上时不会额外拖慢，
+跑满为止。
+
+为什么要 `--dt-from/--dt-to`：整份数据集 16.9 亿条事件，按实测约 1.8 万条/秒要跑 26 小时；
+上课演示只回放一天（约 460 万条）就够了。
 
 ---
 
-## 运行与验证
+## Flume：把日志采到 Kafka
 
-学生环境已预部署：dining-api / Flume sidecar / Kafka / MySQL 都在跑，data-generator 脚本由 CI 打包并注册到 DolphinScheduler。学生只需要在 DS 里运行 workflow。
+Flume 作为**回放器的 sidecar 跑在同一个 pod 里**（`deploy/helm/db-course/templates/app/replayer.yaml`）。
+这不是随手选的：
 
-### 在 DolphinScheduler 运行 workflow
+- 两个容器中间那份滚动日志是 **`emptyDir`（本地卷）**，**跨 pod 挂不上**；
+  合在一个 pod 里才能共享。
+- 顺带也让"采集"这件事和"生产"这块拼图贴在一起看得见。
 
-1. 打开 DolphinScheduler：`http://test1.bbt.sspu.edu.cn`，登录学生账号，进入项目 `db-course-<你的学号>`。
-2. 找到 `data-generator` workflow（CI 已注册）。它通常包含两类任务节点：
-   - `seed-inject`：调用 `inject-data.js`，把种子数据 + 批量用户/订单灌进 MySQL。
-   - `generate-events`：调用 `master-coordinator.js --profile <选定 profile>`，向 dining-api 回放行为事件。
-3. 选参数（典型：先 `profile=demo` 跑通，再切 `lab`），点运行，在 DAG 视图里观察任务状态和日志。
+配置本身（`config/flume-track.conf` 是可读版，集群里的 ConfigMap 是同一份，只差
+`kafka.bootstrap.servers` 从 `localhost:9092` 换成 `kafka-svc` 的 FQDN）：
 
-不要在本机 `node master-coordinator.js`——数据生成器跑在 DS worker 上，直接连公用基础设施。
+```properties
+# ---- Source: TAILDIR ----
+a1.sources.r1.type = TAILDIR
+a1.sources.r1.filegroups.g1 = /var/log/db-course/track/replay-.*\.log
+a1.sources.r1.positionFile = /opt/flume/checkpoint/taildir_position.json
+a1.sources.r1.deletePolicy = immediate
 
-### 验证 MySQL 业务表
+# ---- Channel: memory ----
+a1.channels.c1.type = memory
+a1.channels.c1.capacity = 1000000
+
+# ---- Sink: Kafka ----
+a1.sinks.k1.type = org.apache.flume.sink.kafka.KafkaSink
+a1.sinks.k1.kafka.topic = track-raw
+a1.sinks.k1.kafka.producer.compression.type = none
+```
+
+三处关键选择，理由都写在那份带注释的配置里：
+
+- **TAILDIR 而不是 spooldir**。spooldir 的语义是"整个文件读完就标记为已消费
+  （重命名加 `.COMPLETED`）"，之后再往同一个文件追加的内容**永远不会被读到**。
+  TAILDIR 按 inode+offset 记住读到哪里（`positionFile`），追加多少读多少，进程重启
+  不重复、不丢。glob 只匹配已经 rename 完的 `replay-*.log`，正在写的 `.tmp` 看不见。
+- **memory channel 而不是 file channel**。数据源是可重放的（数据集就在 PVC 上，
+  重跑一遍就能补齐），丢几秒没有不可恢复的后果；而 file channel 要再占一份同量级磁盘，
+  且它的 fsync 是这条链路最慢的一环。**代价也写清楚**：Flume 进程被杀，channel 里
+  没送出去的那批就没了 —— 这是刻意的教学取舍，不是疏漏。
+- **Kafka 压缩用 `none`**。排障时最常用的动作是 `kafka-console-consumer` 和用轻量
+  客户端抽检，而多数轻量客户端解不了 snappy（报 `Snappy compression not implemented`）。
+  内网带宽不是瓶颈，换可观测性是划算的。
+
+Kafka 侧 topic `track-raw` 是 **16 分区**（`config/kafka-setup.sh`），对应 Flink 的并行度。
+
+> 重复消费怎么算：回放器重启会从当天的开头重放（`--dt-from` 不变的话），Flink 侧靠
+> `group-offsets` + DWD 层按 `event_id` 去重兜底。"至少一次"对下游意味着什么，
+> 正是 [实验 5](./05-spark-dwd.md) 要讲的东西。
+
+---
+
+## 你要做什么
+
+回放器默认是**关着的**（它是个常驻生产者，只在讲实时腿这一节开）：
 
 ```bash
-mysql -h mysql-svc.db-course-<id>.svc.sspu.local -uroot -p<pwd> db_course_dining_<id>
-
-SELECT COUNT(*) FROM t_restaurant;
-SELECT COUNT(*) FROM t_menu_item;
-SELECT COUNT(*) FROM t_order;
-
--- 看一条真实订单（验证"真实感"——餐厅名、菜品名应是中文）
-SELECT o.order_id, o.actual_amount, o.status, r.name AS restaurant, o.create_time
-FROM t_order o JOIN t_restaurant r USING(restaurant_id)
-ORDER BY o.create_time DESC LIMIT 3;
+helm upgrade --install db-course deploy/helm/db-course -n advisor-bbt \
+  -f deploy/helm/db-course/profiles/infra.yaml \
+  -f deploy/helm/db-course/profiles/app.yaml \
+  --set app.replayer.enabled=true \
+  --set app.replayer.dtFrom=2025-11-26 --set app.replayer.dtTo=2025-11-26
 ```
 
-### 验证埋点 → Kafka 链路
+1. 先 `--dry-run` 跑一天，看回放器能读出多少条、乱序多少条、分区日期不一致多少条。
+2. 真跑一天（读也不写的冒烟版本），确认日志文件能滚动出来、Flume 能采进 Kafka。
+3. 在 Kafka 里抽几条，确认它们就是数据集里的事件、字段名已经改过
+   （`event_name` 变成了 `event_type`）。
+
+顺带把回放器的单元测试跑一遍 —— 那条"part 之间表头不一致时硬失败"的用例值得读：
+数据集版本迭代时多一列少一列只该警告，但**表头不一致必须停**，宁可停，也不要按错位
+去解释数据。
+
+---
+
+## 怎么验证
 
 ```bash
-# ① 看埋点日志文件（一行一条 JSON，dining-api 写出来的）
-tail -n 2 /var/log/db-course/track/events.log
+# 1) 回放器只解析不写，先看规模、乱序条数和日期不一致条数
+kubectl exec -n advisor-bbt deploy/dataset-replayer -c replayer -- \
+  node /app/src/index.js --data-root /data --dry-run \
+  --dt-from 2025-11-26 --dt-to 2025-11-26
 
-# ② 直接消费 Kafka，确认 Flume 把日志推了过来
-kafka-console-consumer.sh \
-  --bootstrap-server kafka-svc.bigdata-infra-mxk.svc.sspu.local:9092 \
-  --topic track-raw-<id> \
-  --max-messages 3 --timeout-ms 10000
+# 2) 日志目录在滚动（只有 .log，没有半截 .tmp 被采）
+kubectl exec -n advisor-bbt deploy/dataset-replayer -c replayer -- \
+  ls -lh /var/log/db-course/track | tail
 ```
 
-两条命令看到的 JSON 内容应该一致（差几个 event_id 正常，消费和落盘有微秒级时间差）。这样就完成了从浏览器到 Kafka 的端到端验证。
+`--dry-run` 的报告里有四个数必须会看（下面是一个示意，具体数字以你跑出来的为准）：
 
-如果 ② 消费不到：先确认 ① 有新行写入；再确认 Flume sidecar 容器在跑（日志在 `/var/log/flume/`）；最后确认 topic 名带对了学号后缀 `track-raw-<id>`。
+```text
+[replayer] 事件总数        4635674
+[replayer] 乱序条数        1234（排序窗口外）
+[replayer] 分区日期不一致  0
+[replayer] 匿名事件        690000（user_id 为空，device_id 一定有）
+[replayer] 订单事件        163000（orders 派生的 order 事件，event_id = order:<order_id>）
+```
+
+- **事件总数**应当和 `manifest.json` 里 `tables.events.rows` 除以 365 的数量级相符
+  （17 亿条事件摊到 365 天，一天约 460 万条）；
+- **乱序条数**非 0 是正常的（哈希分片），但应当是总量的很小一部分；
+- **分区日期不一致**应当恒为 0。一旦不为 0，说明 `dt=` 目录和 `event_time` 的日期对不上，
+  时区口径已经漂了 —— 这是"所有下游指标整体偏 8 小时"的源头；
+- **匿名事件**约占 15%。它们没有 `user_id`，但 `device_id` 一定有 —— Flink 侧先按
+  `device_id` 查 `dim:id_map` 补回 `user_id`，补不回来才保持匿名（见实验 3）。
+- **订单事件**的量级是当天订单数，`--tables events` 时为 0。
+
+```bash
+# 3) Kafka 里确实进了数据，而且能直接读（compression=none 的原因）
+kubectl exec -n advisor-bbt kafka-0 -- \
+  kafka-console-consumer.sh --bootstrap-server localhost:9092 \
+  --topic track-raw --from-beginning --max-messages 3
+
+# 4) 本地把回放器的单元测试跑一遍（Node 内建 test，无需安装依赖）
+cd scripts/dataset-replayer && npm test
+```
+
+第 3 步的输入里应当能看到 `"event_type": "page_view"` 这样的字段 —— 那是回放器改过名
+之后的样子，和数据集原始 CSV 里的 `event_name` 已经不是一个列名了。当天订单回放完后
+还会出现 `"event_type": "order"`、`"event_id": "order:<order_id>"` 的行。
 
 ---
 
-## 思考
+## 观察与思考
 
-1. **幂律的代价**：`profiles.yml` 里 `lab` profile 的 `max_qps=500`，但头部 1% 用户一天能产生 85 个事件。如果 50 万用户同时活跃，QPS 上限会成为瓶颈吗？瓶颈会表现在哪里（dining-api / Flume / Kafka）？
-2. **解耦的代价**：dining-api 把埋点写文件再交给 Flume，而不是直接 `producer.send()` 到 Kafka。这种日志解耦换来了什么、付出了什么？（考虑 dining-api 重启、Kafka 抖动、可观测性。）
-3. **滚动策略的选择**：Logback 用 `FixedWindowRollingPolicy + SizeBasedTriggeringPolicy 64MB`，而不是按时间每分钟滚动。为什么？（Flume spooldir 是按文件采集的，文件数太多会怎样？）
-4. **profile 切换**：从 `demo` 切到 `lab`，数据量跨 3 个数量级。后续实验里，哪些后端（HBase / MySQL / Neo4j）会最先感受到压力？
+1. 回放器为什么读 CSV 而**不**读 `parquet/`？如果换成读 Parquet，会多出什么依赖、
+   又能省掉什么？（提示：回放是逐行还是逐列？）
+2. `--buffer` 从 200000 调到 0 会怎样？调到 5000000 又会怎样？
+   （提示：内存是 O(buffer) 的，而乱序窗口只会变大，不会变小）
+3. 滚动日志为什么必须"先写 `.tmp` 再 rename"？如果直接写 `replay.log` 并一直追加，
+   Flume 会以什么方式**安静地**丢掉数据？
+4. memory channel 丢数据这件事，为什么在这里可以接受？如果这条链路的源是不可重放的
+   （比如线上的真实埋点），同样的选择还成立吗？
 
----
-
-下一步：[实验 3 · 实时管道（Flink ETL）](03-flink-consumer.md)，消费 `track-raw-<id>` 这条 Kafka 流，做清洗、富化、落 HDFS / Redis / MySQL。
+下一步 → [实验 3 Flink 实时消费与 id-mapping](./03-flink-consumer.md)。

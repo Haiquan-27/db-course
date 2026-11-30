@@ -49,7 +49,7 @@ public interface AdsMapper {
                                      @Param("to") LocalDate to,
                                      @Param("eventName") String eventName);
 
-    /** 数据集里实际出现过的事件名，用于前端事件选择器 —— 不用在前端硬编码 8 个常量。 */
+    /** 实际出现过的事件名（10 个原生 + 派生的 login/order），用于前端事件选择器 —— 不在前端硬编码常量。 */
     List<String> selectEventNames(@Param("from") LocalDate from, @Param("to") LocalDate to);
 
     // ------------------------------------------------------------------

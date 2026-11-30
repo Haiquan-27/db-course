@@ -1,6 +1,6 @@
 #!/bin/bash
 # =============================================================================
-# 按依赖顺序把批腿的六个 stage 全跑一遍
+# 按依赖顺序把批腿的七个 stage 全跑一遍
 # =============================================================================
 #   bash scripts/jobs/run-all.sh --dt-from today-30 --dt-to today-1
 #   bash scripts/jobs/run-all.sh --dt-from 2025-11-26 --dt-to 2026-11-25 --skip dataset-to-ods
@@ -14,6 +14,8 @@
 # 最难被发现的一类故障。
 #
 #   dataset-to-ods  数据集 parquet → Hive ods.*（读 PVC）
+#   id-map          ods.events ∪ ods.orders → dwd.dwd_id_map + HBase dim:id_map
+#                   （device_id → user_id；补回数据集里缺失的 user_id，两腿共用）
 #   dim-to-hbase    ods 维表 → HBase dim:*（Flink 实时腿的 id-mapping 用）
 #   dwd-build       ods → dwd.*（去重、规整、维表衍生列、漏斗步）
 #   dws-build       dwd → dws.*（用户/餐厅粒度的汇总）
@@ -26,7 +28,7 @@
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-ALL_STAGES=(dataset-to-ods dim-to-hbase dwd-build dws-build ads-build ads-to-mysql)
+ALL_STAGES=(dataset-to-ods id-map dim-to-hbase dwd-build dws-build ads-build ads-to-mysql)
 
 FROM=""; SKIP=(); PASS=()
 while [ $# -gt 0 ]; do

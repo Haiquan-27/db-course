@@ -185,8 +185,9 @@ object DwsBuildJob {
   // 列顺序 = 下面 ddlUserDaily 的顺序，两边必须一起改；SparkSupport.ensureTable 会拦住漂移。
   private val USER_DAILY_COLS = Seq(
     "user_id",
-    "pv", "click_cnt", "scroll_cnt", "search_cnt",
-    "add_cart_cnt", "form_submit_cnt", "pay_event_cnt", "refund_event_cnt",
+    "pv", "click_cnt", "scroll_cnt", "search_cnt", "filter_change_cnt",
+    "add_cart_cnt", "form_submit_cnt", "pay_event_cnt", "refund_event_cnt", "js_error_cnt",
+    "login_cnt", "order_event_cnt",
     "order_cnt", "pay_cnt", "refund_cnt", "total_amount",
     "session_cnt", "total_duration_ms",
     "first_event_time", "last_event_time",
@@ -196,8 +197,10 @@ object DwsBuildJob {
   private def ddlUserDaily(db: String) = s"""
     CREATE TABLE IF NOT EXISTS $db.dws_user_daily (
       user_id STRING,
-      pv BIGINT, click_cnt BIGINT, scroll_cnt BIGINT, search_cnt BIGINT,
+      pv BIGINT, click_cnt BIGINT, scroll_cnt BIGINT, search_cnt BIGINT, filter_change_cnt BIGINT,
       add_cart_cnt BIGINT, form_submit_cnt BIGINT, pay_event_cnt BIGINT, refund_event_cnt BIGINT,
+      js_error_cnt BIGINT,
+      login_cnt BIGINT, order_event_cnt BIGINT,
       order_cnt BIGINT, pay_cnt BIGINT, refund_cnt BIGINT, total_amount DECIMAL(18,2),
       session_cnt BIGINT, total_duration_ms BIGINT,
       first_event_time TIMESTAMP, last_event_time TIMESTAMP,
@@ -211,8 +214,10 @@ object DwsBuildJob {
     println(s"[DwsBuildJob] === dws_user_daily（${c.dtFrom} .. ${c.dtTo}）===")
     val s = c.spark
 
-    // 只保留登录用户：匿名事件的 user_id 为空，进不了"按用户"的汇总。它们不是脏数据，
-    // 只是属于另一个口径（匿名流量），在这里过滤掉，而不是 union 出一个 user_id='' 的假用户。
+    // 只保留有身份的记录：DWD 已经按 dwd_id_map 把能补的匿名事件补回 user_id 了，
+    // 这里过滤掉的是**补不回来**的那部分（批窗口里从没带 user_id 出现过的设备）。
+    // 它们不是脏数据，只是属于另一个口径（匿名流量），在这里过滤，
+    // 而不是 union 出一个 user_id='' 的假用户。
     val ev = cachedView(c, s"""
       SELECT user_id, dt, event_name, session_id, duration_ms, event_time,
              device_type, city, province
@@ -220,17 +225,27 @@ object DwsBuildJob {
       WHERE ${c.dtRange("")} AND user_id IS NOT NULL AND user_id <> ''
     """, "__ud_ev")
 
-    // 八个 event_name 就是数据集里的全集，八列相加 = 当天事件总数。
+    // dwd_event 的 event_name 全集是 12 个：
+    //   10 个数据集原生（见 docs/dataset/DATA_DICTIONARY.md）
+    //     page_view | click | scroll | search | filter_change | add_to_cart | form_submit | pay | refund | js_error
+    //   + 2 个 DWD 派生
+    //     login（当天有会话）| order（由 dwd_order 派生）
+    // 12 列相加 = 当天事件总数。**12 个都要数**：ADS 的"事件次数"分布桶直接取这 12 列之和，
+    // 少一个 event_name 那个桶就系统性偏低，而它的标签写的是"窗口内事件总数"。
     s.sql("""
       SELECT user_id, dt,
-        SUM(CASE WHEN event_name = 'page_view'   THEN 1 ELSE 0 END) AS pv,
-        SUM(CASE WHEN event_name = 'click'       THEN 1 ELSE 0 END) AS click_cnt,
-        SUM(CASE WHEN event_name = 'scroll'      THEN 1 ELSE 0 END) AS scroll_cnt,
-        SUM(CASE WHEN event_name = 'search'      THEN 1 ELSE 0 END) AS search_cnt,
-        SUM(CASE WHEN event_name = 'add_to_cart' THEN 1 ELSE 0 END) AS add_cart_cnt,
-        SUM(CASE WHEN event_name = 'form_submit' THEN 1 ELSE 0 END) AS form_submit_cnt,
-        SUM(CASE WHEN event_name = 'pay'         THEN 1 ELSE 0 END) AS pay_event_cnt,
-        SUM(CASE WHEN event_name = 'refund'      THEN 1 ELSE 0 END) AS refund_event_cnt,
+        SUM(CASE WHEN event_name = 'page_view'     THEN 1 ELSE 0 END) AS pv,
+        SUM(CASE WHEN event_name = 'click'         THEN 1 ELSE 0 END) AS click_cnt,
+        SUM(CASE WHEN event_name = 'scroll'        THEN 1 ELSE 0 END) AS scroll_cnt,
+        SUM(CASE WHEN event_name = 'search'        THEN 1 ELSE 0 END) AS search_cnt,
+        SUM(CASE WHEN event_name = 'filter_change' THEN 1 ELSE 0 END) AS filter_change_cnt,
+        SUM(CASE WHEN event_name = 'add_to_cart'   THEN 1 ELSE 0 END) AS add_cart_cnt,
+        SUM(CASE WHEN event_name = 'form_submit'   THEN 1 ELSE 0 END) AS form_submit_cnt,
+        SUM(CASE WHEN event_name = 'pay'           THEN 1 ELSE 0 END) AS pay_event_cnt,
+        SUM(CASE WHEN event_name = 'refund'        THEN 1 ELSE 0 END) AS refund_event_cnt,
+        SUM(CASE WHEN event_name = 'js_error'      THEN 1 ELSE 0 END) AS js_error_cnt,
+        SUM(CASE WHEN event_name = 'login'         THEN 1 ELSE 0 END) AS login_cnt,
+        SUM(CASE WHEN event_name = 'order'         THEN 1 ELSE 0 END) AS order_event_cnt,
         -- 空串 session_id 当作"没有会话"：COUNT(DISTINCT) 会跳过 NULL 却会把 '' 算成
         -- 一个真实会话，于是所有缺 session_id 的埋点被并成同一个"超级会话"，会话数虚低。
         COUNT(DISTINCT CASE WHEN session_id IS NULL OR session_id = ''
@@ -285,10 +300,14 @@ object DwsBuildJob {
         COALESCE(e.click_cnt, 0)        AS click_cnt,
         COALESCE(e.scroll_cnt, 0)       AS scroll_cnt,
         COALESCE(e.search_cnt, 0)       AS search_cnt,
+        COALESCE(e.filter_change_cnt, 0) AS filter_change_cnt,
         COALESCE(e.add_cart_cnt, 0)     AS add_cart_cnt,
         COALESCE(e.form_submit_cnt, 0)  AS form_submit_cnt,
         COALESCE(e.pay_event_cnt, 0)    AS pay_event_cnt,
         COALESCE(e.refund_event_cnt, 0) AS refund_event_cnt,
+        COALESCE(e.js_error_cnt, 0)     AS js_error_cnt,
+        COALESCE(e.login_cnt, 0)        AS login_cnt,
+        COALESCE(e.order_event_cnt, 0)  AS order_event_cnt,
         COALESCE(o.order_cnt, 0)        AS order_cnt,
         COALESCE(o.pay_cnt, 0)          AS pay_cnt,
         COALESCE(o.refund_cnt, 0)       AS refund_cnt,

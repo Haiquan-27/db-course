@@ -200,8 +200,9 @@ object AdsBuildJob {
     c.requireTable(c.dwdT("dwd_user"),  "先跑 DwdBuildJob --tables user")
     println(s"[AdsBuildJob] === ads_overview_daily（${c.dtFrom}..${c.dtTo}）===")
 
-    // dau 口径 = 当天**有会话**的去重用户。数据集里没有 login 事件，这正是
-    // "今天登录的用户有多少"的可执行定义（与 dwd_funnel_step 第 2 步同源）。
+    // dau 口径 = 当天**有会话**的去重用户。"今天登录的用户有多少"由此定义；
+    // DWD 已经把它物化成 login 事件，所以也可以直接 COUNT(DISTINCT user_id)
+    // WHERE event_name='login' —— 两者逐字等价（这次改造最强的一致性断言之一）。
     // 用 not-exists 之类会写成"当天有任何事件的用户"，那是 UV 不是 DAU —— 两者
     // 在本数据集里差得不多，所以错了也很难被发现，只能靠这里钉死口径。
     c.spark.sql(s"""
@@ -380,9 +381,14 @@ object AdsBuildJob {
     c.spark.sql(s"""
       SELECT c.dt AS dt, c.window_days AS window_days, d.user_id AS user_id,
              d.dt AS act_dt, d.active_hour AS active_hour,
+             -- 12 类事件之和（10 个数据集原生 + login + order）。少一列，
+             -- "事件次数"这个分布桶就系统性偏低，而标签写的是"窗口内事件总数"。
              (COALESCE(d.pv, 0) + COALESCE(d.click_cnt, 0) + COALESCE(d.scroll_cnt, 0) + COALESCE(d.search_cnt, 0)
+              + COALESCE(d.filter_change_cnt, 0)
               + COALESCE(d.add_cart_cnt, 0) + COALESCE(d.form_submit_cnt, 0)
-              + COALESCE(d.pay_event_cnt, 0) + COALESCE(d.refund_event_cnt, 0)) AS ev_row
+              + COALESCE(d.pay_event_cnt, 0) + COALESCE(d.refund_event_cnt, 0)
+              + COALESCE(d.js_error_cnt, 0)
+              + COALESCE(d.login_cnt, 0) + COALESCE(d.order_event_cnt, 0)) AS ev_row
       FROM __combos c
       JOIN ${c.dwsT("dws_user_daily")} d ON d.dt BETWEEN c.start_dt AND c.dt
     """).createOrReplaceTempView("__pu")
@@ -760,7 +766,7 @@ object AdsBuildJob {
     c.spark.sql("""
       SELECT 'user' AS subject, 'active_days' AS dimension, '活跃天数' AS dimension_cn,
              '天' AS bucket_unit, '窗口内活跃天数：1 / 2-3 / 4-7 / 8-14 / 15-30 / 30+' AS remark
-      UNION ALL SELECT 'user', 'event_cnt', '事件次数', '次', '窗口内事件总数：1-10 / 11-50 / 51-200 / 201-1000 / 1000+'
+      UNION ALL SELECT 'user', 'event_cnt', '事件次数', '次', '窗口内事件总数（12 类，含派生的 login/order）：1-10 / 11-50 / 51-200 / 201-1000 / 1000+'
       UNION ALL SELECT 'user', 'amount', '消费金额', '元', '窗口内支付金额：0 / 1-50 / 50-200 / 200-500 / 500-1000 / 1000+'
       UNION ALL SELECT 'user', 'active_hour', '活跃时段', '时', '按活跃天数取主导小时，0-23（UTC）'
       UNION ALL SELECT 'user', 'device_type', '设备类型', '', '用户设备类型（mobile/desktop/tablet）'

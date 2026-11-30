@@ -13,6 +13,18 @@
       </div>
     </el-card>
 
+    <!--
+      单日 KPI：事件分析要回答的第一个问题就是"今天登录的用户、今天购买的用户有多少"。
+      值取窗口内**最新一天**（T+1 的最后一天），不和趋势图一样按天铺开 ——
+      去重用户数不能跨天相加（同一个人连着登录三天会被算成三个"登录用户"），
+      所以这里只给一天 + 环比其前一天，和总览页同一个口径。
+    -->
+    <el-row v-if="cards.length" :gutter="16" class="card-row">
+      <el-col v-for="c in cards" :key="c.label" :xs="12" :sm="12" :md="6">
+        <StatCard v-bind="c" />
+      </el-col>
+    </el-row>
+
     <el-row :gutter="16">
       <el-col :md="24" :lg="16">
         <ChartPanel
@@ -70,7 +82,8 @@
 <script setup>
 import { computed, onMounted, ref, watch } from 'vue'
 import ChartPanel from '../../components/ChartPanel.vue'
-import { getEventDaily } from '../../api/analytics'
+import StatCard from '../../components/StatCard.vue'
+import { getEventDaily, getOverview } from '../../api/analytics'
 import { useAnalyticsStore } from '../../stores/analytics'
 import { CATEGORY_AXIS, GRID, TOOLTIP, VALUE_AXIS, barSeries, compactAxisLabel, emptyOption, lineSeries } from '../../utils/charts'
 import { compactNumber, plainNumber } from '../../utils/format'
@@ -79,8 +92,52 @@ const store = useAnalyticsStore()
 
 const eventName = ref('')
 const rows = ref([])
+/** 窗口内最新一天的平台指标（ads_overview_daily 的一行），给顶部 KPI 卡用。 */
+const latest = ref(null)
 const loading = ref(false)
 const error = ref('')
+
+/**
+ * 四张卡都是"单日去重用户数"。
+ *
+ * 为什么"登录"要专门写一句 hint：数据集原始的 event_name 里**没有 login**，它是
+ * DWD 层派生出来的事件（每个"当天有会话"(user_id, dt) 一条），所以下拉框里能选到它；
+ * 口径仍然是"该用户当天有会话（session_id 去重）"，也就是 DAU。
+ */
+const cards = computed(() => {
+  const r = latest.value
+  if (!r) return []
+  return [
+    {
+      label: '登录用户数',
+      hint: 'login 事件由 DWD 派生（每个用户每天一条），口径 = 当天有会话（session_id 去重）的用户，等于活跃用户数（DAU）。',
+      value: r.dau,
+      color: '#409EFF',
+      icon: 'User'
+    },
+    {
+      label: '注册用户数',
+      hint: 'users.register_time 落在当天的用户。',
+      value: r.newUsers,
+      color: '#67C23A',
+      icon: 'Plus'
+    },
+    {
+      label: '下单用户数',
+      hint: '当天有订单（orders.create_time 落在当天）的去重用户。',
+      value: r.orderUsers,
+      color: '#E6A23C',
+      icon: 'ShoppingCart'
+    },
+    {
+      label: '购买用户数',
+      hint: '支付口径 = orders.pay_time 非空（不是 status="paid"）。',
+      value: r.payUsers,
+      color: '#F56C6C',
+      icon: 'Wallet'
+    }
+  ]
+})
 
 const byDate = computed(() => {
   const m = new Map()
@@ -198,16 +255,24 @@ const sideOption = computed(() => {
 
 async function load() {
   loading.value = true
+  const params = { ...store.windowParams }
+  // KPI 卡和趋势图一起拉：两次请求互不依赖，串行会把页面白屏时间翻倍。
+  // KPI 失败只是少一排卡片（latest 置空即整排不渲染），不该让趋势图也报错。
+  const kpiPromise = getOverview(params)
+    .then((res) => { latest.value = (res.data || []).at(-1) || null })
+    .catch(() => { latest.value = null })
+
   try {
-    const params = { ...store.windowParams }
-    if (eventName.value) params.eventName = eventName.value
-    const res = await getEventDaily(params)
+    const p = { ...params }
+    if (eventName.value) p.eventName = eventName.value
+    const res = await getEventDaily(p)
     rows.value = res.data || []
     error.value = ''
   } catch (e) {
     error.value = e?.message || '事件数据加载失败'
     rows.value = []
   } finally {
+    await kpiPromise
     loading.value = false
   }
 }
@@ -222,6 +287,8 @@ watch(() => store.windowParams, load, { deep: true })
 
 <style scoped>
 .page { display: flex; flex-direction: column; }
+.card-row { margin-bottom: 16px; }
+.card-row .el-col { margin-bottom: 16px; }
 .filter-card { border-radius: 10px; border: 1px solid #EBEEF5; margin-bottom: 16px; }
 .filter-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .filter-label { font-size: 13px; color: #606266; font-weight: 500; }

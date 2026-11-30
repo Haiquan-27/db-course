@@ -8,7 +8,7 @@
 #   bash scripts/jobs/run-stage.sh dwd-build --dt-from today-30 --dt-to today-1
 #   bash scripts/jobs/run-stage.sh dataset-to-ods --dt-from 2025-11-26 --dt-to 2026-11-25
 #   bash scripts/jobs/run-stage.sh ads-to-mysql --dry-run          # 只看会写什么
-#   bash scripts/jobs/run-stage.sh ads-build --extra '--tables ads_overview_daily'
+#   bash scripts/jobs/run-stage.sh ads-build --extra '--tables overview,funnel'
 #
 # ---------------------------------------------------------------------------
 # 这张表就是"哪个作业吃什么参数、给多少资源"的全部
@@ -89,6 +89,9 @@ DT_TO="$(norm_dt "$DT_TO")"
 # 资源规格的取值理由（都是实测出来的，不是拍的）：
 #   dataset-to-ods  —— 全量 71GB。executor 多给（重写文件是纯 I/O），deadline 12h
 #                      （写 8629 个文件的 commit 在 rustfs 上慢一个量级）。
+#   id-map          —— 整窗口 events ∪ orders 按 (device, user) 聚合再按设备取最新，
+#                      是一次大 shuffle；规模落在 dwd 之下、dws 之上，所以给 8。
+#                      结果只有几百万行（设备数），一次跑完两处物化（Hive + HBase）。
 #   dim-to-hbase    —— 写 HBase 是逐行 Put，瓶颈在 region server，executor 给少一点
 #                      免得把 HBase 打爆；维表本身只有 144 万行。
 #   dwd-build       —— 17 亿行事件去重，整条链上最重的一步。12 executor × 4 core。
@@ -109,6 +112,16 @@ case "$STAGE" in
     DATASET_PVC=1; S3A_COMMITTER=magic; PACKAGES=""
     ARGS="--dataset-root /data --target-file-mb 256"
     # dt 窗口只对 events（唯一的分区表）有意义；不显式给就整份装。
+    ;;
+  id-map)
+    JOB_CLASS=com.db.course.spark.IdMapBuildJob
+    DEADLINE=10800
+    EXEC_INSTANCES=8; EXEC_CORES=4; EXEC_MEM=8g; DRIVER_MEM=8g
+    DRIVER_REQ_CPU=4; DRIVER_REQ_MEM=6Gi; DRIVER_LIM_MEM=12Gi
+    DATASET_PVC=0; S3A_COMMITTER=magic; PACKAGES=""
+    ARGS="@DT@ --ods-db ods --dwd-db dwd --hbase-zk-quorum hbase-master-svc:2181"
+    # 不开数据集 PVC：从 ods.* 读（事件已装进 Hive）。窗口既决定 dwd.dwd_id_map
+    # 的覆盖率，也决定实时腿能补回多少匿名事件 —— 跑 "今天-1" 就只有昨天的设备。
     ;;
   dim-to-hbase)
     JOB_CLASS=com.db.course.spark.DimToHBaseJob

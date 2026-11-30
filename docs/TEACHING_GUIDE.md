@@ -1,268 +1,317 @@
-# 从零看懂并跑通这个项目 —— 学生实操指南
+# 教学指南（入门必读）
 
-> **给谁看**：第一次接触大数据项目、会敲几条 Linux 命令、但对 Kafka/Flink/Hive 不熟的同学。
-> **怎么用**：先看第 1、2 节建立直觉，再按第 5 节动手；卡住了直接翻第 7 节排查表。
-> **版本说明**：本文描述的是**当前版本**（单实例、3 台 VM、无 Docker/K8s）。`docs/tutorial/` 下的“实验 1~8”是上一版方案的历史资料，概念可参考，具体命令以本文和根目录 `README.md` 为准。
+> **给谁看**：第一次接触大数据项目、会敲几条 Linux 命令、但对 Flink / Spark / Hive 还不熟的同学。
+> **怎么用**：先读第 1~3 节建立整体直觉，再按第 5、6 节把平台跑起来；上课按第 8 节的顺序走；
+> 数字对不上时直接翻第 9 节。
+> **一句话**：这是一个**用公开数据集驱动**的用户行为分析平台，不是自己造数据的模拟系统。
 
 ---
 
-## 1. 先建立直觉：这个项目到底在做什么？
+## 1. 这个平台教什么
 
-想象你是一家“美食点餐 App”的数据负责人。老板问你三个问题：
+有一份 365 天的点餐行为数据集躺在只读存储上，你要把它从"一堆文件"算成"能在页面上秒开的看板"。
+整条链路只有三个要点：
 
-1. **用户在页面上点了哪里？** —— 页面哪里没人点？按钮放错位置了？
-2. **哪些人值得投广告？** —— 比如“经常点外卖但最近 7 天没下单的人”。
-3. **给这些人推荐什么菜？** —— 不能给所有人发同一张优惠券。
+1. **两条腿汇进同一个 ODS。**
+   - **批腿（权威副本，T+1）**：数据集 parquet → `DatasetToOdsJob` → `ods.*`（ORC，events 按 `dt` 分区）。
+   - **实时腿（当天增量）**：回放器把同一份数据集按事件时间顺序吐成埋点日志 → Flume 采集 → Kafka
+     `track-raw` → Flink 消费并做 HBase id-mapping 富化 → `ods.track_stream`（Parquet）+ MySQL 实时表 + Redis 计数。
+   两条腿天然重叠，最后在 DWD 层按 `event_id` 去重合并。
 
-要回答这三个问题，光靠点餐 App 自己的数据库不够，因为：
+2. **数仓分四层：ODS → DWD → DWS → ADS。**
+   贴源列名不动（ODS），清洗去重合并（DWD），按用户/餐厅粒度汇总（DWS），
+   最后收敛成"前端一条 SQL 就能画图"的宽表（ADS）。
 
-- 用户行为是**一条一条、源源不断**来的（点击、浏览、加购、下单）；
-- 数据量大，一台普通 MySQL 算不动；
-- 算出来的结果要**马上能给别的系统用**。
+3. **查询分快慢两条路 —— 这是全部教学叙事的主轴。**
 
-所以这个项目把系统拆成了两半，中间用一条“数据流水线”连起来：
+   | | 与单个用户无关的统计 | 与单个用户相关的查询 |
+   |---|---|---|
+   | 例子 | 今天多少人下单、漏斗每步流失多少、上周的大 R 用户是谁 | 看某一个用户这一年干了什么 |
+   | 怎么算 | Spark 批处理**提前聚合**到 MySQL 的 `ads.*`（前面还有一层 Redis） | **Spark Thrift Server（JDBC）** 对 Hive 里的 `dws`/`dwd` **现算** |
+   | 速度 | **毫秒级** | **秒级**（慢两三个数量级） |
 
-| 角色 | 系统 | 访问地址 | 干什么 |
-|------|------|----------|--------|
-| **系统 A：点餐平台** | dining 前端 + dining-api | `http://192.168.122.31:8082` / `:8080` | **制造数据**：用户浏览餐厅、点菜、下单，前端埋点记录行为 |
-| **系统 B：广告后台** | crowd 前端 + crowd-api | `http://192.168.122.31:8083` / `:8081` | **消费数据**：看热力图、看人群包、看投放报表 |
-| **中间：大数据管道** | Kafka / Flink / Spark / Hive / HDFS | 见第 2 节 | **加工数据**：把原始行为变成人能看懂的统计和人群包 |
-
-一句话概括：
-
-> **模拟一个点餐平台产生用户行为 → 用大数据管道加工 → 把结果放进几种数据库 → 在广告后台可视化出来。**
+   秒级那条路是**故意**不优化的：100 万个用户各自的明细没法预先各算一份。把这两条路抹平
+   （比如给单用户查询也建一套预聚合表）等于把要讲的东西删掉。整体时效是 **T+1**。
 
 ---
 
 ## 2. 一张图看懂数据流向
 
+```mermaid
+flowchart TB
+  DS["数据集（只读 PVC /data，parquet）"]
+
+  subgraph Batch["批腿（权威副本，T+1）"]
+    D2O["DatasetToOdsJob"] --> ODS["ods.*（ORC，events 按 dt 分区）"]
+  end
+
+  subgraph RT["实时腿（当天增量）"]
+    RP["回放器（读同一份数据集，按 event_time 吐 JSON 行）"]
+    RP --> LOG["日志文件"] --> FL["Flume TAILDIR"] --> KAF["Kafka track-raw（16 分区）"]
+    KAF --> FJ["Flink TrackEventEtlJob（+ HBase id-mapping 富化）"]
+    FJ --> STR["ods.track_stream（Parquet）"]
+    FJ --> RTM["MySQL 实时表"]
+    FJ --> RDS["Redis 计数"]
+  end
+
+  DS --> D2O
+  DS --> RP
+
+  ODS --> DWD["dwd-build → dwd.*（两腿按 event_id 去重合并）"]
+  STR --> DWD
+  DIM["dim-to-hbase → HBase dim:*"] -.-> FJ
+  DWD --> DWS["dws-build → dws.*（用户 / 餐厅粒度汇总）"]
+  DWS --> ADS["ads-build → ads.*（九张分析结果表）"]
+  ADS --> MY["ads-to-mysql → MySQL db_course_analytics"]
+  MY --> FE["7 个分析页面（毫秒级）"]
+  MY -.-> API["analytics-api"]
+  API --> STS["Spark Thrift Server ← 单用户点查（秒级）"]
+  STS -.-> FE
 ```
-   ┌─────────────────────────── 系统 A：点餐平台 ───────────────────────────┐
-   │  用户浏览 / 点击 / 下单                                                 │
-   │        │                                                               │
-   │        │ 前端埋点（点击带 click_x / click_y 坐标）                       │
-   │        ▼                                                               │
-   │  数据生成器（Node.js，模拟 1000 个用户的行为，--qps 500）                 │
-   └────────┬────────────────────────────────────────────────────────────────┘
-            │ 直写
-            ▼
-      Kafka 主题 track-raw（消息队列：先攒着，谁要谁来取）
-        │                 │
-        │ 实时             │ 离线
-        ▼                 ▼
-   Flink 流处理       Spark + Hive 批处理（跑在 HDFS/YARN 上）
-   按网格聚合点击       ODS → DWD → DWS → ADS（逐层加工）
-        │                 │
-        ▼                 ▼
-   MySQL 热力图表      人群包 / 标签 / 推荐结果
-   (t_heatmap_*)          │
-        │                 ├──► HBase（人群包、推荐）
-        │                 ├──► Neo4j（用户关系图）
-        │                 └──► MongoDB（广告素材、计费）
-        ▼                 │
-   ┌─────────────────────────── 系统 B：广告后台 ───────────────────────────┐
-   │  8083 页面热力图  ◄─── crowd-api(8081) ◄─── 上面的各种数据库              │
-   │  8083 投放报表 / 人群包 / 实时看板                                        │
-   └──────────────────────────────────────────────────────────────────────────┘
-```
 
-记住两条主线就够了：
+记住两条线：
 
-- **实时线**：埋点 → Kafka → Flink → MySQL 热力图表 → 8083 热力图页面。
-- **离线线**：埋点 → Kafka → Spark/Hive 分层加工 → HBase/Neo4j/MongoDB → crowd-api → 8083 看板。
-
-> 注意：热力图按设计**只画带坐标的点击事件**。下单、支付这些数据会进订单表和统计，但不会变成热力点。
+- **批腿**：数据集 parquet → `DatasetToOdsJob` → ODS → DWD → DWS → ADS → MySQL。
+- **实时腿**：回放器 → Flume → Kafka → Flink（+ HBase）→ `ods.track_stream`；DWD 再把两条腿合起来。
 
 ---
 
-## 3. 几个名词，用到再回来看
+## 3. 数据是什么
 
-| 名词 | 大白话 | 在本项目里做什么 |
-|------|--------|------------------|
-| **埋点** | App 里“偷偷记一笔”：用户点了哪、什么时间、坐标多少 | 数据生成器模拟这些记录 |
-| **Kafka** | 一个“传送带”：生产者往上放消息，消费者按顺序取 | 主题 `track-raw`，N2 上 |
-| **Flink** | 边来边算的“实时计算器” | 统计点击落在哪个网格 → 写 MySQL 热力图表 |
-| **Spark** | 攒一批再算的“批处理计算器” | 把 Kafka/MySQL 数据加工成标签、人群包 |
-| **HDFS** | 超大硬盘，把文件分散存在多台机器上 | 存中间数据；地址固定 `hdfs://n1:9000` |
-| **Hive** | 给 HDFS 上的文件套一层“表格外衣”，可以写 SQL 查 | 数仓分层 ODS/DWD/DWS/ADS |
-| **ODS / DWD / DWS / ADS** | 数据的四个加工阶段：原始数据 → 清洗明细 → 汇总标签 → 应用结果 | 越往后越“能直接用” |
-| **人群包** | 一份用户名单，例如“高价值但流失的用户” | 广告投放的目标名单 |
-| **幂等** | 同一个操作跑多次，结果和跑一次一样 | `boot.sh`、建表脚本都设计成可重复运行 |
+数据集是 Kaggle 上的 `jacksonxiu/dining-user-behavior` v1（CC-BY-4.0），**下载来的，不是造的**。
+它落在一台只读 NFS PVC（`offline-dataset-nfs`，挂载点 `/data`）上，回放器和 Spark 装载作业
+**只读挂载**它，不往对象存储拷副本。
+
+实测规模（这些数字是真的，别按印象改成"几千万用户 / 每天上亿事件"）：
+
+| 表 | 行数 |
+|---|---:|
+| events | **1,692,021,160** |
+| ad_impressions | 1,161,395,367 |
+| order_items | 148,523,988 |
+| orders | 59,408,526 |
+| ad_clicks | 31,918,629 |
+| reviews | 16,987,444 |
+| users | 1,000,000 |
+| menu_items | 418,975 |
+| restaurants | 20,945 |
+
+- 时间跨度 365 天：`2025-11-26` ~ `2026-11-25`，**全程 UTC**。
+- 目录形态：事件在 PVC 上是 `events/dt=<date>/part-NN.csv.gz`，parquet 副本在 `/data/parquet/<table>`。
+- `events` 在原始 CSV 形态下有 **23,360 个文件**（平均 5.7 MB）—— "小文件"是整个 ODS 装载作业
+  存在的唯一理由，见第 9 节。
+- 数据集里**没有 login 事件** —— 这正是课程要讲的"数据缺陷可以算出来"：平台在 DWD 层
+  按"该用户当天有会话（`session_id` 去重）"派生出一条 `login` 事件（见第 4 节的
+  `IdMapBuildJob` / `DwdBuildJob`），所以事件分析里能直接选到 `login`，而它的 uv 恒等于 DAU。
+  **注册** = `users.register_time` 落在窗口内；**登录 = 当天有会话**。
+
+!!! note "为什么要一个回放器"
+    数据集是离线文件，而实时链路的重点在"正在发生的事"。回放器把 365 天的历史事件按时间轴
+    重新"发生"一遍，Flink 的窗口、Redis 的在线计数、看板的实时曲线才有东西可算。
+    它造的**不是假数据** —— 每一行都是数据集里真实存在的事件。
 
 ---
 
-## 4. 三台机器怎么分工
+## 4. 四层数仓各管什么（含代码位置）
 
-三台 Ubuntu 虚拟机，**每台 4 vCPU / 6 GiB 内存**，服务直接装在机器上（没有 Docker）。
+批腿的七个作业都放在 `db-course-spark/src/main/scala/com/db/course/spark/`：
 
-| 机器 | 内网 IP | 跑什么 |
-|------|---------|--------|
-| **N1** | `192.168.122.31` | MySQL、ZooKeeper、HDFS NameNode/DataNode、YARN、Hive Metastore、dining-api(8080)、crowd-api(8081)、nginx(8082/8083) |
-| **N2** | `192.168.122.32` | ZooKeeper、Kafka(9092)、Redis(6379)、HBase Master + RegionServer、Flink JobManager/TaskManager(8081) |
-| **N3** | `192.168.122.33` | ZooKeeper、HBase RegionServer、Neo4j(7474/7687)、MongoDB(27017) |
+| 层 / 作业 | 类 | 干什么 | 关键代码 |
+|---|---|---|---|
+| ODS 装载 | `DatasetToOdsJob` | 数据集 parquet → `ods.*`（ORC）；**重写小文件**；与 manifest 逐表对账 | `DatasetToOdsJob.scala` |
+| 设备→用户映射 | `IdMapBuildJob` | `ods.events ∪ ods.orders` 里 `user_id` 非空的行 → `dwd.dwd_id_map`（Hive）+ HBase `dim:id_map`；每台设备取窗口内**最近一次**登录，匿名会话据此补回 `user_id` | `IdMapBuildJob.scala` |
+| 维表入 HBase | `DimToHBaseJob` | `ods.users/restaurants/menu_items` → HBase `dim:user/restaurant/item`（Flink 的维表盖章用） | `DimToHBaseJob.scala` |
+| DWD 明细层 | `DwdBuildJob` | 两腿按 `event_id` 去重合并（批腿赢）；**身份归一**（id_map 补 `user_id`）；**派生 `login` / `order` 事件**；维表衍生列；漏斗事实 | `DwdBuildJob.scala` |
+| DWS 汇总层 | `DwsBuildJob` | `dws_user_daily` / `dws_user_profile` / `dws_user_retention` / `dws_restaurant_daily` | `DwsBuildJob.scala` |
+| ADS 应用层 | `AdsBuildJob` | 九张分析结果表（总览 / 事件 / 漏斗 / 分布 / 榜单 / 留存 / 热力 / 维度元数据 / 榜单元数据） | `AdsBuildJob.scala` |
+| ADS → MySQL | `AdsToMySQLJob` | 按列名把 `ads.*` 搬进 MySQL `db_course_analytics`（前端毫秒查的那一层） | `AdsToMySQLJob.scala` |
 
-两条访问规则非常重要：
+实时腿在 `db-course-flink/src/main/java/com/db/course/flink/`，入口是 `TrackEventEtlJob`；
+富化逻辑在 `DimEnrichmentFunction`（先按 `dim:id_map` 归一身份，再用有效 id 查 `dim:user` 盖章），
+三个出口分别在 `RedisCounterSink`、`MysqlStatsSink` 与 Parquet 落库路径里。
 
-- **集群内部**（VM 之间）用主机名 `n1` / `n2` / `n3`，VM 的 `/etc/hosts` 已配好。
-- **你自己的电脑（本地 Fedora）**只用 `192.168.122.*`，**不要**改本地 `/etc/hosts`。
-  - 浏览器访问前，给 `192.168.122.*` 设置**代理例外**，否则会被代理拦掉。
-  - 本地命令行测试用 `curl --noproxy '*' http://192.168.122.31:8080/actuator/health`。
+后端 API 在 `db-course-analytics/`（Spring Boot 3 / JDK 17），前端在
+`db-course-analytics-frontend/`（Vue 3）。
 
 ---
 
-## 5. 动手：从启动到看到数据
+## 5. 把平台跑起来（部署）
 
-### 第 0 步：登录 N1，加载配置
+集群部署由**一个 Helm chart** 驱动：`deploy/helm/db-course/`。它分两层 profile，**两个一起才是一套完整环境**：
 
-用老师给的方式 SSH 到 `192.168.122.31`（用户 `admin1`）。所有命令都在 **N1** 上执行，除非特别说明。
+- `profiles/infra.yaml` —— 启用中间件层：`infra.kafka` / `infra.hbase` / `infra.zookeeper`。
+- `profiles/app.yaml` —— 启用应用层：`app.mysql` / `app.redis` / `app.hiveMetastore` /
+  `app.analyticsApi` / `app.analyticsFrontend`。
 
 ```bash
-cd /home/admin1/db-course
-source .env          # 数据库账号密码从这里读，.env 不进 Git
+helm upgrade --install db-course deploy/helm/db-course -n advisor-bbt \
+  -f deploy/helm/db-course/profiles/infra.yaml \
+  -f deploy/helm/db-course/profiles/app.yaml
 ```
 
-> 密码只放在 gitignored 的 `.env` 里；**任何文档、源码、提交记录里都不要写明文密码**。
+**建表是 hook 干的，不是脚本。** `helm upgrade` 每次都会跑四个幂等 init Job（全部是
+`CREATE … IF NOT EXISTS`，重跑无害）：
 
-### 第 1 步：一键启动所有服务
+| Job | 建什么 |
+|---|---|
+| `db-course-storage-init` | 在 S3 上建好 `warehouse` / `jars` / `flink-checkpoint` 三个前缀，并顺手验证 S3 端点与凭据 |
+| `db-course-hive-init` | Hive `ods/dwd/dws/ads` 四库 + 各层表（执行 `config/hive-ddl.sql`） |
+| `db-course-hbase-init` | HBase 命名空间 `dim` + 四张表：`dim:user` / `dim:restaurant` / `dim:item` / `dim:id_map` |
+| `db-course-mysql-init` | MySQL 库 `db_course_analytics` + ADS 表（`deploy/helm/db-course/files/schema/analytics.sql`） |
 
-```bash
-cd /home/admin1/db-course && bash deploy/native/boot.sh
-```
+**两个常驻组件默认是关的**，只在讲对应那一节时才打开（改 `profiles/app.yaml` 里的开关再 upgrade）：
 
-它会按顺序做这些事：
+- `app.replayer`（回放器，实时腿的数据源）—— 讲"实时腿"那一节（实验 2、3）才开。
+- `app.sparkThrift`（Spark Thrift Server，单用户点查）—— 讲"点查 vs 预聚合"那一节（实验 8）才开；
+  它要为一个查询常驻一个 Spark 驱动，内存占用不小。
 
-1. 启动 MySQL、ZooKeeper、HDFS/YARN、Hive Metastore、Kafka、Redis、HBase、Flink、Neo4j、MongoDB；
-2. 启动两个后端 API 和 nginx；
-3. 幂等初始化 MySQL / Hive / HBase 的表（**不存在就建，已存在就跳过**）；
-4. 取消旧的 Flink 作业，重新提交当前版本的 ETL 作业。
+`values.yaml` 里能调的关键项：`storage.dataset.claim`（数据集 PVC 名）、`storage.s3.*`（对象存储端点与桶）、
+`app.replayer.speed` / `dtFrom` / `dtTo`（回放节奏与日期窗口）、`ingress.*`（对外域名）。
 
-看到最后一行 `=== boot complete ===` 就成功了。
-
-> **为什么服务是 disable 的？** 这是有意设计：VM 重启后**不会**自动起服务，由你手动跑 `boot.sh`，保证启动顺序可控。不要改成 `systemctl enable`。
-> `boot.sh` 可以反复跑；它**不会**重置 Kafka 消费位点，所以不会把数据重复累计。
-
-### 第 2 步：生成数据并跑完整管道
-
-```bash
-cd /home/admin1/db-course && bash scripts/run-all.sh
-```
-
-脚本按依赖顺序串行执行全部作业，关键顺序是：
-
-```
-注入业务数据(1000 用户 / 3 天)  ← 必须最先，否则后面同步维度时表是空的
-  → 建 Hive 表 → 建 HBase 表
-  → MySQL 同步到 ODS 维度
-  → 提交 Flink ETL
-  → 生成埋点事件(直写 Kafka，同时写入 MySQL t_track_event，--qps 500)
-  → Kafka 到 ODS → DWD → DWS → 人群包 → 图谱 → 推荐 → 图扩展 → Redis 缓存
-```
-
-每一步都会打印 `>>> 作业名`，全部结束后显示 `=== Pipeline complete ===`。某一步失败会明确报错，按第 7 节排查。
-
-### 第 3 步：打开页面看效果
-
-| 看什么 | 地址 | 你能看到 |
-|--------|------|----------|
-| 点餐平台首页 | `http://192.168.122.31:8082/#/` | 搜索餐厅、餐厅详情、菜品详情、购物车、下单、登录注册 |
-| 广告后台 | `http://192.168.122.31:8083/#/admin/campaigns` | 广告投放管理、创建投放、投放报表 |
-| **页面热力图** | `http://192.168.122.31:8083/#/dashboard/heatmap` | 用户点击热点与元素排行（本项目最直观的成果） |
-| 实时看板 | `http://192.168.122.31:8083/#/dashboard` | 实时数据概览 |
-
-> 前端用 hash 路由，所以 URL 里要有 `#/`，别写成 `/dashboard/heatmap`。
-
-### 第 4 步：用命令验证数据真的进去了
-
-```bash
-# 1) 四个 Web 服务都活着（返回 HTTP 200）
-curl --noproxy '*' -s -o /dev/null -w '%{http_code}\n' http://192.168.122.31:8080/actuator/health
-curl --noproxy '*' -s -o /dev/null -w '%{http_code}\n' http://192.168.122.31:8081/api/health
-curl --noproxy '*' -s -o /dev/null -w '%{http_code}\n' http://192.168.122.31:8082/
-curl --noproxy '*' -s -o /dev/null -w '%{http_code}\n' http://192.168.122.31:8083/
-
-# 2) 热力图数据（在 N1 上，凭据来自 .env）
-mysql -u"$MYSQL_USER" -p"$MYSQL_PASSWORD" db_course_dining \
-  -e 'SELECT COUNT(*) FROM t_heatmap_grid; SELECT COUNT(*) FROM t_heatmap_element;'
-
-# 3) 人群包
-mysql -u"$MYSQL_USER" -p"$MYSQL_PASSWORD" db_course_crowd \
-  -e 'SELECT COUNT(*) FROM t_crowd_meta;'
-
-# 4) Flink 作业状态：浏览器打开 http://192.168.122.32:8081
-```
-
-一次典型运行的量级参考（**你跑的次数不同，数字会不同**）：
-
-| 检查点 | 参考量级 |
-|--------|----------|
-| Hive ODS / DWD | 各约 10 万条 |
-| Hive DWS 标签 | 约 700 条 |
-| `t_crowd_meta` | 几十行 |
-| 热力图网格 / 元素 | 上百 / 几十行 |
+> 单实例部署：库名 / 表名 / topic 都是固定名（见 `_helpers.tpl`），没有按学号隔离的命名层。
 
 ---
 
-## 6. 核心数据表速查
+## 6. 跑批：七个 stage 的顺序与依赖
 
-**点餐库 `db_course_dining`**（数据从哪来）
+批处理**不走调度器**，走两个手工脚本：
 
-| 表 | 一句话 |
-|----|--------|
-| `t_restaurant` / `t_menu_category` / `t_menu_item` / `t_menu_sku` | 餐厅、菜单分类、菜品、SKU |
-| `t_user` / `t_order` / `t_order_item` | 用户、订单、订单明细 |
-| `t_track_event` | 原始埋点事件（点击、浏览等） |
-| `t_heatmap_grid` / `t_heatmap_element` | 热力图的网格统计和元素排行 ← 页面直接读它 |
-| `t_track_stats_daily` | 按天汇总的行为统计 |
-| `t_id_mapping` | 点餐用户 ID 与广告侧 ID 的对应关系 |
+- `scripts/jobs/run-all.sh` —— 按依赖顺序把七个 stage 全跑一遍。
+- `scripts/jobs/run-stage.sh` —— 只跑一个 stage。
 
-**人群库 `db_course_crowd`**（数据用到哪去）
+```bash
+# 先 apply 一次共享前置（ServiceAccount/RBAC、executor pod 模板、S3A 配置、driver 包装脚本）
+kubectl apply -f deploy/k8s/spark/spark-batch-common.yaml
 
-| 表 | 一句话 |
-|----|--------|
-| `t_crowd_meta` / `t_crowd_user` | 人群包定义和包内用户名单 |
-| `t_user_graph_edge` / `t_user_graph_score` | 用户关系图的边和打分 |
-| `t_advertiser` / `t_ad_campaign` / `t_ad_creative` | 广告主、投放计划、广告素材 |
-| `t_ad_stats` / `t_campaign_report_daily` / `t_campaign_report_hourly` | 投放效果统计与报表 |
-| `t_job_run_stats` | 每次管道作业的运行记录 |
+# 按依赖顺序全跑（默认窗口是「昨天」这一天；这里显式给 30 天）
+bash scripts/jobs/run-all.sh --dt-from today-30 --dt-to today-1
+
+# 只跑一层 / 只看看它会写什么 / 提交就走
+bash scripts/jobs/run-stage.sh dwd-build --dt-from today-7 --dt-to today-1
+bash scripts/jobs/run-stage.sh ads-to-mysql --dry-run
+bash scripts/jobs/run-stage.sh dws-build --no-wait
+```
+
+日期写法三种都认：`today` / `today-N` / `yyyy-MM-dd`。**默认窗口是 `[昨天, 昨天]`**，因为整条链路
+的目标时效是 T+1 —— "跑今天的作业"默认指"处理昨天这一天的数据"。
+
+七个 stage 的顺序与依赖（`run-all.sh` 顶部 `ALL_STAGES`）：
+
+```
+dataset-to-ods   数据集 parquet → ods.*（读 PVC）
+id-map           ods.events ∪ ods.orders → dwd.dwd_id_map + HBase dim:id_map（设备→用户）
+dim-to-hbase     ods 维表 → HBase dim:*（Flink 实时腿的维表盖章用）
+dwd-build        ods → dwd.*（身份归一、去重、派生 login/order、维表衍生列、漏斗步）
+dws-build        dwd → dws.*（用户 / 餐厅粒度汇总）
+ads-build        dws + dwd → ads.*（九张分析结果表）
+ads-to-mysql     ads.* → MySQL（前端毫秒查的那一层）
+```
+
+- `id-map` 与 `dim-to-hbase` 都必须在 Flink 作业之前 —— 前者给实时腿补 `user_id`，
+  后者给实时腿盖维表列；少了任何一个，Flink 作业照样 RUNNING，只是补出来的列全是空。
+- `dwd-build` 读 `dwd_id_map` 做身份归一，所以 `id-map` 是它的硬前置；之后全部串行依赖。
+
+!!! danger "顺序错了不会报错，只会读到旧分区"
+    后面的 stage 读前面写的表。顺序错了不会报"顺序错"，只会报表不存在，或者**更糟** ——
+    读到上一次运行留下的旧分区。后者不报错，只是数字不对，而数字不对是这个系统里
+    **最难被发现**的一类故障。间隔一天以上重跑某层，要**从它往上把受影响的 `dt` 一起重跑**：
+    只补 DWS 而不补 DWD，DWS 会拿旧分区算出新结果，且没有任何报错。
+
+`run-all.sh` 是**失败即停**的：某个 stage 挂了就停在原地，不带半截数据往下走 —— 下游全部依赖上游，
+继续跑只会把错误数据往下传播，而每个 stage 动辄半小时，早停早发现。
 
 ---
 
-## 7. 卡住了怎么办：排查清单
+## 7. 规模与耗时预期
 
-| 现象 | 先查什么 |
-|------|----------|
-| 页面打不开 / 一直转圈 | 本地代理是否给 `192.168.122.*` 加了例外；`curl --noproxy '*' …` 是否能通 |
-| 四个端口有不通的 | 在 N1 重跑 `bash deploy/native/boot.sh`；看 `systemctl status mysql nginx dining-api crowd-api` |
-| 8083 热力图全是 0 | ① 8083 是否配置了 `/dining-api/` 反向代理；② Flink 是否有 TaskManager（N2 `http://192.168.122.32:8081/overview`）；③ 埋点里是否有带坐标的 `click`；④ 重跑一次生成器和管道 |
-| 8080 健康检查很慢或 500 | MySQL 没起来，或 dining-api 的 `.env` 没生效 → 重跑 `boot.sh` |
-| Hive 报“表不存在” | `bash scripts/jobs/init-hive-tables-init_hive.sh` |
-| HBase 报“表不存在” | `bash scripts/jobs/init-hbase-tables-init_hbase.sh` |
-| Kafka 里没数据 | 数据生成器是否跑了（`run-all.sh` 里含生成步骤）；`--qps 500` 约 1 分钟跑完 |
-| VM 重启后服务全没了 | **正常现象**，设计如此；重新跑 `boot.sh` |
-| 注册用户报跨域错误 | dining-api 的 CORS 白名单要包含 `http(s)://192.168.122.*`，当前版本已修 |
+规模用第 3 节的表。耗时只给**量级**，因为同一份数据在不同资源配额下差很多：
 
-> **红线**：不要重新格式化 HDFS（`hdfs namenode -format`），会丢掉集群数据；不要在本地改 `/etc/hosts`。
+- `dataset-to-ods` 是全量装载 + 小文件重写，**最重的一步之一**（作业脚本里给的 deadline 是 12 小时，
+  理由见 `run-stage.sh` 的注释：写几万个文件的 commit 在 NFS 后端的 S3 网关上慢一个量级）。
+- `id-map` 要对窗口内的 events + orders 做一次按 `device_id` 的 shuffle（8 个 executor）；
+  它只搬 id、结果很小，但读的量最大。整年窗口跑一次，日常按 d7 增量。
+- `dwd-build` 是**全链最重的一步** —— 17 亿行事件去重（脚本给它 12 个 executor，deadline 6 小时）。
+- `dws-build`、`ads-build` 是聚合，读上游全量、写的结果很小，轻得多。
+- `dim-to-hbase`、`ads-to-mysql` 只搬维表 / 只搬统计量，分钟级到小时级。
+
+每个 stage 具体的 deadline、executor 数量与内存，都写在 `scripts/jobs/run-stage.sh` 顶部的
+`case "$STAGE"` 里 —— 想知道"某个作业吃什么参数、给多少资源"，看那一处就够。
 
 ---
 
-## 8. 代码放在哪里
+## 8. 讲课顺序建议
+
+按 `docs/tutorial/` 下的实验 01~08 排，**顺序 = 数据流顺序**，每个实验对应一层。下表是每个实验
+落到的代码文件（供你带着读源码）：
+
+| # | 实验 | 讲什么 | 对应代码 |
+|---|---|---|---|
+| 1 | 全貌与数据集 | 链路全景、数据在哪、作业怎么跑 | Helm hook（建表）+ `config/hive-ddl.sql` |
+| 2 | 数据回放与采集 | 回放器 → Flume → Kafka `track-raw` | `scripts/dataset-replayer/src/*.js`、`config/flume-track.conf`、`config/kafka-setup.sh` |
+| 3 | Flink 实时消费与 id-mapping | 消费 + 身份归一（`dim:id_map`）+ HBase 富化 + 三个出口 | `db-course-flink/.../TrackEventEtlJob.java`、`DimEnrichmentFunction.java`、`deploy/k8s/flink/flink-track-etl.yaml`、`IdMapBuildJob.scala`、`DimToHBaseJob.scala` |
+| 4 | ODS 装载 | 小文件重写、dt 分区、与 manifest 对账 | `DatasetToOdsJob.scala` |
+| 5 | DWD 明细层 | 两腿去重合并、身份归一、派生 `login`/`order`、维表衍生列、漏斗步 | `DwdBuildJob.scala` |
+| 6 | DWS 汇总层 | 用户日汇总、画像、留存矩阵 | `DwsBuildJob.scala` |
+| 7 | ADS 与五类分析指标 | 九张结果表的指标口径 | `AdsBuildJob.scala`、`AdsToMySQLJob.scala` |
+| 8 | 点查与查询服务 | Spark Thrift Server、快慢路径对比、SQL 护栏 | `SparkQueryService.java`、`AdsQueryService.java`、`AnalyticsCacheService.java`、`RetentionController.java`、`db-course-analytics-frontend/src/views/analytics/*.vue` |
+
+前端一共 **7 个页面**（hash 路由）：`/overview` 总览、`/events` 事件分析、`/funnel` 漏斗分析、
+`/distribution` 分布分析、`/leaderboard` 排行榜、`/retention` 留存分析（含单用户点查 + 只读 SQL 控制台）、
+`/heatmap` 点击热力。侧栏顺序就是这套讲解顺序 —— 先看整体，再逐类分析，最后是明显更慢的单用户点查。
+
+后端端点统一前缀 `/api/analytics`（另有 `/api/health`）。
+
+!!! warning "SQL 护栏在服务端，前端校验挡不住 curl"
+    第 8 个实验里的"只读 SQL 控制台"能自己写查询验证前面的数字，但护栏是**服务端强制**的
+    （见 `SparkQueryService.guard`）：只允许单条 `SELECT`（不接受 `WITH`、分号、注释），
+    每个 `FROM`/`JOIN` 的表都必须是 `dws.` / `ads.` / `dwd.` 前缀，没写 `LIMIT` 会补上，
+    写操作一律拒绝。这些约束写在前端会被 curl 绕过，所以必须落在服务端。
+
+---
+
+## 9. 卡住了怎么办：常见故障与排查
+
+| 症状 | 根因 | 怎么确认 |
+|---|---|---|
+| 每次查询都开几万个 task，后端被压死 | 数据集 events 是两万多个 5.7 MB 的小文件，直接当数仓表用 | 看 `ods.events` 目录下的文件数；正常应是每个 `dt` 一个 ~256 MB 的大文件。`DatasetToOdsJob` 存在的唯一理由就是重写小文件 |
+| 实时腿的富化列（`user_city` / `restaurant_cuisine` 等）**全是 null**，但不报错 | Flink 作业查不到 HBase `dim:*` 表，每条事件都走了空查 | 先确认 `dim-to-hbase` 跑过、`dim:user` 等表存在。**顺序关键**：必须先 `id-map` + `dim-to-hbase`，再提交 Flink 作业 |
+| `user_id_mapped` 全空 / `identity_mapped` 一直为 0 | `dim:id_map` 没建好（`id-map` 没跑，或窗口没覆盖这批设备） | 先 `run-stage.sh id-map`，再重放实时腿 |
+| 所有带时间的指标整体差 8 小时 | 数据集全程 **UTC**，而浏览器 / 容器默认 UTC+8 | 分区 `dt` 是 UTC 日期；前端**采用服务端返回的窗口**，不在客户端算"昨天"。Spark 会话固定 `spark.sql.session.timeZone=UTC` |
+| 表能建、作业能起，第一次查询才报 `No FileSystem for scheme s3a` | Spark 发行包不带 `hadoop-aws` / `aws-sdk`（Hive 镜像带，Spark 镜像不带） | 批处理靠 initContainer 把 jar 注入 `/s3jars`；Spark Thrift 靠 initContainer 拉进 `/opt/sparkjars`。见 `spark-batch-common.yaml` 与 `spark-thrift.yaml` 的注释 |
+| 用 `spark.hive.*` 配端口"改了没反应"，也不报错 | `spark.hadoop.<key>` 才会被原样塞进 HiveConf；`spark.hive.*` 在 Spark 3.5 里没有对应转发 | 改 `spark.hadoop.hive.server2.thrift.port`。写错时因为默认值恰好就是 10000，不会当场暴露 |
+| Grafana 上 Spark 的面板一片空白 | Prometheus 抓的是 Spark UI 的 **4040 端口 `/metrics/prometheus`**，不是 Thrift 的 10000 | 10000 是二进制 Thrift 协议，对它发 HTTP GET 抓不到。检查 pod 上的抓取注解指向 4040 |
+| 大目录 `overwrite` 卡住 / 写 S3 极慢 | 默认 committer 逐文件 rename 在 NFS 后端上等于 copy+delete；批量删除会挂在 multi-object delete 上 | 用 magic committer（实测 245s → 45s），并关 `fs.s3a.multiobjectdelete.enable`。批处理模板已配好 |
+| ODS 装载后对账"行数对不上" | 数据集本身约 **0.3%** 的事件是重复上报的（同一 `event_id` 出现两次） | **ODS 层行数必须等于 manifest 的 `tables.<t>.rows`**。去重是 DWD 层的事 —— 在 ODS 去重会让对账永远对不上 |
+| api 容器 `CrashLoopBackOff`，报错完全看不出根因 | `hive-jdbc` 用了普通版本，拖进整个 HiveServer2 服务端栈，`apache-jsp` 注册的 `org.apache.juli.logging.Log` provider 让 Tomcat 起不来 | `hive-jdbc` 必须用 **`standalone` classifier**。CI 构建里已改成 standalone（见最近的提交） |
+| Spark Thrift 慢到不像"点查" | 用了 k8s 集群模式：每个会话都要起 executor pod，每个 pod 还要重拉 410 MB 的 Spark 发行包（约 66 秒/pod） | Thrift Server 用 `local[2]` 而不是集群模式（见 `spark-thrift.yaml` 注释） |
+| 单用户点查返回 503 | Spark Thrift Server 没开（`analytics.spark.jdbc-url` 为空是默认状态） | 快路径接口照常工作，只有点查不可用。要到实验 8 才开 `app.sparkThrift` |
+| 数字本身不对（不是接口报错） | 顺序错，读到了上一次的旧分区；或聚合口径用错 | 见第 6 节"顺序错了不报错"。另外：**漏斗用户数必须单调不增**（拿它当断言）、分布的区间占比之和 ≈ 1、排行榜的 `rank_delta = prev_rank - rank`（空值 = **新上榜**，不是下降）、**UV 不能跨事件相加**（同一个人可能既登录又下单） |
+
+!!! note "Kubernetes 上的 pod 建不出来"
+    Spark 批处理的 driver / executor 的 `requests`/`limits` 要受 namespace 的 LimitRange 约束
+    （memory 比值 ≤ 4）。比值超了 pod 根本创建不出来，而 Job 上只会显示 `FailedCreate`。
+    改 executor 的核数 / 内存时，要对得上 pod 模板里的 limits（见 `run-stage.sh` 顶部注释）。
+
+---
+
+## 10. 代码放在哪里
 
 ```
-db-course-common/             公共实体 / DTO / 工具
-db-course-dining/             点餐后端 API（8080）
-db-course-crowd/              人群包与广告后端 API（8081）
-db-course-flink/              Flink 实时作业（Java）：热力图聚合、ETL
-db-course-spark/              Spark 离线作业（Scala）：ODS/DWD/DWS/ADS、推荐
-db-course-neo4j/              图谱构建与扩展作业
-db-course-*-frontend/         两个 Vue 3 前端
-scripts/data-generator/       Node.js 数据生成器（用户旅程模拟）
-scripts/jobs/                 管道里的每个作业脚本（.sh）
-scripts/run-all.sh            按依赖顺序串行跑完整管道
-deploy/native/                部署脚本、systemd 单元、nginx 配置、建表 SQL
-deploy/native/boot.sh         一键启动脚本（本文第 5 节用）
-deploy/native/schema/         两张库的建表 SQL
-docs/                         文档（superpowers 是历史设计稿，别当当前实现）
+db-course-common/              公共 DTO / 实体 / 工具
+db-course-analytics/           分析后端 API（Spring Boot 3 / JDK 17）
+db-course-analytics-frontend/  分析前端（Vue 3 / Vite，7 个页面）
+db-course-spark/               Spark 批作业（Scala，JDK 8）：上表七个作业
+db-course-flink/               Flink 实时 ETL 作业（Java，JDK 8）
+scripts/dataset-replayer/      数据集回放器（Node.js）
+scripts/jobs/                  批处理触发脚本（run-all.sh / run-stage.sh）
+config/                        本地 docker-compose + Hive DDL + Flume / Kafka 配置
+deploy/helm/db-course/         Helm chart（集群部署）
+deploy/k8s/                    Flink 提交 Job、Spark 批处理底座、数据集 PVC 等
+docs/                          本文档站（`docs/superpowers/` 是历史设计归档，别当当前实现）
 ```
 
-想改前端页面，看 `db-course-*-frontend/src/views/`；想改热力图算法，看
-`db-course-flink/src/main/java/com/db/course/flink/HeatmapAggregator.java` 和 `MysqlHeatmapSink.java`。
+想改前端页面，看 `db-course-analytics-frontend/src/views/analytics/`；想改某层的算法，
+看 `db-course-spark/src/main/scala/com/db/course/spark/` 下对应的 `*Job.scala`；
+想知道"某个 stage 吃什么参数"，看 `scripts/jobs/run-stage.sh` 的 `case "$STAGE"`。
+
+下一步：从 [实验 1 · 全貌与数据集](tutorial/01-overview.md) 开始。

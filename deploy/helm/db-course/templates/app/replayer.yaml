@@ -119,6 +119,8 @@ spec:
             - {{ .Values.app.replayer.speed | quote }}
             - --progress-sec
             - "30"
+            - --tables
+            - {{ .Values.app.replayer.tables | quote }}
             {{- if .Values.app.replayer.dtFrom }}
             - --dt-from
             - {{ .Values.app.replayer.dtFrom | quote }}
@@ -179,8 +181,12 @@ spec:
         - name: track-logs
           emptyDir:
             sizeLimit: 1Gi
-        # TAILDIR 的位点（inode + offset）—— 这个必须活得比日志久，
-        # 否则 Flume 重启后会把还没滚走的那份从头再读一遍。
+        # TAILDIR 的位点（inode + offset）。
+        # 它必须活得比**单个日志文件**久：日志读完即删（deletePolicy=immediate），
+        # 位点若跟着删，Flume 进程重启后会从 0 重读还没滚走的那份 ⇒ 重复投递。
+        # 所以它是独立的一份 emptyDir，和 track-logs 分开。
+        # 但**不需要**活得比 pod 久 —— 两者同生共死正是想要的：pod 重建时日志也一起没了，
+        # 无处可重读，不会产生重复。换成 PVC 反而只是多一块要维护的盘。
         - name: flume-checkpoint
           emptyDir: {}
         - name: flume-config

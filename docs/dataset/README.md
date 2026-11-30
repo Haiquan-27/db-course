@@ -4,6 +4,10 @@ A large-scale event-level dataset for online food-delivery research: user activi
 orders and their line items, reviews, advertising exposure and clicks, plus a restaurant
 and menu catalogue.
 
+> This page describes the dataset **as published**. The platform's ETL layer backfills
+> anonymous `user_id` and derives `login` / `order` events on top of it — that is platform
+> behaviour, not part of the dataset. See [实验 5 · Spark DWD](../tutorial/05-spark-dwd.md).
+
 ## At a glance
 
 | | |

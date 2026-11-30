@@ -6,7 +6,7 @@
 | 入口 | 触发什么 |
 |---|---|
 | `helm upgrade` | 建表/建库/建 HBase 命名空间（hook）、起常驻服务 |
-| `run-stage.sh` / `run-all.sh` | Spark 批处理六层：dataset-to-ods → … → ads-to-mysql |
+| `run-stage.sh` / `run-all.sh` | Spark 批处理七层：dataset-to-ods → id-map → … → ads-to-mysql |
 | `kubectl apply -f deploy/k8s/flink/flink-track-etl.yaml` | 把 Flink 实时作业提交到 session 集群 |
 
 ---
@@ -35,12 +35,14 @@ executor pod 模板、S3A 配置、driver 包装脚本）。
 | 对象 | hook |
 |---|---|
 | Hive `ods/dwd/dws/ads` 四库 + 各层表 | `templates/hooks/hive-init.yaml` |
-| HBase `dim:user` / `dim:restaurant` / `dim:item` | `templates/hooks/hbase-init.yaml` |
+| HBase `dim:user` / `dim:restaurant` / `dim:item` / `dim:id_map` | `templates/hooks/hbase-init.yaml` |
 | MySQL `db_course_analytics`（ADS + 实时 + 维表） | `templates/hooks/mysql-init.yaml` |
 
-两者用的是**同一份文件**：`deploy/helm/db-course/files/hive/hive-ddl.sql` 与
-`files/hbase/hbase-create.txt`（hook 里 `sed` 把 `hdfs:///warehouse` 换成
-`db-course.warehouseRoot` 的 s3a 前缀）。
+Hive 侧用的是**同一份文件**：`deploy/helm/db-course/files/hive/hive-ddl.sql`（hook 里
+`sed` 把 `hdfs:///warehouse` 换成 `db-course.warehouseRoot` 的 s3a 前缀）。
+HBase 侧的可读版本是 `config/hbase-create.txt`，hook 里的表名/列族必须与它一致
+（表名从 `_helpers.tpl` 取，别手写）。`dwd/dws/ads` 的表壳不在这里，
+由各自的 Spark 作业 `CREATE IF NOT EXISTS` 建（schema 跟着 SELECT 走，见 SparkSupport.ensureTable）。
 
 想只重跑建表而不动其它资源：
 
@@ -65,8 +67,9 @@ kubectl logs -n advisor-bbt -l app=flink-submit --tail=100
 ```
 
 提交的目标是常驻的 session 集群（`flink-jobmanager` / `flink-taskmanager`）。
-**依赖 `dim-to-hbase` 已经跑过**：作业里的 id-mapping 富化要查 HBase 的 `dim:*`，
-表不存在时每条事件都走空查（不报错，只是所有富化列都是 null）。
+**依赖 `id-map` 与 `dim-to-hbase` 都已经跑过**：作业里的 id-mapping 要查 HBase 的
+`dim:id_map`（补回空 user_id）和 `dim:*`（维表盖章）。表不存在时每条事件都走空查
+（不报错，只是所有富化列都是 null、匿名事件补不回来）。
 
 ---
 
@@ -76,15 +79,16 @@ kubectl logs -n advisor-bbt -l app=flink-submit --tail=100
 **实时腿**读 Flink 从 Kafka 落下来的 `ods.track_stream`，DWD 按 `event_id` 去重后合并。
 
 ```
-批腿 ── dataset-to-ods ──→ ods.* ──┐
-                                    ├─→ dwd-build ──→ dwd.* ──→ dws-build ──→ dws.*
+批腿 ── dataset-to-ods ──→ ods.* ──┬──→ id-map ──→ dwd.dwd_id_map + HBase dim:id_map（两腿共用的设备→人映射）
+                                    └──→ dwd-build ──→ dwd.* ──→ dws-build ──→ dws.*
 实时腿 ─ Flink ──────────→ ods.track_stream ─┘                 │
                                                                 └─→ ads-build ──→ ads.* ──→ ads-to-mysql ──→ MySQL
          └─ dim-to-hbase ──→ HBase dim:* ──（Flink 的 id-mapping 查它；先跑）      │
                                                                                    └─ Spark Thrift Server 单用户点查
 ```
 
-- `dataset-to-ods` 与 `dim-to-hbase` 之间无依赖，但 `dim-to-hbase` 必须在 Flink 作业之前。
+- `dataset-to-ods` 之后，`id-map` 与 `dim-to-hbase` 都必须在 Flink 作业之前：前者给
+  匿名事件补 user_id，后者盖维表属性。`dwd-build` 也要读 `dwd.dwd_id_map`。
 - `dwd-build` 之后全部串行依赖。
 - 间隔一天以上重跑某层，要**从它往上把受影响的 dt 一起重跑** —— 只补 DWS 而不补
   DWD，DWS 会拿旧分区算出新结果，且没有任何报错。

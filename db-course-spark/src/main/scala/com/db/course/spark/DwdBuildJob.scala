@@ -181,7 +181,7 @@ object DwdBuildJob {
         last_active_time
       FROM ${c.o("users")}
     """)
-    syncDim(c, url, user, pass, "dim_user", USER_COLS, "dwd_user")
+    syncDim(c, url, user, pass, "dim_user", USER_MYSQL_COLS, "dwd_user")
   }
 
   private val RESTAURANT_COLS = Seq(
@@ -211,7 +211,7 @@ object DwdBuildJob {
         open_date, business_hours, meal_tags, scene_tags, status
       FROM ${c.o("restaurants")}
     """)
-    syncDim(c, url, user, pass, "dim_restaurant", RESTAURANT_COLS, "dwd_restaurant")
+    syncDim(c, url, user, pass, "dim_restaurant", RESTAURANT_MYSQL_COLS, "dwd_restaurant")
   }
 
   private val MENU_ITEM_COLS = Seq(
@@ -239,7 +239,7 @@ object DwdBuildJob {
         sort_order
       FROM ${c.o("menu_items")}
     """)
-    syncDim(c, url, user, pass, "dim_menu_item", MENU_ITEM_COLS, "dwd_menu_item")
+    syncDim(c, url, user, pass, "dim_menu_item", MENU_ITEM_MYSQL_COLS, "dwd_menu_item")
   }
 
   /**
@@ -250,6 +250,27 @@ object DwdBuildJob {
    * 注释的 DDL 换成 Spark 按 DataFrame 推出来的版本（无索引、类型可能更宽）。
    * 表面上"跑通了"，实际索引没了，下一个查询慢十倍，而且没人会想到是同步作业干的。
    */
+  // MySQL 里的 `dim_*` 是**服务层子集**，列比 Hive 的 dwd 表少（`nickname`、`address`、
+  // `business_hours`、`description`、`discount_rate` 只在 Hive 侧有）。所以必须另给一份
+  // 列清单，**不能复用上面的 `*_COLS`**：`MySQLSync.append` 按列名插入，多出一列就是
+  // 运行期报错，而报错会被 catch 成一条 note —— 表面"跑完了"，实际 MySQL 维表是空的。
+  //
+  // 这三份清单必须与 `files/schema/analytics.sql` 里对应表的列**逐列一致**，改 DDL 时一起改。
+  private val USER_MYSQL_COLS = Seq(
+    "user_id", "register_time", "register_dt", "register_channel", "gender", "birth_year",
+    "age_band", "city", "province", "district", "device_type", "os_type", "price_level",
+    "cuisine_pref_top", "activity_tier", "is_anonymous", "last_active_time")
+
+  private val RESTAURANT_MYSQL_COLS = Seq(
+    "restaurant_id", "restaurant_name", "brand_name", "is_chain", "cuisine", "price_level",
+    "price_band", "city", "province", "district", "avg_rating", "rating_count", "monthly_sales",
+    "delivery_fee", "min_order_amount", "open_date", "meal_tags", "scene_tags", "status")
+
+  private val MENU_ITEM_MYSQL_COLS = Seq(
+    "item_id", "restaurant_id", "cuisine", "category", "item_name", "price", "original_price",
+    "is_signature", "is_available", "sales_count", "taste_tags", "meal_time_tag", "scene_tag",
+    "sort_order")
+
   private def syncDim(c: Ctx, url: String, user: String, pass: String,
                       mysqlTable: String, cols: Seq[String], hiveTable: String): Unit = {
     if (url.isEmpty) {
@@ -284,12 +305,30 @@ object DwdBuildJob {
     val s = c.spark
     c.requireTable("dwd_user", "先跑 --tables user（或去掉 --skip-dims）")
     c.requireTable("dwd_restaurant", "先跑 --tables restaurant")
+    // 设备 → 用户的映射表由 id-map stage 产出。没有它就"少补一批身份"，
+    // 而且是**静默**的：匿名比例看起来只是没下降。所以这里宁可停。
+    c.requireTable("dwd_id_map", "先跑 id-map stage（run-stage.sh id-map），它同时写 dwd.dwd_id_map 和 HBase dim:id_map")
+    // 派生 order 事件读 dwd_order（见下面 __ev_derived）—— 所以 order 必须先建。
+    // main 里的 dispatch 顺序已经保证了这一点（order 在 event 之前）。
+    c.requireTable("dwd_order", "先跑 --tables order（派生 order 事件要读 dwd_order）")
     println(s"[DwdBuildJob] === dwd_event（${c.dtFrom} .. ${c.dtTo}）===")
 
-    // ---- 批腿：权威副本，_prio=0。富化列在本作业 join 维表补 ----
+    // ---- 批腿：权威副本，_prio=0。身份先归一，富化列在本作业 join 维表补 ----
+    //
+    // 身份归一：数据集里约 15% 的会话没有 user_id，但 device_id 一定有。
+    // dwd_id_map 给出"这台设备是谁"（窗口内最近一次带 user_id 的会话，
+    // 见 IdMapBuildJob），这里用 COALESCE 补回。
+    //
+    // **is_anonymous 仍按原始 e.user_id 计算**：这样"这条身份是补回来的"
+    // 和"这条本来就是匿名会话"两件事都能在数据里看见 ——
+    // 判断式是 `is_anonymous = true AND user_id <> ''`。
+    //
+    // user_* 富化列必须用**补回后的** user_id 去 join dim:user，否则补回来的行没有属性。
     s.sql(s"""
       SELECT
-        e.event_id, e.event_name, e.event_time, e.user_id, e.device_id, e.session_id,
+        e.event_id, e.event_name, e.event_time,
+        COALESCE(NULLIF(e.user_id, ''), m.user_id) AS user_id,
+        e.device_id, e.session_id,
         e.page_name, e.page_url, e.element_id, e.restaurant_id, e.item_id, e.duration_ms,
         e.referrer, e.utm_source, e.utm_medium, e.utm_campaign,
         e.city, e.province, e.district, e.device_type, e.os_type, e.app_version, e.properties,
@@ -303,7 +342,8 @@ object DwdBuildJob {
         0                                      AS _prio,
         e.dt                                   AS dt
       FROM ${c.o("events")} e
-      LEFT JOIN ${c.t("dwd_user")}       u ON e.user_id       = u.user_id
+      LEFT JOIN ${c.t("dwd_id_map")}     m ON e.device_id     = m.device_id
+      LEFT JOIN ${c.t("dwd_user")}       u ON COALESCE(NULLIF(e.user_id, ''), m.user_id) = u.user_id
       LEFT JOIN ${c.t("dwd_restaurant")} r ON e.restaurant_id = r.restaurant_id
       WHERE ${c.dtRange("e")}
     """).createOrReplaceTempView("__ev_leg_0")
@@ -312,22 +352,32 @@ object DwdBuildJob {
     // HBase 盖好了 —— 这里只做类型对齐（event_time 在 Parquet 里是文本）。_prio=1。
     val legs = scala.collection.mutable.ArrayBuffer("__ev_leg_0")
     if (s.catalog.tableExists(c.o("track_stream"))) {
+      // 身份归一在实时腿里已经由 Flink 做了：Flink 按 device_id 查 HBase dim:id_map，
+      // 把结果盖在 user_id_mapped 上。这里 coalesce 得到有效身份，同样不改写 user_id、
+      // 同样按原始 user_id 算 is_anonymous —— 与批腿口径逐字一致。
+      //
+      // order 事件在这一腿**丢掉**：orders 不是数据集的事件，实时腿里的 order 事件
+      // 只是为了让 Kafka/Flink 的实时看板看见下单；DWD 的权威副本由本作业从 dwd_order
+      // 派生（event_id 相同，都是 order:<order_id>）。两处都收会在 event_id 上撞车，
+      // 而再为它跑一遍全量去重不值得 —— 丢掉实时腿这一条是"批腿优先"的直接推论。
       s.sql(s"""
         SELECT
           t.event_id, t.event_name,
-          CAST(t.event_time AS TIMESTAMP)         AS event_time,
-          t.user_id, t.device_id, t.session_id,
+          CAST(t.event_time AS TIMESTAMP)                              AS event_time,
+          COALESCE(NULLIF(t.user_id, ''), t.user_id_mapped)            AS user_id,
+          t.device_id, t.session_id,
           t.page_name, t.page_url, t.element_id, t.restaurant_id, t.item_id, t.duration_ms,
           t.referrer, t.utm_source, t.utm_medium, t.utm_campaign,
           t.city, t.province, t.district, t.device_type, t.os_type, t.app_version, t.properties,
-          (t.user_id IS NULL OR t.user_id = '')   AS is_anonymous,
+          (t.user_id IS NULL OR t.user_id = '')                         AS is_anonymous,
           t.user_city, t.user_gender, t.user_price_level, t.register_channel,
           t.restaurant_cuisine,
-          'realtime'                              AS event_source,
-          1                                       AS _prio,
-          t.dt                                    AS dt
+          'realtime'                                                   AS event_source,
+          1                                                            AS _prio,
+          t.dt                                                         AS dt
         FROM ${c.o("track_stream")} t
         WHERE ${c.dtRange("t")}
+          AND t.event_name <> 'order'
       """).createOrReplaceTempView("__ev_leg_1")
       legs += "__ev_leg_1"
     } else {
@@ -358,11 +408,107 @@ object DwdBuildJob {
       c.notes += msg
     }
 
+    // ---- 派生事件：login 与 order ----
+    //
+    // 为什么放在 DWD 而不是更上游/更下游：
+    //   - login 是**跨两腿**的：它由"当天有没有会话"定义，而会话证据分散在批腿和实时腿里，
+    //     只有两腿都合到一起（__ev_dedup）之后才算得对；
+    //   - order 的数据源是 dwd_order（不是事件表），DWD 是它和事件第一次见面的地方；
+    //   - event_id 是确定性的（login:<user>:<dt> / order:<order_id>），时间也取自事实，
+    //     所以 INSERT OVERWRITE 按 dt 重跑是幂等的，同一份输入永远得到同一份派生。
+    //   - 反过来，如果在 ADS 层派生，每个用到"登录"的口径都要各自实现一遍，
+    //     迟早出现两套"登录"定义 —— 这正是这次改造要消灭的东西。
+    //
+    // login 的口径 = 用户当天**有会话**（session_id 非空），与改造前 dwd_funnel_step
+    // 第 2 步、ads_overview_daily.dau 的定义逐字相同 ⇒ uv(login) ≡ DAU，这是可断言的。
+    s.sql(s"""
+      SELECT user_id, dt, event_time, device_id, session_id FROM (
+        SELECT user_id, dt, event_time, device_id, session_id,
+               row_number() OVER (PARTITION BY user_id, dt
+                                  ORDER BY event_time, device_id, session_id) AS rn
+        FROM __ev_dedup
+        WHERE user_id IS NOT NULL AND user_id <> ''
+          AND session_id IS NOT NULL AND session_id <> ''
+      ) t
+      WHERE rn = 1
+    """).createOrReplaceTempView("__login_agg")
+
+    s.sql(s"""
+      SELECT
+        concat('login:', l.user_id, ':', date_format(l.dt, 'yyyy-MM-dd')) AS event_id,
+        'login'                       AS event_name,
+        l.event_time                  AS event_time,
+        l.user_id                     AS user_id,
+        l.device_id                   AS device_id,
+        l.session_id                  AS session_id,
+        CAST(NULL AS STRING) AS page_name, CAST(NULL AS STRING) AS page_url,
+        CAST(NULL AS STRING) AS element_id,
+        CAST(NULL AS STRING) AS restaurant_id, CAST(NULL AS STRING) AS item_id,
+        CAST(NULL AS INT)    AS duration_ms,
+        CAST(NULL AS STRING) AS referrer,
+        CAST(NULL AS STRING) AS utm_source, CAST(NULL AS STRING) AS utm_medium,
+        CAST(NULL AS STRING) AS utm_campaign,
+        CAST(NULL AS STRING) AS city, CAST(NULL AS STRING) AS province,
+        CAST(NULL AS STRING) AS district,
+        CAST(NULL AS STRING) AS device_type, CAST(NULL AS STRING) AS os_type,
+        CAST(NULL AS STRING) AS app_version, CAST(NULL AS STRING) AS properties,
+        false                         AS is_anonymous,
+        u.city                        AS user_city,
+        u.gender                      AS user_gender,
+        u.price_level                 AS user_price_level,
+        u.register_channel            AS register_channel,
+        CAST(NULL AS STRING)          AS restaurant_cuisine,
+        'derived'                     AS event_source,
+        l.dt                          AS dt
+      FROM __login_agg l
+      LEFT JOIN ${c.t("dwd_user")} u ON l.user_id = u.user_id
+      UNION ALL
+      SELECT
+        concat('order:', o.order_id)  AS event_id,
+        'order'                       AS event_name,
+        o.create_time                 AS event_time,
+        o.user_id                     AS user_id,
+        o.device_id                   AS device_id,
+        CAST(NULL AS STRING)          AS session_id,
+        CAST(NULL AS STRING) AS page_name, CAST(NULL AS STRING) AS page_url,
+        CAST(NULL AS STRING) AS element_id,
+        CAST(NULL AS STRING) AS restaurant_id, CAST(NULL AS STRING) AS item_id,
+        CAST(NULL AS INT)    AS duration_ms,
+        CAST(NULL AS STRING) AS referrer,
+        CAST(NULL AS STRING) AS utm_source, CAST(NULL AS STRING) AS utm_medium,
+        CAST(NULL AS STRING) AS utm_campaign,
+        o.city, CAST(NULL AS STRING) AS province, o.district,
+        CAST(NULL AS STRING) AS device_type, CAST(NULL AS STRING) AS os_type,
+        CAST(NULL AS STRING) AS app_version,
+        -- 与回放器派生的 order 事件保持同形状（键名一致）：订单的金额一律以
+        -- DECIMAL 原值写进 JSON，不在这里做性能/展示用的加工。
+        to_json(named_struct(
+          'order_id', o.order_id, 'status', o.status, 'item_count', o.item_count,
+          'total_amount', o.total_amount, 'actual_amount', o.actual_amount,
+          'payment_method', o.payment_method))  AS properties,
+        (o.user_id IS NULL OR o.user_id = '')   AS is_anonymous,
+        u.city                        AS user_city,
+        u.gender                      AS user_gender,
+        u.price_level                 AS user_price_level,
+        u.register_channel            AS register_channel,
+        r.cuisine                     AS restaurant_cuisine,
+        'derived'                     AS event_source,
+        o.dt                          AS dt
+      FROM ${c.t("dwd_order")} o
+      LEFT JOIN ${c.t("dwd_user")}       u ON o.user_id       = u.user_id
+      LEFT JOIN ${c.t("dwd_restaurant")} r ON o.restaurant_id = r.restaurant_id
+      WHERE ${c.dtRange("o")}
+    """).createOrReplaceTempView("__ev_derived")
+
     // INSERT OVERWRITE 之前必须先有表壳
     SparkSupport.ensureTable(s, ddlEvent(c.dwdDb), c.t("dwd_event"), EVENT_COLS :+ "dt")
+    // __ev_dedup ∪ __ev_derived：两者 event_id 空间不相交（派生事件都带 login:/order: 前缀，
+    // 实时腿的 order 事件已在上面丢掉），所以这里**不需要**再做一次全量去重。
     s.sql(s"""
       INSERT OVERWRITE TABLE ${c.t("dwd_event")} PARTITION (dt)
       SELECT ${EVENT_COLS.map(x => s"`$x`").mkString(", ")}, dt FROM __ev_dedup
+      UNION ALL
+      SELECT ${EVENT_COLS.map(x => s"`$x`").mkString(", ")}, dt FROM __ev_derived
     """)
 
     val batchN = s.sql(s"SELECT COUNT(*) FROM ${c.o("events")} WHERE ${c.dtRange("")}").collect()(0).getLong(0)
@@ -387,32 +533,39 @@ object DwdBuildJob {
     "is_paid", "is_cancelled", "is_refunded", "pay_latency_sec", "dt")
 
   private def buildOrder(c: Ctx): Unit = {
+    c.requireTable("dwd_id_map", "先跑 id-map stage（run-stage.sh id-map），订单的 user_id 也要按设备补回")
     println(s"[DwdBuildJob] === dwd_order ===")
     SparkSupport.ensureTable(c.spark, ddlOrder(c.dwdDb), c.t("dwd_order"), ORDER_COLS)
     c.spark.sql(s"""
       INSERT OVERWRITE TABLE ${c.t("dwd_order")} PARTITION (dt)
       SELECT
-        order_id, user_id, device_id, restaurant_id, city, district, status,
-        item_count, total_amount, discount_amount, delivery_fee, actual_amount,
-        payment_method, coupon_code, create_time, pay_time, complete_time,
-        cancel_time, cancel_reason, refund_time,
+        -- 订单里也存在 user_id 为空的行（设备下单、账号未绑定）。规则与事件完全相同：
+        -- 按 device_id 从 dwd_id_map 补回，补不回来保持 NULL。
+        -- 补回之后，漏斗的第 4/5 步才能覆盖这部分下单。
+        -- 要审计"原始 user_id 是否为空"，看 ods.orders —— DWD 存的是有效身份。
+        COALESCE(NULLIF(o.user_id, ''), m.user_id)   AS user_id,
+        o.device_id, o.restaurant_id, o.city, o.district, o.status,
+        o.item_count, o.total_amount, o.discount_amount, o.delivery_fee, o.actual_amount,
+        o.payment_method, o.coupon_code, o.create_time, o.pay_time, o.complete_time,
+        o.cancel_time, o.cancel_reason, o.refund_time,
         -- 支付口径：以 pay_time 非空为准，**不认 status 字符串**。数据集里 status 有
         -- pending/paid/cooking/delivering/completed/cancelled/refunded 七种，而
         -- "付过款没有"和"这单现在走到哪一步了"是两件事：已完成、配送中、乃至已退款的
         -- 单，pay_time 都非空。用 status='paid' 当支付口径会漏掉绝大多数已完成订单 ——
         -- 最典型的"看着也像对"的口径错误。
-        (pay_time IS NOT NULL)                       AS is_paid,
-        (cancel_time IS NOT NULL)                    AS is_cancelled,
-        (refund_time IS NOT NULL)                    AS is_refunded,
+        (o.pay_time IS NOT NULL)                     AS is_paid,
+        (o.cancel_time IS NOT NULL)                  AS is_cancelled,
+        (o.refund_time IS NOT NULL)                  AS is_refunded,
         -- 支付时延：下单到付款的秒数，用来回答"犹豫多久才付"。
-        CASE WHEN pay_time IS NULL THEN NULL
-             ELSE CAST(unix_timestamp(pay_time) - unix_timestamp(create_time) AS INT) END
+        CASE WHEN o.pay_time IS NULL THEN NULL
+             ELSE CAST(unix_timestamp(o.pay_time) - unix_timestamp(o.create_time) AS INT) END
                                                      AS pay_latency_sec,
-        to_date(create_time)                         AS dt
-      FROM ${c.o("orders")}
-      WHERE ${c.dayRange("create_time")}
+        to_date(o.create_time)                       AS dt
+      FROM ${c.o("orders")} o
+      LEFT JOIN ${c.t("dwd_id_map")} m ON o.device_id = m.device_id
+      WHERE ${c.dayRange("o.create_time")}
     """)
-    val src = c.spark.sql(s"SELECT COUNT(*) FROM ${c.o("orders")} WHERE ${c.dayRange("create_time")}").collect()(0).getLong(0)
+    val src = c.spark.sql(s"SELECT COUNT(*) FROM ${c.o("orders")} o WHERE ${c.dayRange("o.create_time")}").collect()(0).getLong(0)
     c.inputRows += src
     report(c, "dwd_order", src)
   }
@@ -521,12 +674,13 @@ object DwdBuildJob {
   /**
    * 每用户每天"走到第几步、什么时候走到的"。
    *
-   * 步骤与口径（数据集里**没有 login 事件**，"登录"必须给一个可执行的定义）：
+   * 步骤与口径（数据集里**没有原生的 login 事件**，DWD 在上一步把它派生出来）：
    *   1 注册  users.register_time 落在当天
-   *   2 登录  **当天有会话**（session_id 非空）—— 即"当日活跃"口径，也是
-   *           "今天登录的用户有多少"这个问题的答案
+   *   2 登录  **event_name = 'login'** —— 由 buildEvent 从"当天有会话"派生，
+   *           所以这里读的是真实事件，而不是一个散文定义；它与
+   *           "当日活跃"（session_id 非空）的用户集合逐字等价，数字不变
    *   3 浏览  event_name = 'page_view'
-   *   4 下单  orders.create_time 落在当天
+   *   4 下单  orders.create_time 落在当天（user_id 已按 dwd_id_map 补回）
    *   5 支付  orders.pay_time 非空
    *
    * 存"最早完成时间"（first_ts）而不是布尔标记：窗口漏斗（7 日 / 30 日）靠它算，
@@ -549,7 +703,7 @@ object DwdBuildJob {
       (1, "注册", s"SELECT user_id, register_time AS ts, to_date(register_time) AS dt " +
                    s"FROM ${c.t("dwd_user")} WHERE ${c.dayRange("register_time")}"),
       (2, "登录", s"SELECT user_id, event_time AS ts, dt FROM ${c.t("dwd_event")} " +
-                   s"WHERE ${c.dtRange("")} AND session_id IS NOT NULL AND session_id <> ''"),
+                   s"WHERE ${c.dtRange("")} AND event_name = 'login'"),
       (3, "浏览", s"SELECT user_id, event_time AS ts, dt FROM ${c.t("dwd_event")} " +
                    s"WHERE ${c.dtRange("")} AND event_name = 'page_view'"),
       (4, "下单", s"SELECT user_id, create_time AS ts, dt FROM ${c.t("dwd_order")} WHERE ${c.dtRange("")}"),

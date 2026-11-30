@@ -4,10 +4,6 @@ import java.time.LocalDate
 
 import scala.util.control.NonFatal
 
-import org.apache.hadoop.conf.Configuration
-import org.apache.hadoop.hbase.{HBaseConfiguration, TableName}
-import org.apache.hadoop.hbase.client.{BufferedMutator, Connection, ConnectionFactory, Get, Put}
-import org.apache.hadoop.hbase.util.Bytes
 import org.apache.spark.sql.{Column, DataFrame, SparkSession}
 import org.apache.spark.sql.functions._
 
@@ -17,6 +13,10 @@ import org.apache.spark.sql.functions._
  *   ods.users        →  dim:user          rowkey = user_id        (100 万行)
  *   ods.restaurants  →  dim:restaurant    rowkey = restaurant_id  (2.09 万行)
  *   ods.menu_items   →  dim:item          rowkey = item_id        (41.9 万行)
+ *
+ * 第四张 HBase 映射表 `dim:id_map`（device_id → user_id）不在这里建：它的数据源是
+ * 行为事件而不是维表，规则也完全不同，由 IdMapBuildJob 单独算。写入部分共用
+ * HBaseBulkWriter。
  *
  * 为什么维表要进 HBase，而不是留在 Hive 里 join：
  *   实时腿（Flink）每来一条行为事件，只有一个 user_id / restaurant_id，需要**点查**
@@ -43,8 +43,6 @@ import org.apache.spark.sql.functions._
  *   只灌一张： … --tables users
  */
 object DimToHBaseJob {
-
-  private val CF = Bytes.toBytes("cf")
 
   /**
    * 年龄分段的参考年。用固定参考年而不是"当前年"：否则同一天跑两次的结果可能不同，
@@ -144,10 +142,13 @@ object DimToHBaseJob {
         println(s"[DimToHBaseJob]   $total 行待写（${spec.columns.length} 个属性列 + " +
           s"${spec.derived.length} 个衍生列）")
 
-        val written = writeToHBase(spark, prepared, spec.hbaseTable, zkQuorum, znodeParent)
+        val written = HBaseBulkWriter.write(spark, prepared, spec.hbaseTable, zkQuorum, znodeParent, "DimToHBaseJob")
         println(s"[DimToHBaseJob]   写入 $written 行")
 
-        if (sampleN > 0) verify(prepared, spec, zkQuorum, znodeParent, sampleN)
+        // 抽查 5 条：逐列比对回读值。updated_at 每次都不一样，不参与比对。
+        val checked = spec.columns ++ spec.derived.filterNot(_ == "updated_at")
+        HBaseBulkWriter.verify(prepared, spec.hbaseTable, checked, zkQuorum, znodeParent, sampleN,
+          "DimToHBaseJob")
         summary += ((spec.hbaseTable, total, written))
       }
 
@@ -228,137 +229,6 @@ object DimToHBaseJob {
       .otherwise(lit("人均 120 元以上"))
   }
 
-  // ---------------------------------------------------------------------------
-  // 写：executor 上按分区并行 + BufferedMutator
-  // ---------------------------------------------------------------------------
-  private def writeToHBase(spark: SparkSession, df: DataFrame, hbaseTable: String,
-                           zkQuorum: String, znodeParent: String): Long = {
-    val schema = df.schema.fieldNames
-    val rowKeyCol = schema.head
-    // updated_at 单独写（不参与抽样比对，值每次都不一样）
-    val qualifiers = schema.drop(1).filterNot(_ == "updated_at")
-
-    // 至少 24 个分区，让所有 executor 一起写：数据量小的表（2 万行餐厅）
-    // 也不能只用一两个分区，那会把一次集群写退化成单线程。
-    val partitions = math.max(24, spark.sparkContext.defaultParallelism)
-    val rowsWritten = spark.sparkContext.longAccumulator(s"hbase_rows_${hbaseTable.replace(':', '_')}")
-    val failedParts = spark.sparkContext.longAccumulator(s"hbase_parts_${hbaseTable.replace(':', '_')}")
-    val bc = spark.sparkContext.broadcast((zkQuorum, znodeParent, hbaseTable))
-
-    // 显式标注 rows 的类型：Dataset.foreachPartition 有 SAM 和函数两个重载，
-    // 配合 spark.implicits._ 时 Scala 推不出来（CI 上真炸过一次）。
-    df.repartition(partitions).foreachPartition { (rows: Iterator[org.apache.spark.sql.Row]) =>
-      val (zk, zn, table) = bc.value
-      val conf = HBaseConfiguration.create()
-      conf.set("hbase.zookeeper.quorum", zk)
-      conf.set("zookeeper.znode.parent", zn)
-      conf.setLong("hbase.client.write.buffer", 8L * 1024 * 1024)
-      conf.setInt("hbase.client.retries.number", 5)
-
-      var conn: Connection = null
-      var mutator: BufferedMutator = null
-      var n = 0L
-      var pending = 0
-      try {
-        conn = ConnectionFactory.createConnection(conf)
-        mutator = conn.getBufferedMutator(TableName.valueOf(table))
-        rows.foreach { row =>
-          val key = row.getString(0)
-          // 没有 rowkey 的行直接跳过：写进去也只是一个永远查不到的垃圾行，
-          // 而且 null rowkey 会在 Put 构造时 NPE。
-          if (key != null && key.nonEmpty) {
-            val ts = System.currentTimeMillis()
-            val put = new Put(Bytes.toBytes(key))
-            qualifiers.foreach { q =>
-              val v = row.getAs[String](q)
-              if (v != null) put.addColumn(CF, Bytes.toBytes(q), ts, Bytes.toBytes(v))
-            }
-            val ua = row.getAs[String]("updated_at")
-            if (ua != null) put.addColumn(CF, Bytes.toBytes("updated_at"), ts, Bytes.toBytes(ua))
-
-            mutator.mutate(put)
-            pending += 1
-            n += 1
-            // 攒到 2000 条主动 flush：mutate() 只进缓冲，flush() 才发 RPC。
-            // 不主动 flush 的话，一个分区几万行会一直堆到 close() 才一次性发出去。
-            if (pending >= 2000) { mutator.flush(); pending = 0 }
-          }
-        }
-        mutator.flush()
-        rowsWritten.add(n)
-      } catch {
-        // 单个分区失败不拖垮整张表，但必须计数 —— 静默吞掉就变成
-        // "作业成功、表里却是空的"，这种最难发现。
-        case NonFatal(e) =>
-          failedParts.add(1)
-          System.err.println(s"[DimToHBaseJob] $table 分区写入失败: ${e.getMessage}")
-      } finally {
-        if (mutator != null) try mutator.close() catch { case NonFatal(_) => }
-        if (conn != null) try conn.close() catch { case NonFatal(_) => }
-      }
-    }
-
-    val failed = failedParts.value
-    if (failed > 0) {
-      System.err.println(s"[DimToHBaseJob] !!! $hbaseTable 部分写入：${rowsWritten.value} 行，" +
-        s"$failed/$partitions 个分区失败")
-    }
-    rowsWritten.value
-  }
-
-  // ---------------------------------------------------------------------------
-  // 抽查：写完 Get 回来几条，确认"写进去的"和"读出来的"一致
-  // ---------------------------------------------------------------------------
-  /**
-   * 不做全表 count（144 万行的 Scan 是纯浪费），改成抽样回读：抽到的 id 逐列比对，
-   * 任何一列对不上都说明写/读的类型约定不一致。这是 HBase 这种 schema-less 存储上
-   * 唯一能在自动流程里做的正确性检查。
-   */
-  private def verify(df: DataFrame, spec: DimSpec, zkQuorum: String,
-                     znodeParent: String, n: Int): Unit = {
-    val samples = df.select(col(s"`${spec.rowKeyCol}`")).limit(n).collect()
-      .map(_.getString(0)).filter(_ != null)
-    if (samples.isEmpty) return
-
-    val expected = df.filter(col(s"`${spec.rowKeyCol}`").isin(samples: _*)).collect()
-      .map(r => r.getString(0) -> r).toMap
-
-    val conf: Configuration = HBaseConfiguration.create()
-    conf.set("hbase.zookeeper.quorum", zkQuorum)
-    conf.set("zookeeper.znode.parent", znodeParent)
-    var conn: Connection = null
-    try {
-      conn = ConnectionFactory.createConnection(conf)
-      val table = conn.getTable(TableName.valueOf(spec.hbaseTable))
-      val checked = spec.columns ++ spec.derived.filterNot(_ == "updated_at")
-      var ok = 0
-      var bad = 0
-      samples.foreach { id =>
-        val res = table.get(new Get(Bytes.toBytes(id)))
-        expected.get(id).foreach { row =>
-          val mismatches = checked.flatMap { q =>
-            val want = Option(row.getAs[String](q))
-            val got = Option(res.getValue(CF, Bytes.toBytes(q))).map(Bytes.toString)
-            if (want == got) None
-            else Some(s"$q: 期望=${want.getOrElse("(null)")} 实得=${got.getOrElse("(null)")}")
-          }
-          if (mismatches.isEmpty) ok += 1
-          else {
-            bad += 1
-            System.err.println(s"[DimToHBaseJob]   抽查不一致 $id → ${mismatches.mkString("; ")}")
-          }
-        }
-      }
-      println(s"[DimToHBaseJob]   抽查 ${samples.length} 条: $ok 条一致" +
-        (if (bad > 0) s"，$bad 条不一致 ✗" else " ✓"))
-      table.close()
-    } catch {
-      // 抽查失败不该让已经写完的数据作废，但要把话说清楚。
-      case NonFatal(e) => System.err.println(s"[DimToHBaseJob]   抽查失败（忽略）: ${e.getMessage}")
-    } finally {
-      if (conn != null) try conn.close() catch { case NonFatal(_) => }
-    }
-  }
 
   private def recordStats(url: String, user: String, pass: String, startMs: Long,
                           summary: Seq[(String, Long, Long)]): Unit = {

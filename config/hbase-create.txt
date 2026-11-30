@@ -19,8 +19,9 @@
    -- 或 --
    echo "create_namespace 'dim'" | hbase shell
 
- 注意：helm 部署时这三张表由 hooks/hbase-init.yaml 建（表名来自 _helpers.tpl 的
- hbaseTableUser / hbaseTableRestaurant / hbaseTableItem），**改这里必须同步改那里**。
+ 注意：helm 部署时这四张表由 hooks/hbase-init.yaml 建（表名来自 _helpers.tpl 的
+ hbaseTableUser / hbaseTableRestaurant / hbaseTableItem / hbaseTableIdMap），
+ **改这里必须同步改那里**。
 =============================================================================
 
 -- ===========================================================================
@@ -109,7 +110,33 @@ split 'dim:item', ['dish_00104744', 'dish_00209488', 'dish_00314232']
 describe 'dim:item'
 
 -- ===========================================================================
--- 5. 总检查
+-- 5. dim:id_map —— 设备 → 用户映射（匿名行为的身份归一）
+--    RowKey:  device_id（事件里一定有，即使 user_id 为空）
+--      cf:user_id    → 这台设备补出来的用户
+--      cf:last_seen  → 窗口内该设备最近一次带 user_id 的行为时间（文本，yyyy-MM-dd HH:mm:ss）
+--      cf:event_cnt  → 窗口内"设备 → 该用户"的证据条数（文本）
+--
+--    数据源不是维表，是行为事件：窗口内 user_id 非空的 events ∪ orders，每台设备
+--    取**最近一次**。表由 IdMapBuildJob 覆盖写，覆盖率 = 上一次 id-map 跑过的窗口。
+--    实时腿（Flink DimEnrichmentFunction）见到空 user_id 时按 device_id 点查这里。
+--
+--    不预分区：设备数只有几百万，比 dim:user 的 8 个 region 宽松得多；而 device_id
+--    的字符分布未知（不是定长零填充的数字串），切错分点只会白建空 region。
+-- ===========================================================================
+create 'dim:id_map',
+  {NAME => 'cf',
+   VERSIONS => 1,
+   COMPRESSION => 'SNAPPY',
+   BLOOMFILTER => 'ROW',
+   DATA_BLOCK_ENCODING => 'FAST_DIFF',
+   BLOCKCACHE => true,
+   BLOCKSIZE => 65536,
+   IN_MEMORY => false}
+
+describe 'dim:id_map'
+
+-- ===========================================================================
+-- 6. 总检查
 -- ===========================================================================
 list_namespace_tables 'dim'
 status 'detailed'

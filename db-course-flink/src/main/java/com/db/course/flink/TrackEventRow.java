@@ -14,7 +14,7 @@ import org.apache.avro.reflect.Nullable;
  *   所以这里刻意只有公开字段：列名 = 字段名 = Hive 列名，三者严格一致。
  *   加 getter/setter 会静默改掉列名，别加。
  *
- * 字段顺序与 config/hive-ddl.sql 的 ods.track_stream 列顺序一致（28 列），
+ * 字段顺序与 config/hive-ddl.sql 的 ods.track_stream 列顺序一致（29 列），
  * 便于逐列对照。顺序本身不影响正确性（Parquet 按列名读），但改 DDL 列时
  * 看一眼这里能省一次对数。
  *
@@ -64,4 +64,14 @@ public class TrackEventRow {
     @Nullable public Integer user_price_level;
     @Nullable public String register_channel;
     @Nullable public String restaurant_cuisine;
+
+    // ---- 身份归一（DimEnrichmentFunction 按 device_id 查 dim:id_map 盖章）----
+    /**
+     * 事件本身没有 user_id 时补出来的用户。
+     *
+     * **追加在最后一列**，而不是插到 user_id 旁边：ods.track_stream 是已经存在的
+     * Parquet 外表，新增列只能往后加（见 hive-ddl.sql 里的注释）；这一列的位置
+     * 必须与那边一致。
+     */
+    @Nullable public String user_id_mapped;
 }

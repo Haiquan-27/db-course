@@ -45,7 +45,8 @@ ${KAFKA_TOPICS} --create \
   2>&1 || echo "  (topic may already exist)"
 
 # ------------------------------------------------------------------
-# 2. track-clean — Flink 清洗 + 维表盖章后的事件，下游写 HDFS/Hive 用
+# 2. track-clean — Flink 清洗 + HBase 维表盖章后的事件（给下游消费者/演示用）
+#    注意：Parquet 落 ODS 是 Flink 作业里另一路 sink 直接写的，**不经过这个 topic**。
 #    8 分区：下游只有一个 Flink 作业，吞吐低于 raw
 #    Replication factor 1
 # ------------------------------------------------------------------

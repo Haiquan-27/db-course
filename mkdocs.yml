@@ -1,5 +1,5 @@
-site_name: 餐饮广告人群包计算与导出系统
-site_description: 大数据场景下的人群包计算和导出API方案 — 教学项目文档
+site_name: 用户行为分析平台
+site_description: 从公开点餐行为数据集到分析看板的大数据实验平台 — 教学项目文档
 site_author: DB Course Team
 site_url: https://db-course.pages.bbt.sspu.edu.cn
 
@@ -45,19 +45,22 @@ nav:
   - 首页: index.md
   - 教学指南（入门必读）: TEACHING_GUIDE.md
   - 教学实验:
-    - 实验1 上手与环境: tutorial/01-overview.md
-    - 实验2 数据生成与埋点: tutorial/02-data-source.md
-    - 实验3 Flink 消费程序: tutorial/03-flink-consumer.md
-    - 实验4 Spark ODS 落地: tutorial/04-spark-ods.md
-    - 实验5 Spark DWD 明细层: tutorial/05-spark-dwd.md
-    - 实验6 Spark DWS 标签层: tutorial/06-spark-dws.md
-    - 实验7 Spark ADS 人群包: tutorial/07-spark-ads.md
-    - 实验8 图扩展与推荐 (进阶): tutorial/08-graph-rec.md
+    - 实验1 全貌与数据集: tutorial/01-overview.md
+    - 实验2 数据回放与采集: tutorial/02-data-source.md
+    - 实验3 Flink 实时消费与 id-mapping: tutorial/03-flink-consumer.md
+    - 实验4 ODS 装载: tutorial/04-spark-ods.md
+    - 实验5 DWD 明细层: tutorial/05-spark-dwd.md
+    - 实验6 DWS 汇总层: tutorial/06-spark-dws.md
+    - 实验7 ADS 与五类分析指标: tutorial/07-spark-ads.md
+    - 实验8 点查与查询服务: tutorial/08-query-service.md
+  - 数据集:
+    - 数据集说明: dataset/README.md
+    - 数据字典: dataset/DATA_DICTIONARY.md
+    - 列映射: dataset/COLUMN_MAPPING.md
   - 参考:
-    - 数据流全景(架构): architecture/data-flow.md
-    - 定向广告与存储策略: architecture/targeted-ad.md
+    - 数据流全景（架构）: architecture/data-flow.md
     - 中间件连接串: deployment/connection-strings.md
-  - 进阶(可选):
+  - 进阶（可选）:
     - 自行部署与打包: deployment/handbook.md
 
 # Markdown 扩展

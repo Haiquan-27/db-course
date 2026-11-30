@@ -7,12 +7,16 @@ const zlib = require('zlib');
 const { readCsvRows } = require('./csv');
 const {
   buildIndex,
+  buildOrderIndex,
   mapRow,
+  mapOrderRow,
   eventTimeMillis,
   rowEventDate,
 } = require('./mapping');
 
 const DAY_RE = /^dt=(\d{4}-\d{2}-\d{2})$/;
+/** orders 表不分日期，只有 orders-part-NN.csv.gz（单分片时也可能叫 orders.csv.gz）。 */
+const ORDER_FILE_RE = /^orders(-part-\d+)?\.csv\.gz$/;
 
 /** 列出 /data/events 下的 dt=YYYY-MM-DD 目录，按日期升序，可按窗口裁剪。 */
 function listDays(eventsRoot, from, to) {
@@ -214,4 +218,77 @@ async function* mergeDayRows(day, parts, { bufferSize = 200000 } = {}) {
   return stats;
 }
 
-module.exports = { listDays, listParts, mergeDayRows, MinHeap, DAY_RE };
+/**
+ * 列出 /data/orders 下的分片文件。
+ *
+ * 注意：orders **不按日期分区** —— 事件在 /data/events/dt=* 下一目了然，而
+ * 5,940 万条订单全挤在 64 个分片里。所以"回放某一天的订单"只能整表扫一遍、
+ * 按 create_time 过滤。这是这张表的结构决定的，不是实现偷懒：单日演示没问题，
+ * 多日窗口会按天数重复扫（index.js 启动时会提示这件事）。
+ */
+function listOrderParts(dataRoot) {
+  const dir = path.join(dataRoot, 'orders');
+  if (!fs.existsSync(dir)) {
+    throw new Error(
+      `找不到 ${dir} —— 数据集里应该有 orders/orders-part-NN.csv.gz；` +
+        `不想回放下单就用 --tables events`
+    );
+  }
+  const files = fs
+    .readdirSync(dir)
+    .filter((n) => ORDER_FILE_RE.test(n))
+    .sort();
+  if (files.length === 0) throw new Error(`${dir} 下没有 orders-part-NN.csv.gz`);
+  return files.map((n) => path.join(dir, n));
+}
+
+/**
+ * 一条一条吐出订单派生出的 order 事件，附带它属于哪一天（day = event_time 的日期）。
+ * 调用方按天过滤：`if (day !== 想看的那天) continue`。
+ */
+async function* iterateOrderRows(parts) {
+  let index = null;
+  let headerKey = null;
+  for (const p of parts) {
+    const src = fs.createReadStream(p);
+    const gunzip = zlib.createGunzip();
+    src.pipe(gunzip);
+    let first = true;
+    try {
+      for await (const row of readCsvRows(gunzip)) {
+        if (first) {
+          first = false;
+          const key = row.map((h) => h.trim()).join(',');
+          if (headerKey === null) {
+            headerKey = key;
+            index = buildOrderIndex(row).index;
+          } else if (key !== headerKey) {
+            throw new Error(
+              `orders 分片表头不一致：\n  第一个: ${headerKey}\n  ${p}: ${key}`
+            );
+          }
+          continue;
+        }
+        const event = mapOrderRow(row, index);
+        // 缺 order_id / create_time 的行派生不出确定性事件，直接跳过
+        if (event.event_id === null || event.event_time === null) continue;
+        yield { event, day: event.event_time.slice(0, 10) };
+      }
+    } finally {
+      // 两个流都要销毁：只关 gunzip 会漏掉上游文件流的 fd
+      try { gunzip.destroy(); } catch (_) { /* 已关 */ }
+      try { src.destroy(); } catch (_) { /* 已关 */ }
+    }
+  }
+}
+
+module.exports = {
+  listDays,
+  listParts,
+  listOrderParts,
+  mergeDayRows,
+  iterateOrderRows,
+  MinHeap,
+  DAY_RE,
+  ORDER_FILE_RE,
+};

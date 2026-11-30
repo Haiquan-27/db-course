@@ -1,246 +1,223 @@
 # 中间件连接串清单
 
-> 全公用架构：所有中间件部署一套，学生靠 **`<id>`** 隔离（库名/表名/topic/目录/key/label）。**关键规则**：Spark/Flink driver 运行在公用 YARN，连接任何服务**必须用 FQDN**。
+这一页是"我要连某个组件，地址写什么"的速查表。所有组件都在同一个 namespace 里，
+所以集群内**用短名就够了**（不需要 FQDN）。
 
----
+- **namespace**：`advisor-bbt`
+- **对外入口**：`http://test2.bbt.sspu.edu.cn`（nginx ingress，`ingress.analyticsHost`）
+- **集群 DNS 后缀**：`svc.sspu.local`（**不是** `cluster.local` —— 从宿主机或其它
+  namespace 访问时要写全，例如 `mysql-svc.advisor-bbt.svc.sspu.local`）
 
-## 1. 每个学生的资源清单（核心 — 全公用 + `<id>` 隔离）
+## 1. 服务一览
 
-所有中间件只部署一套（公用层 `bigdata-infra-mxk`），没有学生 namespace。学生身份 = 前端输入的 `<id>`（如 `student01`），所有数据靠命名规则隔离：
+| 组件 | 集群内地址 | 端口 | 说明 |
+|---|---|---|---|
+| MySQL | `mysql-svc` | 3306 | ADS 结果表 + 实时表 + Hive 元数据库 |
+| Redis | `redis-svc` | 6379 | 缓存 + 实时计数 |
+| Kafka | `kafka-svc` | 9092 | 消息队列 |
+| Kafka（headless） | `kafka-headless-svc` | 9092 | StatefulSet 的稳定网络标识 |
+| ZooKeeper | `zookeeper-svc` | 2181 | Kafka 协调 |
+| HBase | `hbase-master-svc` | 16000 / 16010 / 2181 | 维表；2181 是它内嵌的 ZK |
+| Hive Metastore | `hive-metastore-svc` | 9083 | Thrift 协议 |
+| analytics-api | `analytics-api-svc` | 8081 | 分析 API |
+| analytics-frontend | `analytics-frontend-svc` | 80 | 前端（nginx） |
+| Spark Thrift Server | `spark-thrift-svc` | 10000 | 单用户点查（**默认关**） |
 
-| 组件 | 实例 | 按 `<id>` 隔离方式 | 例（id=`student01`） |
-|------|------|-------------------|---------------|
-| HDFS | 公用集群 | 目录前缀 | `/db-course/student01/` |
-| YARN | 公用集群 | —（提交作业带 `--student-id`） | — |
-| Kafka | 公用集群 | topic | `track-raw` / `track-clean` |
-| HBase | 公用集群 | 表前缀 | `crowd:t01_tag` / `crowd:t01_packet` |
-| MySQL | 公用实例 | 库名 | `db_course_dining_student01` / `db_course_crowd_student01` |
-| Redis | 公用实例 | key 前缀 | `track:counter:total:t01:20260626` |
-| MongoDB | 公用实例 | 独立 db | `db_student01`（广告创意集合） |
-| Neo4j | 公用实例（Community 单 db） | 节点 label / `student_id` 属性 | `:User_student01` 或 `WHERE n.student_id='t01'` |
-| Hive | 公用实例 | 库名 + HDFS 目录 | `studenstudent01_ods` / `studenstudent01_dws` / `studenstudent01_ads` 或 `/db-course/student01/warehouse` |
-| Hive metastore | 公用实例 | 库名 | `hive_metastore_student01` |
-| crowd-api（单一实例，应用层选后端） | 公用 | — | `crowd-api-svc:8081`（三维 × 后端标识见 §3） |
-| dining-api / 前端 | 公用 | — | — |
-| DolphinScheduler | 公用 | project 名 | `db-course-student01` |
-| Flink 作业 | 提交公用 YARN | consumer group | `flink-track-etl-student01` |
-| Spark 作业 | 提交公用 YARN | —（作业内按 `<id>` 读写上述资源） | — |
+> 这张表不是手抄的：`deploy/helm/db-course/templates/app/` 与 `infra/` 下的模板是唯一出处，
+> 改端口要改那里。渲染一遍就能核对：
+> `helm template db-course deploy/helm/db-course -n advisor-bbt -f deploy/helm/db-course/profiles/infra.yaml -f deploy/helm/db-course/profiles/app.yaml | grep -A3 'kind: Service'`
 
-**关键含义**：**没有学生 ns**。Onboarding 不再部署中间件，只创建"逻辑命名资源"（MySQL 库、HBase 表、Kafka topic、HDFS 目录、Hive 库、DS project）。
+## 2. 应用读的那份配置
 
----
+应用**不硬编码**地址，全部来自 ConfigMap `db-course-config`：
 
-## 2. 公用层连接串（FQDN，全租户共享） {#2-fqdn}
-
-公用层部署在命名空间 `bigdata-infra-mxk`，全集群共享。集群 DNS 后缀为 `ssp.local`（FQDN 形式 `<svc>.<ns>.svc.sspu.local`）。
-
-| 组件 | 地址 | 连接示例 |
-|------|------|----------|
-| HDFS NameNode | `hdfs-namenode-svc.bigdata-infra-mxk.svc.sspu.local:9000` | `hdfs://hdfs-namenode-svc.bigdata-infra-mxk.svc.sspu.local:9000/db-course/<id>/` |
-| YARN ResourceManager | `10.100.1.114:8032` | `spark-submit --master yarn --deploy-mode cluster --conf spark.hadoop.yarn.resourcemanager.address=10.100.1.114:8032` |
-| Kafka bootstrap | `kafka-svc.bigdata-infra-mxk.svc.sspu.local:9092` | `--bootstrap-servers kafka-svc.bigdata-infra-mxk.svc.sspu.local:9092` |
-| HBase ZooKeeper quorum | `zookeeper-svc.bigdata-infra-mxk.svc.sspu.local:2181` | `--conf spark.hadoop.hbase.zookeeper.quorum=zookeeper-svc.bigdata-infra-mxk.svc.sspu.local` |
-| HBase znode parent | `/hbase` | `--conf spark.hadoop.zookeeper.znode.parent=/hbase` |
-| DolphinScheduler API | `http://test1.bbt.sspu.edu.cn` | `DS_URL` 环境变量；UI 浏览器访问同地址 |
-| 公用 MySQL | `mysql-svc.bigdata-infra-mxk.svc.sspu.local:3306` | `jdbc:mysql://mysql-svc.bigdata-infra-mxk.svc.sspu.local:3306/db_course_dining_<id>?useSSL=false&serverTimezone=Asia/Shanghai` |
-| 公用 Redis | `redis-svc.bigdata-infra-mxk.svc.sspu.local:6379` | `redis://redis-svc.bigdata-infra-mxk.svc.sspu.local:6379` |
-| 公用 MongoDB | `mongodb-svc.bigdata-infra-mxk.svc.sspu.local:27017` | `mongodb://mongodb-svc.bigdata-infra-mxk.svc.sspu.local:27017/db_<id>` |
-| 公用 Neo4j（Bolt） | `neo4j-svc.bigdata-infra-mxk.svc.sspu.local:7687` | `bolt://neo4j-svc.bigdata-infra-mxk.svc.sspu.local:7687` |
-| 公用 Neo4j（HTTP） | `neo4j-svc.bigdata-infra-mxk.svc.sspu.local:7474` | `http://neo4j-svc.bigdata-infra-mxk.svc.sspu.local:7474` |
-| 共享后端 dining-api | `dining-api-svc.bigdata-infra-mxk.svc.sspu.local:8080` | `http://dining-api-svc.bigdata-infra-mxk.svc.sspu.local:8080` |
-
----
-
-## 3. crowd-api 单一实例 + 三维后端（公用层）
-
-公用层只部署 **一个 crowd-api 实例**（helm prod，所有 `@StorageBackend` 实现同时装载，不再用 Spring `@Profile` 分多副本）。**后端选择下沉到应用层**——`StorageBenchmarkInterceptor` 拦截器按 crowd / graph / ad **三个维度**各自独立解析要用的存储后端。nginx 只做转发，不再按 header 路由到不同 Service。
-
-每个维度可选的后端标识（仍是历史名词，便于理解）：
-
-| 维度 | 可选后端标识 | 对应 service 实现（`@StorageBackend(...)`） |
-|------|-------------|------------------------------------------|
-| crowd（人群包查询） | `hbase` / `mysql` | `CrowdQueryServiceHBaseImpl` / `CrowdQueryServiceMysqlImpl` |
-| graph（关系图查询） | `neo4j` / `mysql-graph` | `GraphQueryServiceNeo4jImpl` / `GraphQueryServiceMysqlImpl` |
-| ad（广告创意读取） | `mongo` / `mysql-json` | `AdCreativeReadServiceMongoImpl` / `AdCreativeReadServiceMysqlImpl` |
-
-> **关键**：`neo4j` 不是 crowd 维度的后端，而是 graph 维度；`mongo` 是 ad 维度。三个维度互不耦合，可以在一次请求里同时用 `X-Crowd-Backend: hbase` + `X-Graph-Backend: mysql-graph` + `X-Ad-Backend: mongo`。
-
-| crowd-api 实例 | Service（公用 ns 内短名） | Service 跨 ns FQDN |
-|---------------|--------------------------|---------------------|
-| `crowd-api`（单一） | `crowd-api-svc:8081` | `crowd-api-svc.bigdata-infra-mxk.svc.sspu.local:8081` |
-
-健康检查：
+| key | 值 |
+|---|---|
+| `mysql-host` / `mysql-port` / `mysql-database` | `mysql-svc` / `3306` / `db_course_analytics` |
+| `redis-host` / `redis-port` | `redis-svc` / `6379` |
+| `kafka-bootstrap` | `kafka-svc.advisor-bbt.svc.sspu.local:9092` |
+| `hbase-zk-quorum` | `hbase-master-svc:2181` |
+| `spark-thrift-jdbc` | `jdbc:hive2://spark-thrift-svc:10000/default` |
+| `s3-endpoint` / `s3-bucket` / `s3-warehouse` | `http://s3.bbt.sspu.edu.cn` / `db-course` / `s3a://db-course/warehouse` |
+| `dataset-mount` | `/data` |
+| `flume-kafka-topic` | `track-raw` |
 
 ```bash
-# 在公用 ns Pod 内（只有一个 crowd-api-svc）
-curl http://crowd-api-svc:8081/actuator/health
+kubectl get cm db-course-config -n advisor-bbt -o yaml
 ```
 
----
+## 3. 从集群内连各组件
 
-## 4. 后端切换（X-Crowd-Backend 等 header）+ 全局 ID 机制 {#4-backend-switch}
-
-### 4.1 后端切换机制
-
-crowd-api 是**单一实例**，后端选择由应用层 `StorageBenchmarkInterceptor` 完成，nginx 只做转发。三个维度各有独立请求 header，每个维度按下面优先级解析：
-
-1. **显式 header**：`X-Crowd-Backend` / `X-Graph-Backend` / `X-Ad-Backend`（取值见 §3 表）。
-2. **学生默认**：带 `X-Student-Id` 时，从 `DefaultBackendService` 读该学生保存的默认后端。
-3. **公共默认**：所有学生共享的兜底默认。
-4. **内置兜底**：`crowd=hbase`、`graph=neo4j`、`ad=mongo`。
-
-每个响应都带 `X-Backend`（本次实际用的后端标识，以 crowd 维度为代表）和 `X-Latency-Ms`（本次延迟，毫秒），便于观察对比。
-
-crowd-frontend 顶部选择器调 `POST /admin/storage-default` 修改**学生默认**（带 `X-Student-Id`），后续请求不显式带 header 即走该默认值。
-
-> **前端入口（带截图）**：点餐前端「选择本次后端」框（本次会话具体值 header）、点餐前端顶栏「默认后端」（公共默认，控制数据生成器等无 header 流量）、广告平台顶栏「数据库后端对比」（按学生默认，控制压测目标）、广告平台「压测控制」页（留空学生 ID = 压测老师的无前缀表）。详见 [前端后端切换 UI](../architecture/frontend-backend-switch.md)。
+下面都是"起一个临时 pod 进去敲"的用法 —— 中间件没有对外暴露端口，只能在集群内连。
 
 ```bash
-# 通过 nginx 网关访问，用显式 header 切换三个维度
-curl -H "X-Student-Id: t01" -H "X-Crowd-Backend: hbase" \
-  "http://test3.bbt.sspu.edu.cn/api/crowd/list"
-curl -H "X-Student-Id: t01" -H "X-Crowd-Backend: mysql" \
-  "http://test3.bbt.sspu.edu.cn/api/crowd/list"
-curl -H "X-Student-Id: t01" -H "X-Graph-Backend: neo4j" \
-  "http://test3.bbt.sspu.edu.cn/api/graph/expand?userId=u1001&depth=2"
-curl -H "X-Student-Id: t01" -H "X-Graph-Backend: mysql-graph" \
-  "http://test3.bbt.sspu.edu.cn/api/graph/expand?userId=u1001&depth=2"
-curl -H "X-Student-Id: t01" -H "X-Ad-Backend: mongo" \
-  "http://test3.bbt.sspu.edu.cn/api/ad/creative?creativeId=c01"
-curl -H "X-Student-Id: t01" -H "X-Ad-Backend: mysql-json" \
-  "http://test3.bbt.sspu.edu.cn/api/ad/creative?creativeId=c01"
+# MySQL（root 口令在 Secret db-course-secrets 里，chart 默认 root）
+kubectl exec -it -n advisor-bbt mysql-0 -c mysql -- \
+  mysql -uroot -proot db_course_analytics
 
-# 看响应头里的实际后端 + 延迟
-curl -s -D - -o /dev/null -H "X-Student-Id: t01" -H "X-Crowd-Backend: mysql" \
-  "http://test3.bbt.sspu.edu.cn/api/crowd/list" | grep -iE "x-backend|x-latency-ms"
+# Redis
+kubectl exec -it -n advisor-bbt redis-0 -- redis-cli
 
-# 改该学生的默认后端（前端选择器内部就是打这个接口）
-curl -X POST -H "Content-Type: application/json" -H "X-Student-Id: t01" \
-  "http://test3.bbt.sspu.edu.cn/admin/storage-default" \
-  -d '{"crowd":"mysql","graph":"mysql-graph","ad":"mysql-json"}'
+# Kafka：看 topic 与分区
+kubectl exec -it -n advisor-bbt kafka-0 -- \
+  kafka-topics.sh --bootstrap-server localhost:9092 --describe --topic track-raw
+
+# Kafka：从头上读 5 条（验证"实时腿真的在动"）
+kubectl exec -n advisor-bbt kafka-0 -- \
+  kafka-console-consumer.sh --bootstrap-server localhost:9092 \
+  --topic track-raw --from-beginning --max-messages 5 --timeout-ms 15000
+
+# HBase：看维表在不在
+kubectl exec -it -n advisor-bbt hbase-master-0 -- hbase shell
+#   list_namespace_tables 'dim'
+#   count 'dim:user'
+#   count 'dim:id_map'          # 设备→用户映射（id-map stage 灌）
+
+# Hive 元数据（表和分区都记在 MySQL 的 hive_metastore 库里）
+kubectl exec -n advisor-bbt mysql-0 -c mysql -- mysql -uroot -proot -e \
+  "select d.NAME, t.TBL_NAME from hive_metastore.DBS d join hive_metastore.TBLS t on t.DB_ID=d.DB_ID;"
 ```
 
-### 4.2 全局 ID 机制
+> **HBase 的 ZK 端口是 2181，但它和 ZooKeeper 那个 `zookeeper-svc:2181` 不是同一个实例** ——
+> HBase 是单进程部署、自带内嵌 ZK，所以连它要用 `hbase-master-svc:2181`。
 
-学生身份 = 前端输入的 **`<id>`**（紧邻数据库后端选择器的输入框），不是 SSO/登录。整个数据隔离链路：
+## 4. 提交批处理作业
 
-```
-① 前端"我的 ID"输入框 → localStorage 持久化
-② axios 拦截器给每个请求加 header: X-Student-Id: <id>
-③ 后端校验格式 ^[a-z0-9_-]+$（防注入），然后拼表名/库名/key
-④ Spark/Flink 作业带 --student-id <id> 参数，读写按 <id> 隔离的资源
-⑤ DolphinScheduler workflow 按 <id> 参数化所有 topic/mysql/hbase/flink group/hive 库
-```
-
-**校验规则**：`<id>` 必须匹配 `^[a-z0-9_-]+$`，长度 2-32 字符。非法 ID → 400 Bad Request。
-
----
-
-## 5. 我的连接串速查
-
-填入你的 `<id>`（如 `student01`），即可得到所有组件的连接串：
-
-| 组件 | 连接串模板 | 例（id=`student01`） |
-|------|-----------|---------------|
-| HDFS 根目录 | `hdfs://hdfs-namenode-svc.bigdata-infra-mxk.svc.sspu.local:9000/db-course/<id>/` | `hdfs://.../db-course/student01/` |
-| Hive 库 | `<id>_ods` / `<id>_dws` / `<id>_ads` | `studenstudent01_ods` / `studenstudent01_dws` / `studenstudent01_ads` |
-| MySQL dining | `jdbc:mysql://mysql-svc.bigdata-infra-mxk.svc.sspu.local:3306/db_course_dining_<id>` | `jdbc:mysql://.../db_course_dining_student01` |
-| MySQL crowd | `jdbc:mysql://mysql-svc.bigdata-infra-mxk.svc.sspu.local:3306/db_course_crowd_<id>` | `jdbc:mysql://.../db_course_crowd_student01` |
-| Kafka topic（raw） | `track-raw-<id>` | `track-raw` |
-| Kafka topic（clean） | `track-clean-<id>` | `track-clean` |
-| HBase tag 表 | `crowd:<id>_tag` | `crowd:t01_tag` |
-| HBase packet 表 | `crowd:<id>_packet` | `crowd:t01_packet` |
-| Redis key 前缀 | `track:counter:total:<id>:<dt>` | `track:counter:total:t01:20260626` |
-| MongoDB db | `db_<id>` | `db_student01` |
-| Neo4j label | `:User_<id>` 或 `WHERE n.student_id='<id>'` | `:User_student01` |
-| DolphinScheduler project | `db-course-<id>` | `db-course-student01` |
-| Flink consumer group | `flink-track-etl-<id>` | `flink-track-etl-student01` |
-| Spark `--student-id` | `--student-id <id>` | `--student-id t01` |
-
----
-
-## 6. spark-submit 完整模板 {#6-spark-submit}
-
-提交到公用 YARN，连接公用 hdfs/hbase/kafka/mysql（按 `<id>` 隔离库名/目录）。把 `<id>` 替换为你的学生 ID（如 `student01`），`<yourpkg>`/`<YourJob>`/`<your>-spark.jar` 替换为实际值：
+批作业**不用手写 `spark-submit`**：`scripts/jobs/run-stage.sh` 会把 pod 规格、参数、
+资源、S3A committer 一起渲染成一个 Job 提交上去。
 
 ```bash
-spark-submit --master yarn --deploy-mode cluster \
-  --queue root.default \
-  --conf spark.hadoop.yarn.resourcemanager.address=10.100.1.114:8032 \
-  --conf spark.hadoop.fs.defaultFS=hdfs://hdfs-namenode-svc.bigdata-infra-mxk.svc.sspu.local:9000 \
-  --conf spark.hadoop.hbase.zookeeper.quorum=zookeeper-svc.bigdata-infra-mxk.svc.sspu.local \
-  --conf spark.hadoop.zookeeper.znode.parent=/hbase \
-  --conf spark.sql.warehouse.dir=hdfs://hdfs-namenode-svc.bigdata-infra-mxk.svc.sspu.local:9000/db-course/<id>/hive-warehouse \
-  --conf spark.sql.catalogImplementation=hive \
-  --class com.<yourpkg>.<YourJob> \
-  hdfs://hdfs-namenode-svc.bigdata-infra-mxk.svc.sspu.local:9000/db-course/<id>/jars/<your>-spark.jar \
-  --dt $(date +%Y%m%d) \
-  --student-id <id> \
-  --mysql-url "jdbc:mysql://mysql-svc.bigdata-infra-mxk.svc.sspu.local:3306/db_course_dining_<id>?useSSL=false&serverTimezone=Asia/Shanghai" \
-  --mysql-user root --mysql-password root \
-  --bootstrap-servers kafka-svc.bigdata-infra-mxk.svc.sspu.local:9092 \
-  --topic track-raw-<id>
+# 按依赖顺序全跑（七个 stage）
+bash scripts/jobs/run-all.sh --dt-from today-30 --dt-to today-1
+
+# 单跑一层
+bash scripts/jobs/run-stage.sh dwd-build --dt-from today-7 --dt-to today-1
+
+# 从中间某一步接着跑
+bash scripts/jobs/run-all.sh --from dws-build --dt-from today-7 --dt-to today-1
+
+# 只看会写什么，不真跑
+bash scripts/jobs/run-stage.sh ads-to-mysql --dry-run
+
+# 提交就走，不等日志
+bash scripts/jobs/run-stage.sh dws-build --no-wait
 ```
 
-> **注意**：spark driver 在公用 YARN，连所有服务都必须用 FQDN。`--student-id <id>` 用于 Spark 作业内拼 HBase 表名（`crowd:<id>_packet`）、MySQL 库名等。
+日期写法三种都认：`today` / `today-N` / `2026-11-25`（也认 `20261125`）。
+**默认窗口是 `[yesterday, yesterday]`** —— 整条链路的目标时效是 T+1，
+所以"跑今天的作业"默认指的是"处理昨天这一天的数据"。
 
----
+### 渲染出来的东西长什么样
 
-## 7. flink-run 完整模板
+底座只有一份：`deploy/k8s/spark/spark-stage-job.yaml.tmpl`。每层的差异
+（类名、参数、资源、要不要挂数据集卷、用不用 magic committer）集中在 `run-stage.sh`
+顶部的 `case "$STAGE"` 里。想知道"某个作业吃什么参数"，看那一处就够。
 
-提交到公用 YARN（`-m yarn-cluster`），jar 必须先放到 HDFS（`/db-course/<id>/jars/`）：
+一个 stage 的 pod 里有三类 initContainer 先把东西取齐，然后 driver 才起：
+
+| initContainer | 取什么 | 从哪取 |
+|---|---|---|
+| `s3-aws-jars` | `hadoop-aws` + `aws-java-sdk-bundle` | `s3a://db-course/jars/`，取不到则回退内网 Nexus |
+| `spark-dist` | Spark 发行包 `spark-3.5.9-bin-hadoop3-scala2.13.tgz` | `s3a://db-course/spark/` |
+| `fetch-app-jar` | 作业 jar | `s3a://db-course/jars/db-course-spark-1.0.0.jar`（CI 上传） |
+
+**为什么要从 S3 取 Spark 发行包**：executor 是 k8s 上现拉的 pod，
+镜像里没有 Spark；把发行包放 S3、init 容器解到 `emptyDir`，
+就不需要为每个作业维护一个几百 MB 的镜像。
+
+> 这条路的代价要心里有数：**每个批作业 pod 都要重拉一遍 410 MB 的 Spark 发行包
+> （约 66s/pod）**。作业越大，这个固定开销摊得越薄；只跑一天的窗口时它反而是大头。
+
+## 5. 提交 Flink 实时作业
 
 ```bash
-export HADOOP_CONF_DIR=/opt
-flink run -m yarn-cluster -d -p 4 -yjm 1024 -ytm 2048 -yqu root.default \
-  -c com.<yourpkg>.<YourFlinkJob> \
-  /db-course/<id>/jars/<your>-flink.jar \
-  --bootstrap-servers kafka-svc.bigdata-infra-mxk.svc.sspu.local:9092 \
-  --topic track-raw-<id> \
-  --sink-topic track-clean-<id> \
-  --output-path hdfs://hdfs-namenode-svc.bigdata-infra-mxk.svc.sspu.local:9000/db-course/<id>/warehouse/ods/track_event \
-  --start-position group-offsets \
-  --group-id flink-track-etl-<id> \
-  --student-id <id> \
-  --mysql-url "jdbc:mysql://mysql-svc.bigdata-infra-mxk.svc.sspu.local:3306/db_course_crowd_<id>?useSSL=false&serverTimezone=Asia/Shanghai" \
-  --mysql-user root --mysql-password root
+kubectl apply -f deploy/k8s/flink/flink-track-etl.yaml
+kubectl logs -n advisor-bbt -l app=flink-submit --tail=100
 ```
 
-参数说明：
+提交的目标是常驻的 session 集群（`flink-jobmanager` / `flink-taskmanager`），
+作业名 `Track Event ETL Job`。查作业状态：
 
-- `-m yarn-cluster`：提交到公用 YARN，driver/AM 在 YARN 上启动。
-- `-d`：detached 模式，提交后立即返回。
-- `-p 4`：并行度 4。
-- `-yjm 1024 -ytm 2048`：JobManager 1024MB / TaskManager 2048MB。
-- `-yqu root.default`：YARN 队列。
-- `--group-id flink-track-etl-<id>`：**每学生独立消费组**，互不干扰。
-- `--student-id <id>`：Redis key 前缀（`track:counter:total:<id>:<dt>`）。
-- `HADOOP_CONF_DIR`：容器内 Hadoop 配置目录（提供 `core-site.xml`/`hdfs-site.xml`/`yarn-site.xml`）。
+```bash
+kubectl exec -n advisor-bbt deploy/flink-jobmanager -c jobmanager -- \
+  curl -s http://localhost:8081/jobs/overview
+```
 
-> **关键**：`--group-id` 必须带 `<id>`，否则两个学生的 Flink 作业会共用消费组，导致 Kafka 消费错乱。
+> **这个作业依赖 `id-map` 和 `dim-to-hbase` 都已经跑过**：身份归一要查 HBase 的 `dim:id_map`，
+> 富化要查 `dim:*`。表不存在时每条事件都走空查 —— **不报错**，只是 `user_id_mapped` 全空、
+> 富化列都是 `null`。抽查一条事件有没有 `user_id_mapped` / `user_city`，是确认这条腿正常的最快办法。
 
----
+## 6. Spark Thrift Server（单用户点查）
 
-## 8. DolphinScheduler：作业统一调度入口
+默认关闭。讲到"点查 vs 预聚合"那一节再开：
 
-**学生所有 Spark/Flink 作业必须通过 DolphinScheduler 调度，不在本地直跑。** DS workflow 按 `<id>` 参数化所有资源名，确保隔离。
+```bash
+helm upgrade --install db-course deploy/helm/db-course -n advisor-bbt \
+  -f deploy/helm/db-course/profiles/infra.yaml \
+  -f deploy/helm/db-course/profiles/app.yaml \
+  --set app.sparkThrift.enabled=true
+```
 
-Onboarding 由两条脚本协作完成（`bash deploy/helm/onboard-student.sh <id>` 一键调用）：
+开了之后有两件事值得注意：
 
-- `deploy/helm/onboard-student.sh <id>`：在公用 ns `bigdata-infra-mxk` 的中间件 Pod 里创建命名资源——MySQL 库 `db_course_{dining,crowd}_<id>` / HBase 表 `crowd:<id>_{tag,packet}` / Kafka topic `track-{raw,clean}-<id>` / HDFS 目录 `/db-course/<id>/` / MongoDB db `db_<id>`。Neo4j 靠 `student_id` 属性隔离（Community 单 db，无需建库）；Hive 库 `<id>_{ods,dws,ads}` 由 Spark 作业首次运行时自动建。
-- `scripts/ds-onboard-student.py <id>`：创建 DS 用户 `student-<id>` + project `db-course-<id>`，再调 `scripts/dolphinscheduler-orchestrate.py --student-id <id>` 生成并部署参数化 workflow（topic/mysql/hbase/flink group/hive 库/jar 路径全部按 `<id>` 拼接）。
+- **Prometheus 要抓 4040 端口的 `/metrics/prometheus`**，不是 10000。
+  10000 说的是二进制 Thrift 协议，HTTP GET 抓不到 —— 抓错了不会报错，只会让面板空着。
+- 首查要等 Spark 建会话，**慢是正常的**（这也是它作为"慢路径"的意义）。
+  `analytics-api` 对这条路径单独把超时放到 180s，前端的 axios 也一样 ——
+  全局 30s 超时会把"本来能成功的慢查询"变成"超时错误"。
 
-> **关键**：onboarding **不创建 namespace、不部署任何中间件**，全部在公用实例里按命名规则隔离。
+## 7. 对象存储（S3）
 
-workflow 内参数化替换对照：
+| 项 | 值 |
+|---|---|
+| endpoint | `http://s3.bbt.sspu.edu.cn`（**只有 80 端口，443 不通**，所以不开 SSL） |
+| bucket | `db-course` |
+| warehouse | `s3a://db-course/warehouse/` |
+| jar 分发 | `s3a://db-course/jars/` |
+| Flink checkpoint | `s3a://db-course/flink-checkpoint/` |
+| 凭据 | Secret `db-course-secrets` 的 `s3-access-key` / `s3-secret-key` |
 
-| 参数 | 模板值 | 例（id=`student01`） |
-|------|--------|---------------|
-| Kafka topic | `track-raw-<id>` | `track-raw` |
-| MySQL dining | `db_course_dining_<id>` | `db_course_dining_student01` |
-| MySQL crowd | `db_course_crowd_<id>` | `db_course_crowd_student01` |
-| HBase table | `crowd:<id>_packet` / `crowd:<id>_tag` | `crowd:t01_packet` / `crowd:t01_tag` |
-| Flink group | `flink-track-etl-<id>` | `flink-track-etl-student01` |
-| Hive 库 | `<id>_ods` / `<id>_dws` / `<id>_ads` | `studenstudent01_ods` / `studenstudent01_dws` / `studenstudent01_ads` |
-| Spark `--student-id` | `<id>` | `t01` |
-| HDFS jar 路径 | `/db-course/<id>/jars/` | `/db-course/student01/jars/` |
+非 AWS 网关必须开 path-style（`fs.s3a.path.style.access=true`）。列目录：
+
+```bash
+kubectl exec -n advisor-bbt <某个挂了 s3 的 pod> -- sh -c \
+  'hadoop --config /tmp/conf fs -ls s3a://db-course/warehouse/'
+```
+
+## 8. 消息队列 topic
+
+| topic | 分区 | 用途 |
+|---|---|---|
+| `track-raw` | 16 | 回放器落盘 → Flume 采集上来的原始埋点 |
+
+建 topic 的脚本是 `config/kafka-setup.sh`（本地 docker-compose 用），
+集群里由 chart 的 kafka StatefulSet 负责。
+
+## 9. 数据集
+
+| 项 | 值 |
+|---|---|
+| PVC | `offline-dataset-nfs`（200Gi，RWX，`nfs-client`） |
+| 挂载点 | `/data`（**只读**） |
+| parquet | `/data/parquet/<table>` |
+| 事件 CSV | `/data/events/dt=<date>/part-NN.csv.gz` |
+| 对账清单 | `/data/manifest.json` |
+| 数据字典 | `/data/{README,DATA_DICTIONARY,COLUMN_MAPPING}.md` |
+
+数据集**不往 S3 拷副本**：Spark 作业与回放器都直接只读挂这块卷。
+
+## 10. 镜像
+
+全部在 `harbor.bbt.sspu.edu.cn/sspu/`：
+
+| 镜像 | 说明 |
+|---|---|
+| `analytics-api` | 分析 API（Spring Boot） |
+| `analytics-frontend` | 分析前端（nginx + Vue 构建产物） |
+| `dataset-replayer` | 数据集回放器 |
+| `flume` | 回放器的采集 sidecar |
+| `apache/spark:3.5.0` | 容器底座。Spark Thrift Server 真的就跑这个（3.5.0）；批作业 pod 只是拿它当底座，**跑起来的 Spark 是 3.5.9**（init 容器从 S3 解发行包，见上一节） |
+| `flink-hadoop:1.13.6-p3` | Flink session 集群（chart 的 `image.flink` 只是个未使用的占位，真正生效的是 `deploy/k8s/flink/*.yaml` 里写死的这个 tag） |
+| `apache/hive:3.1.3` | 建表 hook（自带 hadoop-aws，能读 s3a） |
+
+镜像由 CI 推 master 直出（`package` stage），不需要本地构建。

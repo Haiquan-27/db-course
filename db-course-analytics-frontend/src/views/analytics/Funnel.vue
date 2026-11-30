@@ -69,8 +69,8 @@
         </el-table>
 
         <div class="footnote">
-          <b>口径：</b>数据集里没有独立的 <code>login</code> 事件，
-          "登录" = 当天有会话（按 <code>session_id</code> 去重）的用户，也就是活跃用户；
+          <b>口径：</b>第 2 步的 <code>login</code> 事件由 DWD 派生（每个用户每天一条），
+          判定条件 = 当天有会话（按 <code>session_id</code> 去重）的用户，也就是活跃用户；
           "支付" = <code>orders.pay_time</code> 非空（不是 <code>status='paid'</code>）。
           步骤 1 是注册，所以首步用户数不等于当日 DAU —— 那是两个口径。
         </div>

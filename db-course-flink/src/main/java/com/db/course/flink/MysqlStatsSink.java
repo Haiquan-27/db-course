@@ -22,8 +22,15 @@ import java.util.List;
  *
  * ON DUPLICATE KEY UPDATE 是累加（cnt = cnt + VALUES(cnt)），不是覆盖：
  * 每个窗口的结果是"这一窗新增了多少条"，多窗累加才是当日总数；
- * 覆盖写的话后一窗会把前一窗抹掉。作业重启重放时会重复累加 ——
- * 这是 AT_LEAST_ONCE 语义下的已知代价，实时看板接受它（批处理那侧会给出准数）。
+ * 覆盖写的话后一窗会把前一窗抹掉。
+ *
+ * **它不吃作业那侧的 EXACTLY_ONCE。** TrackEventEtlJob 开的是
+ * `CheckpointingMode.EXACTLY_ONCE`，但那是 checkpoint 的语义；普通 JDBC sink 不是
+ * 两阶段提交 sink（没有事务性 Kafka/文件 sink 那样的 pre-commit），checkpoint 完成前
+ * 数据已经落库了，所以这里拿不到精确一次。偏差有两个方向，都在注释里说死：
+ *   - 作业重启重放窗口 ⇒ 同一个窗口被累加两次 ⇒ **偏多**
+ *   - flush 失败后整批丢弃（见 invoke() 的 catch）⇒ **偏少**
+ * 实时看板接受这两者（它回答的是"今天各类事件正在长"），准数由批处理那侧给。
  */
 public class MysqlStatsSink extends RichSinkFunction<StatsWindowResult> {
 

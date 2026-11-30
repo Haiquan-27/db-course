@@ -236,9 +236,9 @@ TBLPROPERTIES ('external.table.purge'='false');
 -- 所以两边都能按天裁剪。分区列叫 dt（不是 event_date）以便和 DWD/DWS 统一。
 CREATE EXTERNAL TABLE IF NOT EXISTS ods.events (
     event_id        STRING,
-    event_name      STRING      COMMENT 'page_view/click/scroll/search/filter_change/add_to_cart/form_submit/pay/refund/js_error',
+    event_name      STRING      COMMENT 'page_view/click/scroll/search/filter_change/add_to_cart/form_submit/pay/refund/js_error；派生事件 login/order 在 dwd_event，不在这里（ODS 保持数据集原貌）',
     event_time      TIMESTAMP   COMMENT 'UTC',
-    user_id         STRING      COMMENT '约 15% 的匿名会话为空，device_id 一定有',
+    user_id         STRING      COMMENT '约 15% 的匿名会话为空，device_id 一定有；DWD 用 dwd_id_map 按设备补回',
     device_id       STRING,
     session_id      STRING,
     page_name       STRING      COMMENT '逻辑页面名（home/search/restaurant_detail/menu…）',
@@ -265,11 +265,17 @@ LOCATION 's3a://db-course/warehouse/ods/events'
 TBLPROPERTIES ('external.table.purge'='false');
 
 -- ---------- ods.track_stream（实时腿，Flink 直写）----------
--- 与 ods.events **同 23 列**，后面追加 5 个 HBase id-mapping 富化列 —— 这样
--- DWD 可以把两腿直接 union 起来按 event_id 去重，不用为实时腿单写一套逻辑。
+-- 与 ods.events **同 23 列**，后面追加 5 个 HBase id-mapping 富化列和 1 个身份归一列 ——
+-- 这样 DWD 可以把两腿直接 union 起来按 event_id 去重，不用为实时腿单写一套逻辑。
 --   user_city / user_gender / user_price_level / register_channel ← dim:user
 --   restaurant_cuisine                                            ← dim:restaurant
--- 批腿这几列是 NULL，DWD 里用 join 维表补上（两腿最终形状一致）。
+--   user_id_mapped                                                ← dim:id_map（按 device_id 补回 user_id）
+-- 批腿这几列是 NULL，DWD 里用 join 维表 / dwd_id_map 补上（两腿最终形状一致）。
+--
+-- ⚠️ user_id_mapped 加在**最后一列**（29 列）。这列是表建好之后才加的：已有集群上
+--    CREATE IF NOT EXISTS 不会改表，必须手工 ALTER（外部分区表，文件不动）：
+--      ALTER TABLE ods.track_stream ADD COLUMNS (user_id_mapped STRING);
+--    或 DROP TABLE 后由 hive-init hook 重建。位置必须与 TrackEventRow 的字段顺序一致。
 --
 -- 格式必须与 Flink sink 实际写出的格式一致：这里是 PARQUET，Flink 侧就必须是
 -- Parquet bulk sink。历史坑：表声明 PARQUET 而作业写的是 JSON 文本，查询直接
@@ -315,7 +321,8 @@ CREATE EXTERNAL TABLE IF NOT EXISTS ods.track_stream (
     user_gender         STRING      COMMENT 'HBase dim:user 盖章',
     user_price_level    INT         COMMENT 'HBase dim:user 盖章',
     register_channel    STRING      COMMENT 'HBase dim:user 盖章',
-    restaurant_cuisine  STRING      COMMENT 'HBase dim:restaurant 盖章'
+    restaurant_cuisine  STRING      COMMENT 'HBase dim:restaurant 盖章',
+    user_id_mapped      STRING      COMMENT 'Flink 按 device_id 查 dim:id_map 补出的 user_id；DWD 用 COALESCE(user_id, user_id_mapped)'
 )
 PARTITIONED BY (dt DATE)
 STORED AS PARQUET

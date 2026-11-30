@@ -58,6 +58,9 @@ public class TrackEventToRowMapper implements MapFunction<TrackEvent, TrackEvent
         r.user_price_level = e.getUserPriceLevel();
         r.register_channel = e.getRegisterChannel();
         r.restaurant_cuisine = e.getRestaurantCuisine();
+        // 身份归一：事件没有 user_id 时由 DimEnrichmentFunction 按 device_id 补出来的用户。
+        // 单独一列，不覆盖 user_id —— 匿名与否要留在数据里。
+        r.user_id_mapped = e.getUserIdMapped();
         return r;
     }
 }

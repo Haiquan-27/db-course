@@ -16,8 +16,9 @@ import java.time.LocalDate;
  *
  * <p>口径（与 DDL 的列注释一致，不在这里另立一套）：
  * <ul>
- *   <li>{@code dau} 就是"今天登录的用户数" —— 数据集里<b>没有 login 事件</b>，
- *       登录定义为"当天有会话"，所以登录用户数 == 活跃用户数</li>
+ *   <li>{@code dau} 就是"今天登录的用户数"。数据集原始事件里<b>没有 login</b>，
+ *       DWD 层按"当天有会话"派生出一条 {@code login} 事件，所以登录用户数 == 活跃用户数
+ *       （{@code dwd_event} 里 {@code event_name='login'} 的 uv 与这里逐日相等）</li>
  *   <li>{@code gmv} 只算已支付订单（{@code pay_time IS NOT NULL}），不是
  *       {@code status='paid'} —— 状态字段有 7 种取值，completed / delivering / refunded
  *       都带支付时间，按状态过滤会把它们全漏掉</li>

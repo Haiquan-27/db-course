@@ -4,148 +4,253 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-A teaching-oriented big data experiment system simulating a restaurant ad platform. Two independent subsystems:
-- **System A (db-course-dining):** Food ordering platform (restaurants, menus, orders, user tracking). Produces behavior event logs.
-- **System B (db-course-crowd):** Ad/crowd packet platform. Consumes System A's logs through a big data pipeline to compute targeted user segments.
+A teaching-oriented big data experiment platform: **用户行为分析平台**. It starts from a public
+Kaggle dataset (365 days, 1.69 billion events) and drives it all the way to analytics dashboards —
+采集 → 消息队列 → 流式 ETL → 数仓分层 → 服务化 → 可视化.
 
-The core educational goal: students compare **12 different storage/compute middleware** by switching backends via Spring `@Profile` and observing performance differences.
+**The data is downloaded, not synthetic.** Dataset: [`jacksonxiu/dining-user-behavior`](https://www.kaggle.com/datasets/jacksonxiu/dining-user-behavior)
+v1 (CC-BY-4.0), parked on a read-only NFS PVC (`offline-dataset-nfs`, mounted at `/data`).
 
-Tech stack: Java 17 / Spring Boot 3.2 / MyBatis / Vue 3 / Vite / Spark 3.5 (Scala) / Flink 1.18 / Kafka / HBase / Neo4j / MongoDB / Redis / Hadoop / Hive / DolphinScheduler, deployed on Kubernetes (Rancher).
+Two legs converge on one ODS:
+
+- **批腿 (authoritative, T+1)** — Spark loads the dataset into Hive `ods.*`, then `dwd.*` → `dws.*` → `ads.*`,
+  then `ads.*` is written to MySQL for millisecond dashboard reads.
+- **实时腿 (today's increment)** — a Node.js replayer reads the same dataset's event **and order** CSVs
+  in `event_time` order → log files → Flume TAILDIR → Kafka `track-raw` → Flink (`TrackEventEtlJob`)
+  with **HBase id-mapping** (`dim:id_map` backfills anonymous `user_id`, then dim tables enrich) →
+  Parquet `ods.track_stream` + MySQL realtime tables + Redis counters.
+
+The teaching spine is the **fast/slow path split**: statistics *not* tied to a specific user are
+pre-aggregated by Spark into MySQL (plus a Redis cache) ⇒ milliseconds; queries about *one* user go
+through **Spark Thrift Server** against Hive `dws`/`dwd` on demand ⇒ seconds. Overall freshness is T+1.
+
+Storage base is **S3** (`s3a://db-course/warehouse/`), not HDFS. HBase is the one exception (S3 has no
+rename/append, so BulkLoad fails) — it runs single-process on a local PVC.
+
+Tech stack: Java 17 / Spring Boot 3.2 / MyBatis / Vue 3 + Vite + ECharts / Scala 2.13 / Spark 3.5.6 /
+Flink 1.13.6 / Kafka / HBase / Hive / MySQL / Redis / Flume, deployed on Kubernetes (Rancher).
+
+> **Flink is 1.13.6** — `db-course-flink/pom.xml` declares its own
+> `<flink.version>1.13.6</flink.version>` and pins every Flink dependency explicitly, so the root
+> pom's property is not what resolves (it used to say 1.12.7; the two now agree, but the module is
+> still the authority). Runtime image: `harbor.bbt.sspu.edu.cn/sspu/flink-hadoop:1.13.6-p3`, in
+> `deploy/k8s/flink/*.yaml`. The chart's `image.flink` value is unused — the job is submitted by
+> those YAMLs, not by Helm.
+
+> **The batch path runs Spark 3.5.9, not the pom's 3.5.6.** The pod base image is
+> `apache/spark:3.5.0`; the actual distribution is unpacked from
+> `s3a://db-course/spark/spark-3.5.9-bin-hadoop3-scala2.13.tgz` into an emptyDir at pod start
+> (~410 MB, ~66 s per pod). Spark Thrift Server, by contrast, really runs 3.5.0.
 
 ## Build & Run Commands
 
 ### Backend (Maven multi-module)
+
 ```bash
-mvn clean compile -DskipTests              # Compile all modules
-mvn clean package -DskipTests              # Build JARs
-mvn test                                    # Run all tests (JUnit 5 + H2 in-memory)
-cd db-course-dining && mvn spring-boot:run  # System A on port 8080
-cd db-course-crowd && mvn spring-boot:run -Dspring.profiles.active=hbase  # System B on port 8081
+mvn clean compile -DskipTests               # Compile all modules
+mvn clean package -DskipTests               # Build JARs
+mvn test                                     # Unit tests (JUnit 5 + H2 in-memory)
+mvn test -pl db-course-analytics -Dtest=AdsMapperSqlTest            # one test class
+cd db-course-analytics && mvn spring-boot:run                       # analytics API on :8081
 ```
-Crowd API profiles: `hbase`, `mysql`, `neo4j`, `mysql-graph`, `mongo`, `mysql-json`. Multiple profiles can be active simultaneously for benchmarking (e.g., `hbase,mysql`).
+
+> Tests run against H2, not the real middleware — they check SQL/mapping shape, not cluster wiring.
 
 ### Frontend
+
 ```bash
-cd db-course-dining-frontend && npm install && npm run dev   # port 5173
-cd db-course-crowd-frontend && npm install && npm run dev    # port 5174
+cd db-course-analytics-frontend && npm install && npm run dev   # port 5174
 ```
 
-### Infrastructure
+### Batch jobs (the seven Spark stages)
+
 ```bash
-cd config && docker-compose up -d           # Start all middleware locally
-cd scripts/data-generator && npm install && node master-coordinator.js --profile lab  # Generate test data
-mkdocs serve                                # Documentation site (source in docs/)
+kubectl apply -f deploy/k8s/spark/spark-batch-common.yaml          # prereq: SA/RBAC, pod template, S3A conf
+bash scripts/jobs/run-all.sh --dt-from today-30 --dt-to today-1    # all seven, in dependency order
+bash scripts/jobs/run-stage.sh dwd-build --dt-from today-7 --dt-to today-1
+bash scripts/jobs/run-stage.sh ads-to-mysql --dry-run              # render only, don't submit
+bash scripts/jobs/run-stage.sh dws-build --no-wait                 # submit and return
 ```
 
-### Single Test
+### Realtime job
+
 ```bash
-mvn test -pl db-course-crowd -Dtest=CrowdQueryIntegrationTest   # Run one test class
-mvn test -pl db-course-dining -Dtest=OrderServiceTest#testCreate  # Run single test method
+kubectl apply -f deploy/k8s/flink/flink-track-etl.yaml
+```
+
+### Infrastructure (local, single node)
+
+```bash
+cd config && docker-compose up -d
+```
+
+### Kubernetes deployment (Helm)
+
+```bash
+bash deploy/helm/deploy-infra.sh --all       # infra + app into advisor-bbt
+bash deploy/helm/deploy-infra.sh --infra     # middleware only
+bash deploy/helm/deploy-infra.sh             # status
+```
+
+### Docs
+
+```bash
+mkdocs serve        # source in docs/
+mkdocs build --strict
 ```
 
 ### JDK Version
-use jdk21 for springboot apps: export JAVA_HOME=/usr/lib/jvm/java-1.21.0-openjdk-amd64
-use jdk8 for bigdata apps: export JAVA_HOME=/usr/lib/jvm/java-1.8.0-openjdk-amd64
+
+- **Spring Boot apps (`db-course-analytics`, `db-course-common`): JDK 17** — `pom.xml` sets
+  `java.version=17` and both Dockerfiles use `eclipse-temurin:17`.
+- **Big-data jobs (`db-course-spark`, `db-course-flink`): JDK 8** (Flink 1.13.6 predates Java 17).
+- On this Mac: `export JAVA_HOME=/opt/zulu17.70.201-ca-jdk17.0.21.1-macosx_aarch64/Contents/Home`
+  (or `/opt/zulu8.98.0.107-ca-jdk8.0.512-macosx_aarch64/Contents/Home`).
 
 ## Architecture
 
 ### Module Layout
+
 ```
-db-course-common/          Shared entities, DTOs, utils, annotations (used by both APIs)
-db-course-dining/          System A: Dining Platform REST API
-db-course-crowd/           System B: Crowd Packet Ad Platform REST API
-db-course-spark/           Spark batch jobs (Scala) — crowd compute, tag extraction
-db-course-flink/           Flink streaming ETL jobs (Java) — Kafka→HDFS Parquet
-db-course-neo4j/           Neo4j graph jobs (Java) — co-visit graph, N-degree expansion
-db-course-dining-frontend/ Vue 3 frontend for System A
-db-course-crowd-frontend/  Vue 3 frontend for System B
-config/                    Docker Compose + middleware init scripts (Hive DDL, HBase schemas, Kafka topics, etc.)
-deploy/helm/               Helm chart (db-course) + deploy-infra.sh + onboard-student.sh — primary K8s deployment
-deploy/k8s/                Residual K8s (cluster-level monitoring/, flink image build artifacts, hive-schema-init, nginx-strategy, student-rbac) — most manifests migrated to the Helm chart
-scripts/data-generator/    Node.js synthetic data generator (Playwright + Markov chain user journeys)
-docs/                      MkDocs documentation source
+db-course-common/              Shared DTOs, ApiResponse/PageResult, utils
+db-course-analytics/           Analytics REST API (Spring Boot, :8081) — MySQL + Redis + Spark JDBC
+db-course-spark/               Batch jobs (Scala) — ODS→DWD→DWS→ADS, device→user id map, HBase dim load, ADS→MySQL
+db-course-flink/               Streaming ETL (Java) — Kafka→enrich→Parquet/MySQL/Redis
+db-course-analytics-frontend/  Vue 3 frontend (Vite, :5174), 7 analytics pages
+config/                        docker-compose + middleware init (hive-ddl.sql, flume-track.conf, hbase-create.txt, kafka-setup.sh)
+deploy/helm/                   Helm chart (primary deploy path) + deploy-infra.sh
+deploy/k8s/                    Spark job base (spark-stage-job.yaml.tmpl), Flink submit YAML, monitoring/, openresty
+scripts/jobs/                  run-all.sh / run-stage.sh — the only batch entry points
+scripts/dataset-replayer/      Node.js replayer (zero npm deps)
+docs/                          MkDocs source
 ```
 
 ### Key Patterns
 
-**Dual-system decoupling:** Systems A and B connect only through a log file (`/var/log/db-course/track/events.log`). System A writes track events via Logback; Flume picks them up and pushes to Kafka. This mirrors real industry decoupling.
+**Batch stage order is load-bearing.** `scripts/jobs/run-all.sh` runs seven stages:
+`dataset-to-ods` → `id-map` → `dim-to-hbase` → `dwd-build` → `dws-build` → `ads-build` → `ads-to-mysql`.
+Getting the order wrong **does not error** — it silently reads last run's partitions and produces
+wrong numbers. `run-all.sh` hardcodes the order and fails fast.
 
-**@Profile-based storage switching:** The crowd module defines service interfaces (`CrowdQueryService`, `GraphQueryService`, `AdCreativeReadService`) with multiple `@Profile`-annotated implementations:
-- `service/hbase/CrowdQueryServiceHBaseImpl` vs `service/mysql/CrowdQueryServiceMysqlImpl`
-- `service/neo4j/GraphQueryServiceNeo4jImpl` vs `service/mysql/GraphQueryServiceMysqlImpl`
-- `service/mongo/AdCreativeReadServiceMongoImpl` vs `service/mysql/AdCreativeReadServiceMysqlImpl`
+**`id-map` and `dim-to-hbase` must both run before the Flink job.** The realtime enrichment does
+HBase `Get`s; with no dim tables every enriched column is `null`, and with no `dim:id_map` the
+anonymous `user_id` is never backfilled — the job still reports RUNNING either way. Symptoms:
+`user_city` empty on every event / `user_id_mapped` always null and `identity_mapped` accumulator
+stuck at 0.
 
-Each has a corresponding `application-{profile}.yml`. Switching profiles swaps the storage backend without code changes.
+**Two layers of DDL, byte-identical.** `config/hive-ddl.sql` and
+`deploy/helm/db-course/files/hive/hive-ddl.sql` must stay identical (`guard-no-legacy-refs` diffs them).
+Hive DDL is executed by the **hive image**, not `spark-sql` — Spark's distribution lacks
+`hadoop-aws`/`aws-java-sdk-bundle`, so creating S3 external tables from `spark-sql` ClassNotFound's.
 
-**BenchmarkController:** Activated with multiple profiles (e.g., `hbase,mysql`), uses `ApplicationContext.getBeansOfType()` to discover all implementations and run comparative latency benchmarks.
+**Credential injection pattern.** ConfigMaps carry `__S3_ACCESS_KEY__` / `__S3_SECRET_KEY__`
+placeholders; the container's start command `sed`s them from Secret `db-course-secrets`. Never bake
+real credentials into a template.
 
-**Standard Spring Boot layering:** `@RestController → Service interface → @Service impl → MyBatis Mapper`. Constructor injection via Lombok `@RequiredArgsConstructor`.
+**Table creation is a Helm hook**, not a script — `helm upgrade` re-runs `db-course-storage-init`,
+`-hive-init`, `-hbase-init`, `-mysql-init` (all `CREATE … IF NOT EXISTS`, so re-running is harmless).
 
-**Lambda architecture pipeline:**
-- Real-time: Flume → Kafka (16 partitions) → Flink (exactly-once) → HDFS Parquet
-- Batch: DolphinScheduler DAG (daily 02:00) → Spark (crowd compute + tag extraction) → HBase BulkLoad / Neo4j
-- Serving: Spring Boot API reads from HBase/Neo4j/MongoDB
+**Spark job pods are generated, not hand-written.** `run-stage.sh` renders
+`deploy/k8s/spark/spark-stage-job.yaml.tmpl`; per-stage differences (class, args, resources, whether
+the dataset PVC is mounted, magic committer) live in the `case "$STAGE"` block at the top of
+`run-stage.sh`. That is the single place to look for "what args does this job take".
 
-**All big data jobs are scheduled via DolphinScheduler:**
-- URL: `http://test1.bbt.sspu.edu.cn`
-- API Token: `7688403157ba1d4f13048d00f7c332c6`
-- Project: `bigdata-mxk` (ID: `176241325779040`)
-- Batch layer jobs (Spark crowd compute, tag extraction, HBase BulkLoad, Neo4j graph build) and Flink streaming jobs are all managed through DolphinScheduler DAGs.
+**Standard Spring Boot layering:** `@RestController → Service → MyBatis Mapper`, constructor injection
+via Lombok `@RequiredArgsConstructor`. Micrometer metrics at `/actuator/prometheus` (Prometheus
+auto-discovery is annotation-driven; see `_monitoring.tpl`).
 
-**Spark jobs are Scala** (`db-course-spark/src/main/scala/`), Flink and Neo4j jobs are Java. The data generator uses Node.js with Playwright for browser-automation-based user journey simulation.
-
-### Spring Boot App Conventions
-- Entities in `db-course-common` use Lombok (`@Data`, `@Builder`, `@NoArgsConstructor`, `@AllArgsConstructor`)
-- Custom annotations: `@StorageBackend`, `@TrackEventLog`
-- `StorageContext` holds current profile/backend info
-- Micrometer metrics exposed at `/actuator/prometheus` with custom `CrowdMetrics` instrumentation
+**SQL console guardrails are server-side.** The read-only console accepts `SELECT` only, requires
+`库.表` qualified names restricted to `dws`/`dwd`/`ads`, appends `LIMIT` when missing, and rejects
+writes/multi-statements/comments. Frontend validation can't stop `curl`, so it isn't the guard.
 
 ### Frontend Conventions
-- Vue 3 Composition API with `<script setup>` syntax
-- Pinia stores for state, Axios for API calls
-- API modules in `src/api/` mirror backend controller endpoints
-- Client-side tracking SDK at `src/sdk/dine-tracker.js`
+
+- Vue 3 Composition API with `<script setup>`, Pinia stores, Axios (`src/api/request.js`)
+- Hash routing; 7 pages under `src/views/`: 总览 / 事件 / 漏斗 / 分布 / 排行榜 / 留存 / 点击热力
+- Endpoints live under `/api/analytics` (plus `/api/health`)
+
+## Data Conventions (easy to get wrong)
+
+- **The dataset has no `login` event and no `order` event — both are derived in DWD**, not in ODS.
+  `login` = one event per `(user_id, dt)` that had a session (`session_id` distinct), so
+  `uv(login) ≡ dau`; `order` = one event per `dwd_order` row, `event_id = order:<order_id>`.
+  Event analysis therefore has **12** event names (10 native + `login` + `order`).
+  注册 = `users.register_time` in window; 支付 = `orders.pay_time` non-null.
+- **~15% of events have no `user_id`.** `id-map` builds `dwd.dwd_id_map` (Hive) + `dim:id_map`
+  (HBase) — per `device_id`, the window's **most recent** session with a non-empty `user_id`
+  (global-latest: early events can borrow later login info; documented simplification). DWD uses
+  `COALESCE(NULLIF(user_id,''), mapped)`; `is_anonymous` keeps the **raw** `user_id`, so backfilled
+  rows are `user_id<>'' AND is_anonymous=true` (count them to audit the mapping).
+- **ODS keeps the dataset's public column names** (`event_name` / `properties` / `item_id` /
+  `page_name`). Renaming happens only in the replayer, which maps `event_name`→`event_type` for Flink.
+- **Partitions are UTC; browsers are UTC+8.** Frontends take the window from the server instead of
+  computing "yesterday" client-side.
+- **UV is not summable across events** — one user can both log in and order.
+- `ods.*` tables are EXTERNAL with `external.table.purge=false` (DROP leaves the files).
+- ADS goes to the single MySQL database `db_course_analytics`.
 
 ## Kubernetes Deployment (Helm)
 
-部署由单个 Helm chart 驱动 (`deploy/helm/db-course/`)。**标准教学部署采用"全公用架构"**：所有中间件与前后端部署一次、全集群共享于 namespace `bigdata-infra-mxk`；每位学生 onboarding 时在公用层内按 `<id>` 分配**命名隔离**的资源（MySQL 库 / Kafka topic / HBase 表 / HDFS 目录前缀），**不创建 namespace、不部署独立中间件实例**。flink/spark 作业提交到公用 YARN（不部署 k8s 集群）。chart 另含一个**可选的多租户 tenant 层**（`profiles/tenant.yaml`：每学生独立 namespace `db-course-<id>` + 独立中间件），标准教学路径不启用。详见 `docs/deployment/handbook.md` 与设计文档 `docs/superpowers/specs/2026-06-24-helm-multi-tenant-deployment-design.md`。
+Single Helm chart (`deploy/helm/db-course/`) into **namespace `advisor-bbt`** (from
+`.Release.Namespace` via `_helpers.tpl`). Everything — middleware and apps — shares one namespace, so
+services address each other by short name: `mysql-svc`, `redis-svc`, `kafka-svc`,
+`hbase-master-svc`, `hive-metastore-svc`, `analytics-api-svc`, `analytics-frontend-svc`,
+`spark-thrift-svc`.
 
-- Teacher (shared infra, deploy/rebuild once into `bigdata-infra-mxk`):
-  ```bash
-  bash deploy/helm/deploy-infra.sh --rebuild     # 首次或灾备
-  bash deploy/helm/deploy-infra.sh --status      # 查看公用层状态
-  ```
-- Student onboarding (全公用架构：在公用 `bigdata-infra-mxk` 内按 `<id>` 创建命名隔离资源 + DolphinScheduler 账号/项目；不创建 namespace、不部署中间件):
-  ```bash
-  bash deploy/helm/onboard-student.sh <student-id>          # init 命名资源 + DS 账号
-  bash deploy/helm/onboard-student.sh <student-id> --status # 查看
-  bash deploy/helm/onboard-student.sh <student-id> --uninstall
-  ```
-- Chart layout: `deploy/helm/db-course/{Chart.yaml,values.yaml,profiles/{infra,tenant}.yaml,templates/{_helpers.tpl,_monitoring.tpl,configmap,secrets,namespace,infra/*,tenant/*,networking/*,hooks/*}}`. `profiles/infra.yaml` enables `infra.*`（公用层，标准部署用）；`profiles/tenant.yaml` enables `tenant.*`（可选多租户层，标准教学不启用）。
-- 命名约定（`_helpers.tpl`）：公用层统一 namespace `bigdata-infra-mxk`；学生资源靠 `<id>` 前缀隔离 —— HDFS root `/db-course/<id>/`、MySQL dbs `db_course_{dining,crowd}_<id>` + `hive_metastore_<id>`、Kafka topic `track-raw-<id>`、HBase tables `crowd:<id>_{tag,packet}`、DS project `db-course-<id>`。Neo4j 为公用实例（Community Edition，只有默认 `neo4j` 库，全局 `:User{user_id}`，无 per-student 隔离属性）。（可选 tenant 层另派生独立 namespace `db-course-<id>`，非标准路径。）
-- Connection addressing: 所有应用都在公用 `bigdata-infra-mxk`，同 ns 内可用短名；spark/flink driver 跑在公用 YARN (`10.100.1.114:8032`)，**必须用 FQDN**（DNS 后缀 `svc.sspu.local`，**非**默认 `cluster.local`）。公用服务 FQDN 如 `hdfs-namenode-svc.bigdata-infra-mxk.svc.sspu.local`。完整连接串 + spark-submit/flink-run 模板见 `docs/deployment/connection-strings.md`。
-- Monitoring: Cluster-level Prometheus + Grafana (not self-deployed by the chart). All chart pods carry `prometheus.io/scrape`, `prometheus.io/port`, `prometheus.io/path` annotations for automatic discovery. Grafana dashboards / exporters live in `deploy/k8s/monitoring/` (kept as cluster-level, outside the chart).
-- Kubeconfig files: `student.yaml`, `teacher.yaml` (Rancher cluster at `bbt.sspu.edu.cn`).
-
-### Shared Infrastructure (Namespace `bigdata-infra-mxk`)
-- ResourceQuota: CPU request 64/limit 128, Memory request 256Gi/limit 512Gi, up to 60 pods, 25 PVCs, 2600Gi NFS + 500Gi JuiceFS storage.
-- Shared services (FQDN): HDFS `hdfs-namenode-svc.bigdata-infra-mxk.svc.sspu.local:9000`, YARN RM `10.100.1.114:8032`, Kafka `kafka-svc.bigdata-infra-mxk.svc.sspu.local:9092`, HBase ZK `zookeeper-svc.bigdata-infra-mxk.svc.sspu.local:2181`, DolphinScheduler API `http://test1.bbt.sspu.edu.cn`.
-- Container registry: `harbor.bbt.sspu.edu.cn/sspu/` (images like `dining-api:1.0.0`, `crowd-api:1.0.0`, etc.). spark/flink runtime images: `apache/spark:3.5.0`, `harbor.bbt.sspu.edu.cn/sspu/flink-hadoop:1.12.7` (full-reference runtime images from different registries).
-
-> Legacy raw YAML under `deploy/k8s/` (the old `instructor-deploy.sh`/`student-deploy.sh` with `NS=cdp-course`) has been removed — replaced by the Helm chart. `deploy/k8s/monitoring/`, build artifacts (`infra/Dockerfile.flink-hadoop`, `flink-entrypoint.sh`, `yarn-nm-dns-sync.sh`), `hive-schema-init.yaml`, `nginx-strategy/`, and `student/student-rbac.yaml` are retained (not covered by the chart).
+- Profiles: `profiles/infra.yaml` enables `infra.*` (kafka/hbase/zookeeper);
+  `profiles/app.yaml` enables `app.*` (mysql/redis/hiveMetastore/analyticsApi/analyticsFrontend) and
+  explicitly leaves `app.replayer` and `app.sparkThrift` **off**.
+- External entry point: nginx ingress, host `test2.bbt.sspu.edu.cn` (`ingress.analyticsHost`).
+- `deploy/k8s/` is residual, not covered by the chart: `spark/spark-batch-common.yaml`,
+  `spark/spark-stage-job.yaml.tmpl`, `flink/flink-track-etl*.yaml`, `monitoring/`, `openresty/`,
+  `infra/` (Flink image build), `student/student-rbac.yaml`, `offline-dataset-pvc.yaml`,
+  `dataset-kaggle-upload.yaml`.
+- Prometheus/Grafana are cluster-level, not deployed by the chart. Chart pods carry
+  `prometheus.io/scrape` / `port` / `path` annotations for auto-discovery.
+- Kubeconfig files: `student.yaml`, `teacher.yaml` (gitignored).
 
 ## CI/CD (GitLab CI)
 
-Pipeline defined in `.gitlab-ci.yml` with three stages:
+Remote: `git@git.bbt.sspu.edu.cn:jxy1/db-course.git`. Pipeline in `.gitlab-ci.yml`:
 
-1. **build** (auto on master + MR): `backend-build` (Maven package), `dining-frontend-build`, `crowd-frontend-build` (npm build). Also `backend-test` (runs unit tests, `allow_failure: true` so test gaps don't block imaging).
-2. **package** (auto on master only): Builds Docker images from CI-specific Dockerfiles (`Dockerfile.ci.*`) that COPY pre-built artifacts, then pushes to `harbor.bbt.sspu.edu.cn/sspu/` with both `$CI_COMMIT_SHORT_SHA` and `latest` tags.
-3. **deploy** (manual button on master): `kubectl set image` rolling update to `bigdata-infra-mxk` namespace.
+1. **build** — `backend-build` (Maven package, 3 attempts to survive Nexus cold-cache 404s),
+   `backend-test` (unit tests, `allow_failure: true`), `replayer-test`, `analytics-frontend-build`
+2. **package-base** — base images (`openresty-base-image`, `kaggle-uploader-image`)
+3. **integration-test**
+4. **package** — build images from `Dockerfile.ci.*` (artifact copy, single stage) and push to
+   `harbor.bbt.sspu.edu.cn/sspu/` tagged `$CI_COMMIT_SHORT_SHA` + `latest`:
+   `analytics-api`, `analytics-frontend`, `replayer-image`, and `upload-jars-to-s3` (job/flink jars → `s3://db-course/jars/`)
+5. **audit** — `guard-no-legacy-refs`. **Read the warning below.**
+6. **deploy** — manual on master: `deploy-chart-infra`, `deploy-chart-app`, plus
+   `kubectl set image` for `analytics-api` / `analytics-frontend`
+7. **docs** — `docs-test` (MR) and `pages` (master)
 
-All images use China mirrors: Aliyun for Docker images, NJU for Maven, npmmirror for npm.
+`audit` sits *after* `package` on purpose: images still build on master (push-to-deploy), but leftover
+references block the manual deploy button — a half-migrated tree shouldn't reach the cluster.
 
-Required CI variables: `HARBOR_USERNAME`, `HARBOR_PASSWORD`, `KUBE_CONFIG` (base64-encoded kubeconfig).
+Required CI variables: `HARBOR_USERNAME`, `HARBOR_PASSWORD`, `KUBE_CONFIG` (base64 kubeconfig).
 
-CI Dockerfiles (`Dockerfile.ci.*`) are lightweight — single-stage, just copy artifact into runtime image. Multi-stage Dockerfiles (`Dockerfile.*`) still exist for local `docker build` without CI.
+### ⚠️ The legacy-reference guard
 
-gitlab token：glpat-V1-dDwvImLb2EoyTd3DFs286MQp1OjEH.01.0w15l7f8i
+`guard-no-legacy-refs` greps the whole repo for a pattern listing the removed system's module
+names, image names and identifier prefixes — the ordering platform, the crowd-packet platform, and the
+graph/document databases that were dropped — and fails on any hit. The authoritative pattern is the
+`pattern=` line in the `guard-no-legacy-refs` job of `.gitlab-ci.yml`; it is not repeated here on
+purpose, because a copy of it would itself trip the guard. The only whitelist is
+`docs/superpowers/**` (historical design archive — don't edit it); `.gitlab-ci.yml` is excluded because
+it has to spell the strings out.
+
+**The regex matches strings, not meanings.** Writing "图数据库已删除" is fine, but naming the removed
+graph/document products is not — even inside a sentence saying they were removed. Since the pattern
+lives in `.gitlab-ci.yml`, check by extracting it rather than retyping it:
+
+```bash
+pattern=$(sed -n "s/^ *pattern='\(.*\)'$/\1/p" .gitlab-ci.yml)
+grep -rInE "$pattern" . \
+  --exclude-dir=.git --exclude-dir=target --exclude-dir=node_modules \
+  --exclude=.gitlab-ci.yml \
+  | grep -v '^\./docs/superpowers/'
+```
+
+(Two commands, not one: with `docker/`, `deploy/` and `scripts/` recursive matches present, a
+single pipeline also hits `sed`'s own argv.)

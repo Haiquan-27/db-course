@@ -61,9 +61,13 @@ export const getUserOverview = (userId, params) =>
 /**
  * 只读 SQL 控制台。请求体就是裸 SQL 文本（不是 JSON 信封）——
  * 所以这里显式覆盖 Content-Type；写成 JSON 的话后端会拿到带引号的字符串。
+ *
+ * 路径是 `/retention/query` 而不是 `/query`：这个入口由 RetentionController 提供
+ * （控制器类级映射是 /api/analytics/retention），ingress 与 nginx 都不做 rewrite，
+ * 写成 /analytics/query 会稳定 404。
  */
 export const runSql = (sql) =>
-  request.post('/analytics/query', sql, {
+  request.post('/analytics/retention/query', sql, {
     headers: { 'Content-Type': 'text/plain' },
     timeout: 180000
   })

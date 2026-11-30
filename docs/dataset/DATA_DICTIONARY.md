@@ -3,6 +3,11 @@
 All timestamps are UTC. Amounts are in CNY (¥). Booleans are written as `true` / `false`.
 Empty means the value is absent, not zero.
 
+> This page describes the dataset **as published** — it has no `login` event and no `order`
+> event, and ~15% of events carry no `user_id`. The platform computes those away in the ETL
+> layer (`id-map` + DWD derivation, **12 event names**). Those rules are part of the platform,
+> not the dataset; see [实验 5 · Spark DWD](../tutorial/05-spark-dwd.md).
+
 ## `users`
 
 One row per user account.

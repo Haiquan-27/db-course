@@ -69,6 +69,8 @@ spec:
             - name: app
               mountPath: /app
         # 2/2: 建 clean topic（作业的 Kafka sink 目标；broker 没开自动建 topic）
+        # 只是兜底：正常路径下 kafka-setup.sh 已经用 8 分区建好了，
+        # 这里的 --if-not-exists 会直接跳过，所以这个 1 不代表主题的真实分区数。
         - name: ensure-sink-topic
           image: confluentinc/cp-kafka:7.5.0
           command:

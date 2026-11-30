@@ -33,7 +33,7 @@ CREATE TABLE IF NOT EXISTS ads_overview_daily (
   dt              DATE          NOT NULL COMMENT 'UTC 日期',
   pv              BIGINT        NOT NULL DEFAULT 0 COMMENT '页面浏览事件数 (event_name=page_view)',
   sessions        BIGINT        NOT NULL DEFAULT 0 COMMENT '去重会话数 (session_id)',
-  dau             BIGINT        NOT NULL DEFAULT 0 COMMENT '当日活跃用户数 = 当日有会话的去重用户 —— 这就是"今天登录的用户"口径，数据集里没有 login 事件',
+  dau             BIGINT        NOT NULL DEFAULT 0 COMMENT '当日活跃用户数 = 当日有会话的去重用户 —— 这就是"今天登录的用户"口径，与 dwd_event 里 event_name=login 的 uv 等价',
   new_users       BIGINT        NOT NULL DEFAULT 0 COMMENT '当日注册用户数 (users.register_time 落在该日)',
   order_users     BIGINT        NOT NULL DEFAULT 0 COMMENT '当日下单的去重用户数',
   order_cnt       BIGINT        NOT NULL DEFAULT 0 COMMENT '当日订单数',
@@ -53,7 +53,7 @@ CREATE TABLE IF NOT EXISTS ads_overview_daily (
 -- -----------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS ads_event_daily (
   dt              DATE          NOT NULL,
-  event_name      VARCHAR(64)   NOT NULL COMMENT 'page_view/click/scroll/search/filter_change/add_to_cart/form_submit/pay/refund/js_error',
+  event_name      VARCHAR(64)   NOT NULL COMMENT 'page_view/click/scroll/search/filter_change/add_to_cart/form_submit/pay/refund/js_error + 派生的 login/order（共 12 类）',
   pv              BIGINT        NOT NULL DEFAULT 0 COMMENT '事件发生次数',
   uv              BIGINT        NOT NULL DEFAULT 0 COMMENT '触达该事件的去重用户数',
   device_uv       BIGINT        NOT NULL DEFAULT 0 COMMENT '去重设备数 (device_id)',

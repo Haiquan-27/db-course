@@ -41,7 +41,10 @@ image:
   replayer: dataset-replayer
   flume: flume:1.11.0                         # 回放器的采集 sidecar（TAILDIR → Kafka）
   spark: apache/spark:3.5.0                  # 完整引用 (dockerhub/aliyun)
-  flink: harbor.bbt.sspu.edu.cn/sspu/flink-hadoop:1.12.7   # 完整引用 (自定义 hadoop 镜像)
+  flink: harbor.bbt.sspu.edu.cn/sspu/flink-hadoop:1.13.6-p3  # 完整引用 (自定义 hadoop 镜像)
+                                  # 注: chart 不部署 Flink —— 实时作业由
+                                  # deploy/k8s/flink/flink-track-etl.yaml 提交到常驻 session 集群，
+                                  # 那个文件里的镜像 tag 才是生效的。这里只是留个引用保持一致。
   hive: apache/hive:3.1.3                    # 自带 hadoop-aws/aws-sdk，可直接读 s3a
   hadoop: apache/hadoop:3.3.6                 # 只当"从 S3 取文件"的 init 容器用（spark-thrift）
 
@@ -77,6 +80,10 @@ app:
     dtFrom: ""
     dtTo: ""
     loop: false
+    # 回放哪几张表：events,orders（默认两张都回放 —— orders 派生出 order 事件，
+    # 下单才进得了实时腿）。注意 orders 不按日期分区，每回放一天都要整表扫一遍
+    # （59.4M 行 × 64 个分片），所以多日窗口会明显变慢；只放事件就写 "events"。
+    tables: "events,orders"
   # Spark Thrift Server：单用户点查路径（秒级），与 MySQL 预聚合路径（毫秒）对比用。
   sparkThrift:    {enabled: false, replicas: 1, resources: {requests: {cpu: 500m, memory: 1Gi}}}
 

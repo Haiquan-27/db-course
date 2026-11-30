@@ -10,7 +10,7 @@ import org.apache.flink.util.Collector;
  * key 的两种形状由调用方决定，这里只负责按 key 回填 dt / hour / eventName：
  *   daily : "dt|eventName"            （2 段）
  *   hourly: "dt|hour|eventName"       （3 段）
- * 用**段数**区分粒度，不用位置猜测；两种形状都由 TrackEventStatsJob 里
+ * 用**段数**区分粒度，不用位置猜测；两种形状都由 TrackEventEtlJob 里
  * 紧挨着的两处 keyBy 生成，改一处必须改另一处。
  *
  * 这里刻意不做去重用户数：窗口内去重需要把整个窗口的 user_id 装进状态，

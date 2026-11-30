@@ -34,11 +34,14 @@ storage.type=s3 → s3a://<bucket>/warehouse
 
 {{- define "db-course.kafkaTopic" -}}track-raw{{- end -}}
 
-{{/* HBase 只做一件事：维表 id-mapping（用户/餐厅/菜品属性盖章到行为事件上）。
+{{/* HBase 只做一件事：id-mapping ——
+   前三个是维表（用户/餐厅/菜品属性盖章到行为事件上）；
+   第四个是 device_id → user_id 的映射，补回数据集里缺失的 user_id。
    列族与表名必须与 config/hbase-create.txt 一致。 */}}
 {{- define "db-course.hbaseTableUser" -}}dim:user{{- end -}}
 {{- define "db-course.hbaseTableRestaurant" -}}dim:restaurant{{- end -}}
 {{- define "db-course.hbaseTableItem" -}}dim:item{{- end -}}
+{{- define "db-course.hbaseTableIdMap" -}}dim:id_map{{- end -}}
 
 {{/* 同 namespace 内服务 FQDN: <svc>.<ns>.svc.<domain>
    调用(必须传 Values): include "db-course.fqdn" (dict "svc" "kafka-svc" "Values" $.Values) */}}

@@ -20,15 +20,21 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
- * HBase id-mapping —— 把"用户/餐厅属性"盖到"用户行为"上。
+ * HBase id-mapping —— 两件事：**先归一身份，再盖属性**。
  *
  * 这是用户口径里的那一环：「通过 hbase 进行用户属性和用户行为的 id-mapping
- * （例如用户的 id 和用户的购买事件做关联）」。落在这里的具体形态是：
- *   事件里只有 user_id / restaurant_id（一个字符串），
- *   HBase 里 dim:user / dim:restaurant 以这两个 id 为 rowkey 存着属性，
- *   点查一次盖 5 个字段（user_city / user_gender / user_price_level /
- *   register_channel / restaurant_cuisine），下游 ODS 表里就同时有
- *   "谁" 和 "谁是什么人"。
+ * （例如用户的 id 和用户的购买事件做关联）」。落在这里的具体形态是三步：
+ *
+ *   1) 身份归一：事件没有 user_id（数据集中约 15% 的匿名会话）而 device_id 非空时，
+ *      按 device_id 点查 dim:id_map，把结果盖到 user_id_mapped —— **不覆盖 user_id**，
+ *      匿名与否要留在数据里可审计。
+ *   2) 用**有效 id**（user_id，或补出来的 user_id_mapped）点查 dim:user，盖 4 个用户属性。
+ *   3) 不管事件是谁，按 restaurant_id 点查 dim:restaurant，盖菜系。
+ *   下游 ODS 表里就同时有"谁"（或"这台设备是谁"）和"谁是什么人"。
+ *
+ * dim:id_map 是批腿 IdMapBuildJob 从 ods.events ∪ ods.orders 算出来的设备 → 用户
+ * 映射（每台设备取窗口内最近一次带 user_id 的会话）。所以实时腿只能补回"批腿已经
+ * 见过"的设备，覆盖率 = 上一次 id-map 跑过的窗口 —— 这是批维表的简化，不是纯流式 mapping。
  *
  * 为什么是同步 Get 而不是 RichAsyncFunction：
  *   单条 Get 是 rowkey 点查，正常 1ms 量级；回放器把整条链路压在每秒几千条，
@@ -43,9 +49,9 @@ import java.util.Map;
  *   容量按 20 万条估：一条 5 个短字符串，约 200 字节，20 万条 ~40MB，
  *   TM 给的是 2G 进程内存，放得下。
  *
- * 负缓存：查不到也存（存一个 EMPTY），否则"这个 id 在维表里根本没有"
+ * 负缓存：查不到也存（存一个 EMPTY / ID_MAP_ABSENT），否则"这个 id 在维表里根本没有"
  *   会变成每条事件都去 HBase 问一次 —— 那正是缓存最该挡住的情况。
- *   user_id 为空（约 15% 的匿名会话）根本不查，直接跳过，不算 miss。
+ *   匿名会话先查 dim:id_map（按设备），补不回来才放过 —— 补不回来的设备同样进负缓存。
  */
 public class DimEnrichmentFunction extends RichMapFunction<TrackEvent, TrackEvent> {
 
@@ -59,6 +65,11 @@ public class DimEnrichmentFunction extends RichMapFunction<TrackEvent, TrackEven
     private static final byte[] Q_PRICE_LEVEL = Bytes.toBytes("price_level");
     private static final byte[] Q_REGISTER_CHANNEL = Bytes.toBytes("register_channel");
     private static final byte[] Q_CUISINE = Bytes.toBytes("cuisine");
+    /** dim:id_map 的列：device_id → user_id（rowkey 是 device_id） */
+    private static final byte[] Q_ID_MAP_USER = Bytes.toBytes("user_id");
+
+    /** id_map 负缓存的占位值：device_id 在映射表里查不到（或补出来的 user_id 是空串）。 */
+    private static final String ID_MAP_ABSENT = "\u0000ABSENT";
 
     /** 缓存超过这个条目数就淘汰最久未用的。见类注释里的容量估算。 */
     private static final int CACHE_MAX = 200_000;
@@ -69,18 +80,26 @@ public class DimEnrichmentFunction extends RichMapFunction<TrackEvent, TrackEven
     private transient Connection connection;
     private transient Table userTable;
     private transient Table restaurantTable;
+    private transient Table idMapTable;
     private transient Map<String, Map<String, String>> userCache;
     private transient Map<String, Map<String, String>> restaurantCache;
+    private transient Map<String, String> idMapCache;
 
     private transient org.apache.flink.api.common.accumulators.LongCounter dimLookups;
     private transient org.apache.flink.api.common.accumulators.LongCounter dimHits;
     private transient org.apache.flink.api.common.accumulators.LongCounter dimErrors;
     private transient org.apache.flink.api.common.accumulators.LongCounter dimMissing;
+    private transient org.apache.flink.api.common.accumulators.LongCounter idMapLookups;
+    private transient org.apache.flink.api.common.accumulators.LongCounter idMapHits;
+    private transient org.apache.flink.api.common.accumulators.LongCounter idMapErrors;
+    /** 被补回身份的事件数 —— 这个数应该明显大于 0，否则 dim:id_map 是空的。 */
+    private transient org.apache.flink.api.common.accumulators.LongCounter identityMapped;
 
     private String zkQuorum;
     private String znodeParent;
     private String userTableName;
     private String restaurantTableName;
+    private String idMapTableName;
 
     @Override
     public void open(Configuration cfg) throws Exception {
@@ -92,6 +111,7 @@ public class DimEnrichmentFunction extends RichMapFunction<TrackEvent, TrackEven
         znodeParent = params.get("hbase-znode-parent", "/hbase");
         userTableName = params.get("hbase-user-table", "dim:user");
         restaurantTableName = params.get("hbase-restaurant-table", "dim:restaurant");
+        idMapTableName = params.get("hbase-id-map-table", "dim:id_map");
 
         org.apache.hadoop.conf.Configuration hconf = HBaseConfiguration.create();
         hconf.set("hbase.zookeeper.quorum", zkQuorum);
@@ -103,21 +123,31 @@ public class DimEnrichmentFunction extends RichMapFunction<TrackEvent, TrackEven
         connection = ConnectionFactory.createConnection(hconf);
         userTable = connection.getTable(TableName.valueOf(userTableName));
         restaurantTable = connection.getTable(TableName.valueOf(restaurantTableName));
+        idMapTable = connection.getTable(TableName.valueOf(idMapTableName));
 
         userCache = newLruCache();
         restaurantCache = newLruCache();
+        idMapCache = newStringLruCache();
 
         dimLookups = new org.apache.flink.api.common.accumulators.LongCounter();
         dimHits = new org.apache.flink.api.common.accumulators.LongCounter();
         dimErrors = new org.apache.flink.api.common.accumulators.LongCounter();
         dimMissing = new org.apache.flink.api.common.accumulators.LongCounter();
+        idMapLookups = new org.apache.flink.api.common.accumulators.LongCounter();
+        idMapHits = new org.apache.flink.api.common.accumulators.LongCounter();
+        idMapErrors = new org.apache.flink.api.common.accumulators.LongCounter();
+        identityMapped = new org.apache.flink.api.common.accumulators.LongCounter();
         getRuntimeContext().addAccumulator("dim_lookups", dimLookups);
         getRuntimeContext().addAccumulator("dim_cache_hits", dimHits);
         getRuntimeContext().addAccumulator("dim_errors", dimErrors);
         getRuntimeContext().addAccumulator("dim_missing", dimMissing);
+        getRuntimeContext().addAccumulator("id_map_lookups", idMapLookups);
+        getRuntimeContext().addAccumulator("id_map_cache_hits", idMapHits);
+        getRuntimeContext().addAccumulator("id_map_errors", idMapErrors);
+        getRuntimeContext().addAccumulator("identity_mapped", identityMapped);
 
-        LOG.info("DimEnrichmentFunction 已连上 HBase zk={} znode={} tables={}/{}",
-                zkQuorum, znodeParent, userTableName, restaurantTableName);
+        LOG.info("DimEnrichmentFunction 已连上 HBase zk={} znode={} tables={}/{}/{}",
+                zkQuorum, znodeParent, userTableName, restaurantTableName, idMapTableName);
     }
 
     @Override
@@ -126,9 +156,21 @@ public class DimEnrichmentFunction extends RichMapFunction<TrackEvent, TrackEven
             return null;
         }
 
-        // 匿名会话（约 15%）没有 user_id —— 没有 key 就没什么可查的，直接放过。
-        if (event.getUserId() != null && !event.getUserId().isEmpty()) {
-            Map<String, String> u = lookup(userCache, userTable, event.getUserId());
+        // ---- 1) 身份归一：没有 user_id 时按 device_id 查 dim:id_map ----
+        // 不覆盖 user_id：匿名与否要留在数据里（DWD 用它算 is_anonymous 并可审计）。
+        String effectiveUserId = event.getUserId();
+        if (effectiveUserId == null || effectiveUserId.isEmpty()) {
+            String mapped = lookupDeviceUser(event.getDeviceId());
+            if (mapped != null) {
+                event.setUserIdMapped(mapped);
+                effectiveUserId = mapped;
+                identityMapped.add(1L);
+            }
+        }
+
+        // ---- 2) 用有效 id 盖用户属性（直接登录的和补回来的走同一次点查）----
+        if (effectiveUserId != null && !effectiveUserId.isEmpty()) {
+            Map<String, String> u = lookup(userCache, userTable, effectiveUserId);
             if (u != null) {
                 event.setUserCity(u.get("city"));
                 event.setUserGender(u.get("gender"));
@@ -190,6 +232,44 @@ public class DimEnrichmentFunction extends RichMapFunction<TrackEvent, TrackEven
         }
     }
 
+    /**
+     * 按 device_id 查 dim:id_map，返回补出来的 user_id。
+     *
+     * 与 lookup() 共用同一套缓存思路（LRU + 负缓存），但结果只有一个字符串，
+     * 所以单独一个缓存：把它塞进 userCache（Map<String, Map<...>>）只会让读的人多绕一层。
+     */
+    private String lookupDeviceUser(String deviceId) {
+        if (deviceId == null || deviceId.isEmpty()) {
+            return null;
+        }
+        if (idMapCache.containsKey(deviceId)) {
+            idMapHits.add(1L);
+            String cached = idMapCache.get(deviceId);
+            return ID_MAP_ABSENT.equals(cached) ? null : cached;
+        }
+
+        idMapLookups.add(1L);
+        try {
+            Result result = idMapTable.get(new Get(Bytes.toBytes(deviceId)));
+            byte[] v = result.getValue(CF, Q_ID_MAP_USER);
+            String uid = v == null ? null : Bytes.toString(v).trim();
+            if (uid == null || uid.isEmpty()) {
+                idMapCache.put(deviceId, ID_MAP_ABSENT);
+                return null;
+            }
+            idMapCache.put(deviceId, uid);
+            return uid;
+        } catch (IOException e) {
+            // 与维表点查同样的原则：单条失败不挂作业，但必须计数。
+            // 静默吞掉的表现是"匿名比例没下降"，却没有任何地方说为什么。
+            idMapErrors.add(1L);
+            if (idMapErrors.getLocalValue() <= 10) {
+                LOG.warn("dim:id_map 点查失败 deviceId={}（后续同类告警不再重复打印）", deviceId, e);
+            }
+            return null;
+        }
+    }
+
     @Override
     public void close() throws Exception {
         if (userTable != null) {
@@ -197,6 +277,9 @@ public class DimEnrichmentFunction extends RichMapFunction<TrackEvent, TrackEven
         }
         if (restaurantTable != null) {
             restaurantTable.close();
+        }
+        if (idMapTable != null) {
+            idMapTable.close();
         }
         if (connection != null) {
             connection.close();
@@ -210,6 +293,18 @@ public class DimEnrichmentFunction extends RichMapFunction<TrackEvent, TrackEven
 
             @Override
             protected boolean removeEldestEntry(Map.Entry<String, Map<String, String>> eldest) {
+                return size() > CACHE_MAX;
+            }
+        };
+    }
+
+    /** id_map 缓存：值只有一个字符串（user_id），负缓存用 ID_MAP_ABSENT 占位。 */
+    private static Map<String, String> newStringLruCache() {
+        return new LinkedHashMap<String, String>(1024, 0.75f, true) {
+            private static final long serialVersionUID = 1L;
+
+            @Override
+            protected boolean removeEldestEntry(Map.Entry<String, String> eldest) {
                 return size() > CACHE_MAX;
             }
         };

@@ -1,411 +1,306 @@
 # 自行部署与打包（进阶 · 可选）
 
 !!! abstract "本页定位"
-    本页给**有余力自己部署、打包、运维**的同学参考（公用层部署、jar 打包上传、后端切换原理、故障排查等）。标准教学下，集群环境已由**教师预置**、jar 由 **GitLab CI 自动打包上传 DolphinScheduler**，普通同学**只需跟着【教学实验】走**即可：[`tutorial/01-overview.md`](../tutorial/01-overview.md)。
-
-> 面向教师与进阶学生的部署/打包手册。涵盖公用层部署、学生 onboarding（命名资源 + DS 账号）、数据库后端切换（应用层拦截器模型）、作业开发与提交、卸载清理与故障排查。
-
----
-
-## 1. 概述
-
-本项目是一个**教学型大数据实验平台**，核心目标是让学生**对比不同数据库后端（HBase / MySQL / Neo4j / Mongo）在人群包计算场景下的性能与表达力差异**。采用**全公用 + `<id>` 隔离**架构：
-
-- **公用层**（namespace `bigdata-infra-mxk`，教师部署 1 次，全集群共享）：前端（dining-fe / crowd-fe / assets-server）、共享后端（dining-api / data-volume-api）、**单实例 crowd-api**（`prod` profile，启动时同时装载 crowd / graph / ad 三维全部后端实现，后端选择由应用层 `StorageBenchmarkInterceptor` 在请求级别解析）、大数据中间件（hdfs / yarn / kafka / hbase / zookeeper / dolphinscheduler）、关系/缓存/文档/图中间件（mysql / redis / mongodb / neo4j / hive）、nginx-strategy 网关（仅转发）、监控（prometheus / grafana）。
-- **计算层**：Spark / Flink 作业提交到公用 YARN（`10.100.1.114:8032`），不部署 k8s 计算集群；作业统一通过 DolphinScheduler 调度。
-- **学生身份**：**前端输入的 `<id>`**（不是 SSO/登录），通过 `X-Student-Id` header 传给后端。后端按 `<id>` 拼库名/表名/topic/目录/key/label 隔离数据。**没有学生 namespace**——所有数据靠命名规则隔离。
-
-学生在前端通过"三维后端选择器"（crowd / graph / ad）发 `X-Crowd-Backend` / `X-Graph-Backend` / `X-Ad-Backend` header（或保持默认走学生默认配置），由 crowd-api 拦截器在同一实例内挑选对应实现，直观对比同一业务在不同数据库上的响应；通过"我的ID"输入框（`X-Student-Id`）实现每人数据互不影响。
-
-### 1.1 每个 `<id>` 的资源清单（全公用 + 命名隔离）
-
-| 组件 | 实例 | 按 `<id>` 隔离方式 | 例（id=`student01`） |
-|------|------|-------------------|---------------|
-| HDFS | 公用集群 | 目录前缀 | `/db-course/student01/` |
-| Kafka | 公用集群 | topic | `track-raw` / `track-clean` |
-| HBase | 公用集群 | 表前缀 | `crowd:t01_tag` / `crowd:t01_packet` |
-| MySQL | 公用实例 | 库名 | `db_course_dining_student01` / `db_course_crowd_student01` |
-| Redis | 公用实例 | key 前缀 | `track:counter:total:t01:20260626` |
-| MongoDB | 公用实例 | 独立 db | `db_student01` |
-| Neo4j | 公用实例（Community 单 db） | 节点 label / `student_id` 属性 | `:User_student01` 或 `WHERE n.student_id='t01'` |
-| Hive | 公用实例 | 库名 | `studenstudent01_ods` / `studenstudent01_dws` / `studenstudent01_ads` |
-| Hive metastore | 公用实例 | 库名 | `hive_metastore_student01` |
-| DolphinScheduler | 公用 | project 名 | `db-course-student01` |
-| Flink 作业 | 公用 YARN | consumer group | `flink-track-etl-student01` |
-| Spark 作业 | 公用 YARN | —（作业内按 `<id>` 读写上述资源） | — |
-
-**关键含义**：Onboarding 不部署任何中间件，只在公用实例里创建上述"逻辑命名资源"。
+    标准教学下，集群环境已由教师预置、镜像由 CI 直出，普通同学**跟着[教学实验](../tutorial/01-overview.md)走即可**。
+    本页给**有余力自己部署、打包、运维**的同学参考：Helm chart 结构、存储基座、建表 hook、打包与镜像、
+    作业提交、本地单机路径、以及排障清单。读之前请先读[教学指南](../TEACHING_GUIDE.md)第 1~3 节。
 
 ---
 
-## 2. 环境前提
+## 1. 前置
 
-| 工具 | 版本/要求 | 用途 |
-|------|----------|------|
-| `helm` | v3.10+（验证用 v4.0.4） | 公用层部署 chart |
+| 工具 | 要求 | 用途 |
+|---|---|---|
 | `kubectl` | 与集群版本匹配 | 操作 K8s 资源 |
-| `kubeconfig` | 指向 BBT 集群 | 文件 `student.yaml`（学生）/ `teacher.yaml`（教师），Rancher 集群 `bbt.sspu.edu.cn` |
-| `python3` | 3.8+ | 运行 `scripts/ds-onboard-student.py`（DS onboarding） |
-| JDK 21 | `java-1.21.0-openjdk` | **Spring Boot 应用**（dining-api/crowd-api）构建 |
-| JDK 8 | `java-1.8.0-openjdk` | **大数据作业**（Spark/Flink）构建与运行 |
-| 镜像仓库 | `harbor.bbt.sspu.edu.cn/sspu` | 拉取 `dining-api`/`crowd-api`/`data-generator` 等镜像 |
-
-切换 JDK 示例：
+| `helm` | v3+ | 装 chart |
+| `kubeconfig` | 指向 BBT 集群（Rancher `bbt.sspu.edu.cn`） | 文件通常叫 `teacher.yaml` / `student.yaml` |
+| 镜像仓库凭据 | `harbor.bbt.sspu.edu.cn/sspu` | 拉 `analytics-api` / `analytics-frontend` / `dataset-replayer` 等镜像 |
+| JDK 21 | `java-1.21.0-openjdk` | **Spring Boot 应用**（analytics-api）构建 |
+| JDK 8 | `java-1.8.0-openjdk` | **大数据作业**（Spark / Flink）构建 |
 
 ```bash
-# Spring Boot 应用构建
+# Spring Boot 应用
 export JAVA_HOME=/usr/lib/jvm/java-1.21.0-openjdk-amd64
 mvn clean package -DskipTests
 
-# 大数据作业构建
+# 大数据作业（Spark / Flink）
 export JAVA_HOME=/usr/lib/jvm/java-1.8.0-openjdk-amd64
 mvn clean package -DskipTests
 ```
 
 ---
 
-## 3. 教师：部署公用层
+## 2. Helm chart 结构
 
-公用层部署到命名空间 `bigdata-infra-mxk`，**全集群共享**，包含三部分：
+集群部署由**一个 chart** 驱动，位置 `deploy/helm/db-course/`：
 
-1. **大数据中间件**（hdfs / yarn / dolphinscheduler / kafka / hbase / zookeeper）+ MySQL / Redis —— 通过 `deploy-infra.sh`。
-2. **共享前后端**（dining-fe / crowd-fe / assets-server / dining-api / data-volume-api）+ 单实例 **crowd-api**（helm chart 的 tenant 层，`prod` profile，启动时装载全部三维后端实现）+ nginx-strategy 网关 + 监控（prometheus / grafana）—— 通过 `deploy-infra.sh`。
-3. 公用 **Neo4j / MongoDB**（crowd-api 的 graph / ad 维度依赖）—— 通过 `neo4j-mongodb.yaml`。
-
-> 注：旧版"4 个 crowd-api 实例（`crowd-api-hbase/mysql/mysql-graph/mysql-json`）+ `crowd-api-backends.yaml` + nginx `X-DB-Backend` 路由"模型已废弃，`crowd-api-backends.yaml` 已删除。现在 crowd-api 是**单实例**，后端选择下沉到应用层 `StorageBenchmarkInterceptor`（见 §5），nginx 只做转发。
-
-### 3.1 首次部署或灾备重建
-
-```bash
-# (1) 部署/重建公用大数据中间件 + 共享前后端 + 单实例 crowd-api + nginx 网关到 bigdata-infra-mxk
-bash deploy/helm/deploy-infra.sh --rebuild
-
-# (2) 部署公用 Neo4j + MongoDB (crowd-api 的 graph / ad 维度依赖)
-kubectl apply -f deploy/k8s/app/neo4j-mongodb.yaml
-
-# 注: dining-api / dining-fe / crowd-fe / assets-server / crowd-api / nginx-strategy 由 deploy-infra.sh 一并拉起
-# crowd-api 单实例以 prod profile 启动，同时激活 crowd(hbase/mysql) / graph(neo4j/mysql-graph) / ad(mongo/mysql-json) 全部实现
+```
+deploy/helm/db-course/
+├── Chart.yaml                  # chart 元信息（name=db-course）
+├── values.yaml                 # 全局默认值：storage / image / infra / app / ingress
+├── profiles/
+│   ├── infra.yaml              # 中间件层开关
+│   └── app.yaml                # 应用层开关
+├── files/
+│   ├── hive/hive-ddl.sql       # Hive DDL（与 config/hive-ddl.sql 逐字节一致，CI 有 diff 检查）
+│   └── schema/analytics.sql    # MySQL 的 ADS 表 DDL
+└── templates/
+    ├── _helpers.tpl            # 命名约定（namespace / warehouseRoot / svc 名 / FQDN / 库名 / topic）
+    ├── _monitoring.tpl         # Prometheus 抓取注解
+    ├── configmap.yaml
+    ├── secrets.yaml            # Secret db-course-secrets（MySQL / S3 凭据）
+    ├── app/                    # 应用层资源
+    ├── infra/                  # 中间件层资源
+    ├── hooks/                  # 建表 / 建前缀的 init Job
+    └── networking/             # Ingress + Traefik IngressRoute
 ```
 
-`deploy-infra.sh` 底层执行：
+两个 profile 的开关（`values.yaml` 里对应字段的默认值都是 `false`，靠 profile 打开）：
+
+- **`profiles/infra.yaml`** 启用 `infra.kafka` / `infra.hbase` / `infra.zookeeper`（`templates/infra/`）。
+- **`profiles/app.yaml`** 启用 `app.mysql` / `app.redis` / `app.hiveMetastore` /
+  `app.analyticsApi` / `app.analyticsFrontend`（`templates/app/`）。
+  其中 `app.replayer` 与 `app.sparkThrift` **在 profile 里显式设为 `false`** —— 它们是可选的常驻组件，
+  只在讲"实时腿"和"点查 vs 预聚合"时打开。
+
+一套完整环境要**两个 profile 一起** apply：
 
 ```bash
-helm upgrade --install db-course-infra deploy/helm/db-course \
-  -n bigdata-infra-mxk \
+helm upgrade --install db-course deploy/helm/db-course -n advisor-bbt --create-namespace \
   -f deploy/helm/db-course/profiles/infra.yaml \
-  --create-namespace
+  -f deploy/helm/db-course/profiles/app.yaml
 ```
 
-### 3.2 验证公用层就绪
+`deploy/helm/deploy-infra.sh` 是这套命令的壳（`--infra` 只装中间件、`--all` 装全套、`--rebuild` 先 dry-run、
+`--status` 看状态）。
 
-```bash
-bash deploy/helm/deploy-infra.sh --status
-```
-
-应看到 hdfs / yarn / dolphinscheduler / kafka / hbase / zookeeper 的 StatefulSet/Deployment 全部 `READY`。
-
-```bash
-# 验证共享前后端 + 单实例 crowd-api + 公用 Neo4j/Mongo
-kubectl -n bigdata-infra-mxk get pods | grep -E "dining|crowd-api|nginx|crowd-fe|dining-fe|assets|neo4j|mongo"
-kubectl -n bigdata-infra-mxk get svc  | grep -E "crowd-api-svc|neo4j-svc|mongodb-svc"
-# 期望看到单个 crowd-api-svc（不再有 crowd-api-hbase/mysql/mysql-graph/mysql-json 四个 Service）
-# 以及 neo4j-svc / mongodb-svc（crowd-api 的 graph / ad 维度依赖）
-```
-
-> 注：公用组件一旦就绪通常长期运行，常规教学流程**无需**反复 `--rebuild`，除非灾备恢复或镜像升级。
+**命名约定**（`templates/_helpers.tpl`）：namespace 直接用 release 的 namespace；同 namespace 内服务用**短名**
+互访 —— `mysql-svc`、`redis-svc`、`kafka-svc`、`hbase-master-svc`、`hive-metastore-svc`、
+`analytics-api-svc`、`analytics-frontend-svc`、`spark-thrift-svc`。
+跨 namespace 或从集群外访问时才需要 FQDN（`<svc>.<ns>.svc.<clusterDomain>`，本集群后缀是 `sspu.local`）。
 
 ---
 
-## 4. 学生：onboarding（按 `<id>` 创建命名资源）
+## 3. 存储基座：S3，这里没有 HDFS
 
-每个学生用自己的 `<id>` onboarding。**注意：onboarding 不创建 namespace、不部署任何中间件**——它只在公用中间件实例里按 `<id>` 创建逻辑命名资源（MySQL 库 / HBase 表 / Kafka topic / HDFS 目录 / Mongo db）+ 调 DS 脚本建账号与 project。
+**集群的存储基座是 S3 对象存储**，通过 Hadoop 的 S3A 连接器挂上去，对上层（Hive 外表 / Spark DataFrame /
+Flink 文件 sink）就是同一个 `FileSystem` 接口。warehouse 落在：
 
-### 4.1 执行 onboarding
-
-```bash
-# 以 id=student01 为例
-bash deploy/helm/onboard-student.sh t01
+```
+s3a://db-course/warehouse
 ```
 
-该脚本依次完成（全部针对公用 ns `bigdata-infra-mxk` 的中间件 Pod）：
+外部 HDFS 已下线，集群里**没有 NameNode / DataNode**。要点：
 
-1. **MySQL**：建库 `db_course_dining_student01` / `db_course_crowd_student01`（`CREATE DATABASE IF NOT EXISTS`，幂等）。
-2. **HBase**：建表 `crowd:t01_tag` / `crowd:t01_packet`（已存在则忽略）。
-3. **Kafka**：建 topic `track-raw` / `track-clean`（`--create --if-not-exists`）。
-4. **HDFS**：建目录 `/db-course/student01/{warehouse,hive-warehouse,jars}`。
-5. **Hive**：跳过——`studenstudent01_ods` / `studenstudent01_dws` / `studenstudent01_ads` 由 Spark 作业首次运行时自动创建。
-6. **MongoDB**：建 db `db_student01`（含 `ad_creatives` 集合）。
-7. **Neo4j**：Community 单 db，靠节点 `student_id` 属性 / `:User_<id>` label 隔离（无需建库）。
-8. **DolphinScheduler**：调 `scripts/ds-onboard-student.py t01` 建 DS 用户 `student-t01` + project `db-course-student01` + 参数化 workflow。
+- **凭据在 Secret 里**：`db-course-secrets` 存 `s3-access-key` / `s3-secret-key`、`mysql-root-password` 等。
+  chart 里的 `core-site.xml`（ConfigMap）和 `spark-defaults.conf` **不写明文密钥**，只留
+  `__S3_ACCESS_KEY__` / `__S3_SECRET_KEY__` 占位符，容器启动时用 Secret 里的环境变量 `sed` 替换。
+- **数据集在只读 PVC 上**：`offline-dataset-nfs`（挂载点 `/data`，配置项 `storage.dataset.claim`）。
+  回放器与 Spark 装载作业**只读挂载**它 —— 8,000 多个小 parquet 走 S3 网关要按"每对象一次往返"计费
+  （约 1.5 个文件/秒封顶），直接读 NFS 卷是 850 MB/s 量级。
+- **HBase 例外**：S3 没有 rename / append 语义，BulkLoad 会失败，所以 HBase 走单进程 + 本地 PVC 盘
+  （见 `templates/infra/hbase.yaml`），不用 S3 当 rootdir。
 
-### 4.2 查看分配资源
-
-onboarding 成功后控制台会打印类似信息：
-
-| 资源 | 值（id=`student01`） |
-|------|-------------|
-| Namespace | `bigdata-infra-mxk`（**公用，不创建学生 ns**） |
-| MySQL 库 | `db_course_dining_student01` / `db_course_crowd_student01` |
-| HBase 表 | `crowd:t01_tag` / `crowd:t01_packet` |
-| Kafka topic | `track-raw` / `track-clean` |
-| HDFS 根 | `/db-course/student01/` |
-| Hive 库 | `studenstudent01_ods` / `studenstudent01_dws` / `studenstudent01_ads`（Spark 首次运行时自动建） |
-| Mongo db | `db_student01` |
-| Neo4j | label `:User_student01` / 属性 `student_id='t01'`（Community 单 db） |
-| Redis key | `track:counter:total:t01:<dt>` |
-| Flink group | `flink-track-etl-student01` |
-| DS project | `db-course-student01` |
-
-```bash
-# 查询该 id 的命名资源是否就绪
-bash deploy/helm/onboard-student.sh t01 --status
-```
-
-!!! note "不会有学生 namespace"
-    `kubectl get ns` **不应**出现 `db-course-student01`。所有命名资源都在公用 ns 的中间件 Pod 内创建。如出现学生 ns，说明是旧版脚本残留，请用 `--uninstall` 清理（见 §7）。
-
-### 4.3 登录 DolphinScheduler
-
-浏览器打开 `http://test1.bbt.sspu.edu.cn`，使用 onboarding 分配的 `student-t01` 账号登录，进入 project `db-course-student01`。
+!!! note "本地 docker-compose 用的是 HDFS"
+    见第 7 节：`config/docker-compose.yml` 那套本地栈用 `hdfs://namenode:9000` 当基座，
+    与集群的 S3 基座**只差一份 `core-site.xml`** —— 上层的 Hive 外表 / Spark 路径是同一套接口。
+    这是刻意的：本地无对象存储也能把链路跑通。
 
 ---
 
-## 5. 数据库后端切换（核心教学使用）
+## 4. 建表由 hook 负责
 
-这是本平台的核心教学交互——让学生对比**同一业务在不同数据库后端上的响应**。当前采用**单实例 + 应用层拦截器**模型：crowd-api 只有一个实例（`prod` profile），所有三维后端实现同时装载；后端选择由 `StorageBenchmarkInterceptor` 在请求级别解析。
+**没有"建表脚本"**，这是有意的：建表 / 建前缀由 chart 的 Helm hook 负责，且 `helm upgrade` 每次都会重跑
+（DDL 全是 `CREATE … IF NOT EXISTS`，重跑无害）。四个 init Job 按 `helm.sh/hook-weight` 依次跑：
 
-### 5.1 工作原理
+| Job | 建什么 | weight |
+|---|---|---|
+| `db-course-storage-init` | S3 上建 `warehouse` / `jars` / `flink-checkpoint` 三个前缀，验证 S3 端点与凭据 | 1 |
+| `db-course-hbase-init` | HBase 命名空间 `dim` + 四张表：`dim:user` / `dim:restaurant` / `dim:item` / `dim:id_map`（设备→用户映射） | 2 |
+| `db-course-mysql-init` | MySQL 库 `db_course_analytics` + ADS 表（`files/schema/analytics.sql`） | 3 |
+| `db-course-hive-init` | Hive `ods/dwd/dws/ads` 四库 + 各层表（`files/hive/hive-ddl.sql`） | 4 |
 
-```
-学生浏览器 (crowd-fe)
-   │  ① 顶部三维选择器（人群 / 图 / 广告）或"我的ID"
-   │  ② axios 拦截器给每个请求加 header:
-   │       X-Student-Id: <id>
-   │       X-Crowd-Backend / X-Graph-Backend / X-Ad-Backend: <选择> (可选)
-   ▼
-nginx-strategy 网关 (公用 ns, 仅转发)
-   ▼
-crowd-api-svc (公用 ns, 单实例, prod profile)
-   │  ③ StorageBenchmarkInterceptor.preHandle 按三维解析后端标识
-   │     → 写入 StorageContext
-   │  ④ Service 实现按 @StorageBackend(...) 激活对应实现
-   ▼
-公用 HBase / MySQL / Neo4j / Mongo
-   │  ⑤ afterCompletion 写响应头 X-Backend / X-Latency-Ms
-   ▼
-学生浏览器观察延迟与结果
-```
+**Hive DDL 由 hive 镜像执行，不用 spark-sql**：Spark 发行包里没有 `hadoop-aws` / `aws-java-sdk-bundle`，
+用它建 S3 上的外表会 `ClassNotFound`；hive 镜像自带这两支 jar。hook 里 `sed` 把 DDL 里的
+`hdfs:///warehouse` 替换成 chart 的 `warehouseRoot`（即 `s3a://db-course/warehouse`）。
 
-### 5.2 使用步骤
+!!! warning "有两份文件必须逐字节一致"
+    `config/hive-ddl.sql`（给本地 docker-compose 用）与 `deploy/helm/db-course/files/hive/hive-ddl.sql`
+    （给集群 hook 用）必须**逐字节一致** —— CI 的 `guard-no-legacy-refs` 里有一条 diff 检查，改一份忘了
+    另一份会红。两份漂移的后果是"手工跑出来的表和集群里的表列不一致"，而且是位置匹配、不报错。
 
-1. 打开 crowd-frontend（广告后台/看板），在顶部输入"我的ID"（如 `student01`）。
-2. 用**三维后端选择器**选 crowd / graph / ad 各自的后端（或保持默认走学生默认配置）。
-3. 操作人群包查询/导出/图表，观察响应头 `X-Backend` 与 `X-Latency-Ms`。
-4. 切换到另一组后端，重复操作，对比**延迟、结果表达力、适用场景**。
-5. 想给某学生**持久化默认后端**（下次进入自动应用）：用 `POST /admin/storage-default`（见 §5.4）。
-
-### 5.3 三维 × 后端标识 + 解析优先级
-
-crowd-api 把存储拆成三个**独立维度**，每个请求三维各自解析、各自激活对应实现：
-
-| 维度 | 可选后端标识 | 对应中间件 |
-|------|------------|-----------|
-| **crowd**（人群包查询） | `hbase` / `mysql` | 公用 HBase / 公用 MySQL |
-| **graph**（图查询/N 度扩展） | `neo4j` / `mysql-graph` | 公用 Neo4j / 公用 MySQL（递归 CTE） |
-| **ad**（广告创意读） | `mongo` / `mysql-json` | 公用 MongoDB / 公用 MySQL（JSON 列存） |
-
-**每个维度的后端解析优先级**（在 `StorageBenchmarkInterceptor.preHandle` 中执行）：
-
-1. **显式请求 header**：`X-Crowd-Backend` / `X-Graph-Backend` / `X-Ad-Backend`（最高优先级，临时覆盖）。
-2. **学生默认**：当请求带 `X-Student-Id` 时，读 Redis 键 `storage:default:<sid>:<dim>`（由 `DefaultBackendService` 查询，前端选择器走 `POST /admin/storage-default` 写入）。
-3. **公共默认**：未带学生 ID 或学生未设默认时，读公共默认配置。
-4. **兜底**：以上都缺失时，`crowd=hbase` / `graph=neo4j` / `ad=mongo`。
-
-> 关键变化：服务实现不再用 Spring `@Profile` 激活，而是用自定义注解 **`@StorageBackend(dim="crowd", value="mysql")`** 等标注；拦截器把解析结果写入 `StorageContext`，应用层据此在请求级别挑选实现，互不干扰。响应统一带 `X-Backend`（crowd 维度代表值）+ `X-Latency-Ms` 头，便于前端/抓包观察延迟。
-
-### 5.4 命令行验证
+**想只重跑建表而不动其它资源**：删掉带 hook 标签的 Job，再 upgrade（hook 会被重新触发）：
 
 ```bash
-# 通过 nginx 网关访问，带 X-Student-Id + 三维 header 切换后端（替换为实际域名）
-# 临时覆盖某维度（最高优先级），用 -sD - 打印响应头看 X-Backend / X-Latency-Ms
-curl -sD - -H "X-Student-Id: t01" -H "X-Crowd-Backend: mysql" \
-  http://test3.bbt.sspu.edu.cn/api/crowd/list
-
-curl -sD - -H "X-Student-Id: t01" -H "X-Graph-Backend: mysql-graph" \
-  http://test3.bbt.sspu.edu.cn/api/graph/expand
-
-curl -sD - -H "X-Student-Id: t01" -H "X-Ad-Backend: mysql-json" \
-  http://test3.bbt.sspu.edu.cn/api/ad/creative/list
-# 响应头示例:
-#   X-Backend: mysql
-#   X-Latency-Ms: 37
-
-# 给学生 t01 设置默认后端（前端选择器内部即调此接口）
-curl -X POST http://test3.bbt.sspu.edu.cn/admin/storage-default \
-  -H "Content-Type: application/json" \
-  -H "X-Student-Id: t01" \
-  -d '{"crowd":"mysql","graph":"neo4j","ad":"mongo"}'
-# 之后 t01 的请求若不带显式 header，自动走上述默认（Redis: storage:default:t01:<dim>）
-
-# 直连单实例 crowd-api 做健康检查（不再有 hbase/mysql/mysql-graph/mysql-json 四个 Service）
-curl http://crowd-api-svc:8081/actuator/health
+kubectl delete job -n advisor-bbt -l 'helm.sh/hook' --ignore-not-found
+helm upgrade --install db-course deploy/helm/db-course -n advisor-bbt \
+  -f deploy/helm/db-course/profiles/infra.yaml
 ```
 
 ---
 
-## 6. 学生：开发与提交流程
+## 5. 打包与镜像
 
-!!! warning "作业必走 DolphinScheduler"
-    学生所有 spark/flink 作业**必须通过 DolphinScheduler 调度**，不在本地直跑 `spark-submit`/`flink run`。DS workflow 按 `<id>` 参数化所有资源名（topic / mysql / hbase / flink group / hive 库 / jar 路径），确保隔离且可追溯。下面手动模板仅供调试与理解。
+CI 定义在 `.gitlab-ci.yml`，**七个 stage 按序**：
 
-### 6.1 编写作业
-
-参考仓库 `db-course-spark`（Scala）与 `db-course-flink`（Java）模块：
-
-- Spark：`db-course-spark/src/main/scala/com/db/course/spark/`（`KafkaToOdsJob`、`TagExtractionJob`、`CrowdComputeJob` 等）
-- Flink：`db-course-flink/src/main/java/`（`KafkaToOdsJob` 流式 ETL）
-
-### 6.2 打包 jar
-
-```bash
-# Spark（JDK 8）
-export JAVA_HOME=/usr/lib/jvm/java-1.8.0-openjdk-amd64
-cd db-course-spark && mvn clean package -DskipTests
-# 产物: target/db-course-spark-*.jar
-
-# Flink（JDK 8）
-cd db-course-flink && mvn clean package -DskipTests
+```
+build → package-base → integration-test → package → audit → deploy → docs
 ```
 
-### 6.3 上传 jar 到 HDFS
+- **build**：Maven 打后端（`db-course-analytics` / `db-course-spark` / `db-course-flink` 三个 jar）、
+  前端 `npm run build`、回放器单测。`backend-test` 是 `allow_failure`，不阻塞镜像。
+- **package-base**：基础镜像（`openresty-prometheus`）。
+- **integration-test**：Testcontainers 真实后端测试（MR 上自动、master 上手动）。
+- **package**：Kaniko 构建镜像并推 `harbor.bbt.sspu.edu.cn/sspu/`，**master 直出**（同一 commit 打
+  `$CI_COMMIT_SHORT_SHA` 与 `latest` 两个 tag）。镜像包括 `analytics-api` / `analytics-frontend` /
+  `dataset-replayer` / `kaggle-uploader`。
+- **audit**：`guard-no-legacy-refs` —— 全仓扫已删除模块/中间件的残留引用、并检查两份 Hive DDL 是否一致。
+  排在 `package` 之后：镜像照常构建，但残留引用会挡住手动 deploy。
+- **deploy**：`deploy-chart-infra` / `deploy-chart-app`（Helm 装 chart）、`deploy-analytics-api` /
+  `deploy-analytics-frontend`（`kubectl set image` 滚动更新）。全部**手动触发**。
+- **docs**：`mkdocs build --strict` 构建文档站（GitLab Pages）。
 
-Spark/Flink 作业在公用 YARN 上以 `cluster` 模式运行，jar 必须先放到该学生 HDFS 目录 `/db-course/<id>/jars/`：
+**jar 的分发**：`upload-jars-to-s3` 这个 job 把 Spark / Flink 的作业 jar 传到 `s3://db-course/jars/`。
+作业正是从这里取 jar 的 ——
+Spark 走 `spark-batch-common.yaml` 里 initContainer 的 `-copyToLocal`（回退内网 Nexus），
+Flink 走提交 Job 里 initContainer 的 `-copyToLocal`。HDFS 已下线，jar 不再放 HDFS。
 
 ```bash
-# 1) 拷贝到 namenode Pod 的临时目录
-kubectl cp db-course-spark-1.0.0.jar \
-  hdfs-namenode-0:/tmp/db-course-spark.jar -n bigdata-infra-mxk
-
-# 2) 在 namenode 内 put 到学生 HDFS 目录
-kubectl exec hdfs-namenode-0 -n bigdata-infra-mxk -- \
-  hdfs dfs -put -f /tmp/db-course-spark.jar /db-course/student01/jars/
-
-# 3) 验证
-kubectl exec hdfs-namenode-0 -n bigdata-infra-mxk -- \
-  hdfs dfs -ls /db-course/student01/jars/
+# 本机镜像构建（不走 CI）时，CI 专用 Dockerfile 是轻量的单阶段：
+#   Dockerfile.ci.analytics-api / Dockerfile.ci.analytics-frontend
+# 它只把 CI 已经打好的产物 COPY 进运行时镜像。
 ```
-
-> 注：namenode Pod 名以实际为准（`kubectl -n bigdata-infra-mxk get pod -l app.kubernetes.io/name=hdfs`）。
-
-### 6.4 在 DolphinScheduler 编排 workflow
-
-在 project `db-course-student01` 里查看 onboarding 预生成的 workflow；如需自定义，新建 workflow 添加 **SHELL 任务**，任务脚本里写 `spark-submit` 或 `flink run` 命令。完整命令模板见 [`connection-strings.md`](./connection-strings.md#6-spark-submit)。
-
-关键提示：
-
-- **Spark/Flink driver 运行在公用 YARN（10.100.1.114）**，连接所有服务（HDFS/HBase/Kafka/MySQL/Mongo/Neo4j）**必须用 FQDN**（`*.bigdata-infra-mxk.svc.sspu.local`），不能用短名。
-- 集群 DNS 后缀是 `ssp.local`（`svc.sspu.local`），不是默认的 `cluster.local`。
-- 所有作业带 `--student-id t01`，作业内拼 HBase 表名（`crowd:t01_packet`）、MySQL 库名（`db_course_crowd_student01`）、Kafka topic（`track-raw`）、Redis key 前缀（`track:counter:total:t01:<dt>`）等。DS workflow 自动参数化，无需手写。
-
-### 6.5 提交并查看结果
-
-- 提交 workflow → 作业在公用 YARN 运行。
-- 结果落点：
-  - **HBase**：`crowd:t01_tag`、`crowd:t01_packet`（人群标签/人群包宽表）
-  - **公用 MySQL**：`db_course_crowd_student01`（按 `<id>` 隔离的库）
-  - **HDFS**：`/db-course/student01/warehouse/`（Hive ODS/DWS/ADS 外部表数据）
-  - **MongoDB**：`db_student01`（广告创意）
-  - **Neo4j**：`student_id='t01'` 的节点
-  - **Grafana**：`https://grafana.cdp.bbt.sspu.edu.cn`（看延迟/吞吐指标）
-- **查看自己的数据量**：命令行 `./scripts/student-data-volume.sh t01` 一键聚合，或前端 `/dashboard/my-data` 看板。
-- 在前端通过**数据库后端选择器**（§5）切换后端，观察 Spark 写入的结果在不同数据库上的查询表现。
 
 ---
 
-## 7. 卸载/清理
+## 6. 提交作业
+
+### 6.1 Spark 批处理
 
 ```bash
-bash deploy/helm/onboard-student.sh t01 --uninstall
+# 共享前置：ServiceAccount/RBAC、executor pod 模板、S3A 配置、driver 包装脚本。先 apply 一次。
+kubectl apply -f deploy/k8s/spark/spark-batch-common.yaml
+
+# 按依赖顺序跑七个 stage（默认窗口是「昨天」这一天）
+bash scripts/jobs/run-all.sh --dt-from today-30 --dt-to today-1
+
+# 只跑一层 / 只看会写什么 / 提交就走
+bash scripts/jobs/run-stage.sh dwd-build --dt-from today-7 --dt-to today-1
+bash scripts/jobs/run-stage.sh ads-to-mysql --dry-run
+bash scripts/jobs/run-stage.sh dws-build --no-wait
 ```
 
-该脚本删除该 `<id>` 在公用中间件里的**命名资源**（中间件本身保留）：
+`run-stage.sh` 把 pod spec 的 95%（`deploy/k8s/spark/spark-stage-job.yaml.tmpl`）填参后 apply 成同名 Job，
+再轮询 Job condition 报结果。**每个 stage 真正不同的东西**（类名、参数、资源、是否挂数据集卷、用不用
+magic committer）都集中在脚本顶部的 `case "$STAGE"` 里。日期写法认 `today` / `today-N` / `yyyy-MM-dd`。
 
-- **MySQL**：`DROP DATABASE IF EXISTS db_course_dining_student01` / `db_course_crowd_student01`。
-- **HBase**：`disable 'crowd:t01_tag'; drop 'crowd:t01_tag'`（packet 同理）。
-- **Kafka**：`kafka-topics --delete --topic track-raw` / `track-clean`。
-- **HDFS**：`hdfs dfs -rm -r -f /db-course/t01`。
-- **MongoDB**：`db.getMongo().getDB('db_student01').dropDatabase()`。
+!!! warning "ETL 改造后第一次跑之前，先处理两处 schema 漂移"
+    `SparkSupport.ensureTable` 会在列漂移时**直接抛错**（这是故意的守门，不要绕过）：
 
-需**手动清理**的项（脚本会提示）：
+    ```sql
+    DROP TABLE dws.dws_user_daily;                                   -- 新增 login_cnt / order_event_cnt
+    ALTER TABLE ods.track_stream ADD COLUMNS (user_id_mapped STRING); -- 实时腿第 29 列（外部分区表，文件不动）
+    ```
+
+    同理，`ods.track_stream` 也可以 DROP 后由 `hive-init` hook 重建。两处都只影响表壳，S3 上的数据文件不动。
+
+### 6.2 Flink 实时作业
+
+Flink 作业提交到**常驻的 session 集群**（`flink-jobmanager` / `flink-taskmanager`）。提交是一次性动作，
+用一个 Job 描述、`kubectl apply` 触发：
 
 ```bash
-# Neo4j 节点（Community 单 db，无 drop database）
-# <NEO4J_PASSWORD> 默认 password（见 config/docker-compose 的 NEO4J_AUTH=neo4j/password，如已改密用实际值）
-kubectl -n bigdata-infra-mxk exec <neo4j-pod> -- cypher-shell \
-  -u neo4j -p <NEO4J_PASSWORD> \
-  "MATCH (n) WHERE n.student_id='t01' DETACH DELETE n"
-
-# DolphinScheduler project（DS API 或 Web UI 手动删）
-# 在 DS Web UI 删除 project db-course-student01
+kubectl apply -f deploy/k8s/flink/flink-track-etl.yaml
+kubectl logs -n advisor-bbt -l app=flink-submit --tail=100
 ```
 
-!!! note "不删除 namespace"
-    onboarding 从未创建过学生 namespace，所以卸载时也**不执行** `kubectl delete namespace`。所有清理都在公用 ns 的中间件 Pod 内完成。
+该 Job 里有 initContainer 从 `s3a://db-course/jars/` 取 flink 作业 jar、并建好 `track-clean` topic；
+主容器用 `flink run -d` 把 `com.db.course.flink.TrackEventEtlJob` 提交到 `flink-jobmanager:8081`。
+
+!!! warning "先跑 `id-map` 和 `dim-to-hbase`，再提交 Flink"
+    作业里的 id-mapping 要查两张 HBase 表：`dim:id_map`（按设备补回匿名 `user_id`）和
+    `dim:*` 维表（盖属性列）。**表不存在时每条事件都走空查** —— 不报错，只是 `user_id_mapped`
+    全空、富化列全是 null。所以顺序是：`id-map`、`dim-to-hbase` 先跑完，再 `kubectl apply` 这个 Job。
+
+### 6.3 实时腿的两个开关
+
+实时腿要真正出数据，除了提交 Flink 作业，还要打开回放器（它默认是关的）：
+
+```bash
+# 在 profiles/app.yaml 里把 app.replayer.enabled 设为 true，再 upgrade；
+# 它的 args 由 values.yaml 的 app.replayer.{speed,dtFrom,dtTo,loop} 控制。
+```
 
 ---
 
-## 8. 故障排查
+## 7. 本地 / 单机路径
 
-### 8.1 连接失败 / DNS 解析失败
+### 7.1 本地中间件栈
 
-- 检查 FQDN 后缀：本集群是 `svc.sspu.local`，**不是**默认的 `svc.cluster.local`。
-- 错误示例：Spark driver 里 `mysql-svc:3306` 解析失败 → 改成公用 MySQL FQDN `mysql-svc.bigdata-infra-mxk.svc.sspu.local:3306`。
-- 所有中间件都在公用 ns，FQDN 一律 `*.bigdata-infra-mxk.svc.sspu.local`（详见 [连接串 §2](./connection-strings.md#2-fqdn)）。
-- 在 Pod 内验证：`kubectl exec <pod> -n bigdata-infra-mxk -- nslookup mysql-svc.bigdata-infra-mxk.svc.sspu.local`
+`config/docker-compose.yml` 是一套**本地开发栈**，能起的组件（被删掉的中间件不要再找）：
 
-### 8.2 DolphinScheduler 鉴权失败
+MySQL 8.0、Redis 7.2、ZooKeeper（Confluent 7.5）、Kafka（Confluent 7.5）、
+HDFS（NameNode + DataNode，bde2020）、Hive Metastore（bde2020 2.3.2）、HBase（dajobe 2.5.5）、Flume 1.11。
 
-- DS API Token 通过环境变量 `DS_TOKEN` 注入。`onboard-student.sh` 内部调用 `scripts/ds-onboard-student.py`，该脚本读取 `DS_URL` / `DS_TOKEN`。
-- 若报 `token invalid`：在 DS UI 重新生成 token，再 `export DS_TOKEN=<new-token>` 后重跑。
-- 默认 `DS_URL=http://test1.bbt.sspu.edu.cn`。
+```bash
+cd config && docker compose up -d
+docker compose logs -f
+docker compose down -v      # 注意：会删掉所有数据卷
+```
 
-### 8.3 前端切后端无响应 / 404
+与集群的两处差异（都写在 compose 文件头部注释里）：
 
-crowd-api 已改为**单实例 + 应用层拦截器**模型（见 §5），不再有 4 个 `crowd-api-<backend>-svc`，nginx 也不再按 `X-DB-Backend` 路由。排查按新模型走：
+- **存储基座不同**：本地用 `hdfs://namenode:9000`，集群用 `s3a://db-course/warehouse`。
+- **Kafka topic 要手动建**：compose 里 `KAFKA_AUTO_CREATE_TOPICS_ENABLE=false`，
+  用 `config/kafka-setup.sh` 建 `track-raw`（16 分区）和 `track-clean`（8 分区）。
 
-- **crowd-api 单实例是否健康**：确认 `crowd-api-svc` 已部署且 Pod 就绪：
-  ```bash
-  kubectl -n bigdata-infra-mxk get deploy,svc -l app=crowd-api
-  # 应看到单个 crowd-api-svc（不再有 hbase/mysql/mysql-graph/mysql-json 四套）
-  kubectl -n bigdata-infra-mxk logs deploy/crowd-api | grep -E "Started|StorageBenchmark"
-  ```
-- **拦截器是否读到三维 header**：请求必须带 `X-Student-Id`（否则走公共默认/兜底），可选带 `X-Crowd-Backend` / `X-Graph-Backend` / `X-Ad-Backend` 临时覆盖。手动验证并查看响应头：
-  ```bash
-  curl -sD - -H "X-Student-Id: t01" -H "X-Crowd-Backend: mysql" \
-    http://test3.bbt.sspu.edu.cn/api/crowd/list
-  # 应出现响应头 X-Backend: mysql 与 X-Latency-Ms: <n>
-  ```
-- **学生默认后端是否生效**：若前端不带显式 header 但切换无变化，检查 Redis 里学生默认键：
-  ```bash
-  kubectl -n bigdata-infra-mxk exec <redis-pod> -- redis-cli GET storage:default:t01:crowd
-  kubectl -n bigdata-infra-mxk exec <redis-pod> -- redis-cli GET storage:default:t01:graph
-  kubectl -n bigdata-infra-mxk exec <redis-pod> -- redis-cli GET storage:default:t01:ad
-  # 为空则用前端选择器或 POST /admin/storage-default 设置（见 §5.4）
-  ```
-- **公用 Neo4j / MongoDB 是否就绪**：graph / ad 维度依赖公用 Neo4j / MongoDB：
-  ```bash
-  kubectl -n bigdata-infra-mxk get sts neo4j mongodb
-  ```
+### 7.2 文档站
 
-### 8.4 onboarding 命名资源初始化失败
+```bash
+mkdocs serve     # 本地预览（源码在 docs/，配置 mkdocs.yml）
+```
 
-- 现象：`onboard-student.sh <id>` 报某中间件 Pod 找不到或建库/建表失败。
-- 排查：先确认公用层就绪 `bash deploy/helm/deploy-infra.sh --status` 全 READY；确认 `neo4j-mongodb.yaml` 已 apply（`kubectl -n bigdata-infra-mxk get pod | grep -E "neo4j|mongo"`）。
-- 查看 Pod 是否用对了 selector：脚本默认按 `app=<deploy>` 找 Pod（mysql / mongodb / neo4j / hbase-master / hdfs / kafka），如 helm chart 资源名变更，可用环境变量覆盖（如 `MYSQL_DEPLOY=mysql`）。
-- 重跑：脚本幂等（`CREATE DATABASE IF NOT EXISTS` / `--if-not-exists` / `create 'tbl'` 表已存在忽略）。
+---
 
-### 8.5 "我的数据量"页面看不到数据
+## 8. 排障清单
 
-- 检查前端"我的ID"是否输入正确（匹配 `^[a-z0-9_-]+$`，长度 2-32），并查看请求 header `X-Student-Id` 是否带上。
-- 命令行验证：`./scripts/student-data-volume.sh <id>` 直接查各存储。
-- 若仅个别项 N/A：对应中间件 Pod 可能未就绪或资源未创建（跑 `onboard-student.sh <id> --status`）。
+写成"症状 → 根因 → 怎么确认"。
+
+### 8.1 作业/容器起不来
+
+| 症状 | 根因 | 怎么确认 |
+|---|---|---|
+| Spark 的 driver / executor pod 一直 `Pending` 或 `FailedCreate` | driver 的 `requests/limits` 比值超过 namespace LimitRange（memory ≤ 4）；或 executor 的 `EXEC_CORES/EXEC_MEM` 对不上 pod 模板的 limits | `kubectl -n advisor-bbt describe pod <pod>` 看事件里的 `FailedCreate`；把资源对回 `run-stage.sh` 顶部注释与 `spark-batch-common.yaml` |
+| 整个节点上的 pod 被驱逐 | 回放器写日志的 `emptyDir` 撑满节点磁盘 | 日志文件应滚动 + `deletePolicy=immediate` 读完即删（见 `replayer.yaml`）。确认 emptyDir 有 `sizeLimit` |
+| api 容器 `CrashLoopBackOff`，日志看不出根因 | `hive-jdbc` 拖进整个 HiveServer2 服务端栈，`apache-jsp` 注册的 `org.apache.juli.logging.Log` provider 让 Tomcat 起不来 | `hive-jdbc` 必须用 **`standalone` classifier**（CI 已改），不要用普通版本 |
+| 拉镜像失败 `ImagePullBackOff` | 镜像没推成功或 tag 写错 | `kubectl -n advisor-bbt describe pod` 看事件；确认 `harbor.bbt.sspu.edu.cn/sspu/` 下有对应 tag |
+
+### 8.2 数据相关
+
+| 症状 | 根因 | 怎么确认 |
+|---|---|---|
+| 富化列全是 null，但不报错 | Flink 提交时 HBase `dim:*` 表还不存在，id-mapping 走空查 | 先 `run-stage.sh dim-to-hbase`，再提交 Flink |
+| `user_id_mapped` 全空、`identity_mapped` 一直为 0 | `dim:id_map` 没建好（`id-map` stage 没跑过，或窗口没覆盖这批设备） | 先 `run-stage.sh id-map`；Flink 日志里会打印三张表的表名，确认 `dim:id_map` 在查 |
+| 作业报 `schema drift` / 列数不符 | `dws_user_daily`（12 列）或 `ods.track_stream`（29 列）没按新 DDL 重建 | 按 §6.1 的 warning 先 DROP / ALTER，再重跑 |
+| 数字不对但接口不报错 | stage 顺序错，读到了上一次的旧分区 | 间隔一天以上重跑某层，要**从它往上把受影响的 `dt` 一起重跑**（只补 DWS 不补 DWD，DWS 会拿旧分区算新结果） |
+| ODS 对账"行数对不上" | 数据集本身约 0.3% 事件重复上报（同一 `event_id` 两次） | ODS 行数必须等于 manifest 的 `tables.<t>.rows`；**去重是 DWD 层的事** |
+| 所有时间指标差 8 小时 | 数据集全程 UTC，浏览器/容器默认 UTC+8 | 分区是 UTC；前端用服务端返回的窗口，不在客户端算"昨天" |
+| 写 S3 极慢 / `overwrite` 挂住 | 默认 committer 逐文件 rename 在 NFS 后端等于 copy+delete；批量删除挂在 multi-object delete 上 | 用 magic committer + `fs.s3a.multiobjectdelete.enable=false`（模板已配） |
+
+### 8.3 查询与可观测
+
+| 症状 | 根因 | 怎么确认 |
+|---|---|---|
+| 第一次查询报 `No FileSystem for scheme s3a` | Spark 镜像不带 `hadoop-aws` / AWS SDK | 靠 initContainer 把 jar 注入（批处理 `/s3jars`，Thrift `/opt/sparkjars`）。确认 initContainer 成功 |
+| 用 `spark.hive.*` 配端口"改了没反应" | `spark.hadoop.<key>` 才会原样塞进 HiveConf；`spark.hive.*` 在 Spark 3.5 无对应转发 | 改 `spark.hadoop.hive.server2.thrift.port`（默认就是 10000，所以错了不暴露） |
+| Grafana 的 Spark 面板空白 | Prometheus 抓的是 Spark UI 的 4040 端口 `/metrics/prometheus`，不是 Thrift 的 10000 | 10000 是二进制 Thrift，HTTP GET 抓不到；检查 pod 抓取注解指向 4040 |
+| 单用户点查返回 503 | `analytics.spark.jdbc-url` 为空（Spark Thrift Server 没开） | 这是默认状态；快路径接口不受影响。讲点查那一节时开 `app.sparkThrift` |
+| 只读 SQL 控制台拒了一条看着合法的查询 | 服务端护栏：只允许单条 `SELECT`，表必须 `dws.`/`ads.`/`dwd.` 前缀，不接受 `WITH`/分号/注释 | 见 `SparkQueryService.guard`；前端校验挡不住 curl，护栏在服务端 |
+
+### 8.4 部署类
+
+| 症状 | 根因 | 怎么确认 |
+|---|---|---|
+| 集群里没有 HDFS 相关组件 | 存储基座是 S3（`s3a://db-course/warehouse`），设计如此 | 看 `values.yaml` 的 `storage.s3.*` 与 `templates/hooks/storage-init.yaml` |
+| 改了 DDL 但集群里的表没变 | hook 只在 `helm upgrade` 时跑；或只改了 `config/hive-ddl.sql` 没同步内嵌副本 | 删 hook Job 再 upgrade（第 4 节）；并同步两份 DDL（CI 会查) |
+| `helm upgrade` 卡在 hook | hook Job 在等依赖服务（metastore / HBase ZK / MySQL）就绪 | `kubectl -n advisor-bbt logs job/db-course-hive-init` 等看是哪一个 |

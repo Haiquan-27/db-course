@@ -150,7 +150,7 @@ const cards = computed(() => {
   return [
     {
       label: '活跃用户数',
-      hint: '数据集里没有独立的 login 事件，"登录"的口径 = 当天有会话（session_id）的用户，也就是这里的 DAU。',
+      hint: 'login 事件由 DWD 派生（每个用户每天一条），口径 = 当天有会话（session_id）的用户，也就是这里的 DAU。',
       value: r.dau,
       change: changeOf('dau'),
       color: '#409EFF',

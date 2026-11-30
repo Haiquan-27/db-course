@@ -144,6 +144,18 @@ public class TrackEvent {
     @JsonProperty("restaurant_cuisine")
     private String restaurantCuisine;
 
+    /**
+     * ← dim:id_map.user_id：事件本身没有 user_id 时，按 device_id 从映射表补回的用户。
+     *
+     * **不覆盖 {@link #userId}**，另起一列：这样"这条记录是匿名会话"（user_id 为空）
+     * 和"这条记录的身份是算出来的"（user_id_mapped 非空）两件事都能看见、都能审计。
+     * 下游 DWD 用 {@code COALESCE(user_id, user_id_mapped)} 得到有效身份。
+     *
+     * 补不回来就是 null —— 只补有证据的，不编造。
+     */
+    @JsonProperty("user_id_mapped")
+    private String userIdMapped;
+
     private static final ObjectMapper JSON_MAPPER = new ObjectMapper()
             .registerModule(new JavaTimeModule());
 

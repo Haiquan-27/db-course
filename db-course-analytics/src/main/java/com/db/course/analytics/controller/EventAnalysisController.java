@@ -15,9 +15,10 @@ import java.util.List;
 /**
  * 事件分析：针对某个事件做统计分析 —— "今天登录的用户有多少""今天购买的用户有多少"。
  *
- * <p>注意"登录"在这一版口径里没有对应的事件：数据集的 8 种 {@code event_name} 里
- * 没有 {@code login}，登录被定义为"当天有会话"，也就是 DAU，见
- * {@code /api/analytics/overview} 的 {@code dau} 字段。
+ * <p>{@code login} 不在数据集原始的 10 种 {@code event_name} 里，是 DWD 层派生的事件：
+ * 每个"当天有会话"的 {@code (user_id, dt)} 派生一条（见 {@code DwdBuildJob}），所以
+ * {@code event_name=login} 的 uv 与 {@code /api/analytics/overview} 的 {@code dau} 等价。
+ * 同理 {@code order} 由 {@code dwd_order} 派生 —— 事件分析里一共 12 类事件。
  */
 @RestController
 @RequestMapping("/api/analytics/events")

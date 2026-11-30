@@ -185,8 +185,9 @@ public class SparkQueryService {
 
         // 逐日明细：dt 谓词是这条查询能不能在几秒内返回的全部原因（分区裁剪）。
         SqlQueryResult daily = execute(
-                "SELECT dt, pv, click_cnt, scroll_cnt, search_cnt, add_cart_cnt, form_submit_cnt, "
-                + "pay_event_cnt, refund_event_cnt, order_cnt, pay_cnt, refund_cnt, total_amount, "
+                "SELECT dt, pv, click_cnt, scroll_cnt, search_cnt, filter_change_cnt, add_cart_cnt, "
+                + "form_submit_cnt, pay_event_cnt, refund_event_cnt, js_error_cnt, "
+                + "order_cnt, pay_cnt, refund_cnt, total_amount, "
                 + "session_cnt, total_duration_ms, active_hour, active_meal, device_type, city "
                 + "FROM dws.dws_user_daily WHERE user_id = ? AND dt >= ? ORDER BY dt DESC",
                 new Object[]{userId, java.sql.Date.valueOf(from)}, "user_daily");
