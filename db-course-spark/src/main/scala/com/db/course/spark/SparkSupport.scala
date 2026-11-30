@@ -88,6 +88,32 @@ object SparkSupport {
       .config("spark.hadoop.fs.s3a.multiobjectdelete.enable", "false")
       .getOrCreate()
 
+  /**
+   * 分区表写入时的 shuffle 分区数。
+   *
+   * 不是性能参数，是**提交成本**参数：按 dt 重分区之后，每个 dt 值落在一个 shuffle
+   * 分区里，每个 task 最多为每个 dt 写一个文件，于是整张表只有 ≈(dt 个数) 个文件。
+   * 不重分区时每个 task 会为它碰到的每个 dt 各写一个文件 —— 200 个 task × 30 天 =
+   * 几千个小文件，而 commit（经典 FileOutputCommitter 在 S3A 上的 rename）要逐个
+   * copy/delete：rustfs 网关单对象操作 ~1s，实测把 dwd_order_item 的 commit 卡了
+   * 一个多小时还没做完（driver 栈停在 S3AFileSystem.deleteUnnecessaryFakeDirectories）。
+   *
+   * 取 64：dt 的基数（30 天窗口 / 周五 / 月）远小于它，再大只是空分区。
+   */
+  val WRITE_PARTITIONS = 64
+
+  /**
+   * 写按 dt 分区的表：`INSERT OVERWRITE … PARTITION (dt)`，但先 `REPARTITION(dt)`。
+   *
+   * 外层再包一层 `SELECT * FROM ( … )` 是为了让 hint 作用在整条查询上（含 UNION ALL）。
+   * 语义不变 —— 仍是动态分区覆盖：只覆盖本次写到的 dt，其余分区原样保留。
+   */
+  def insertOverwritePartitioned(spark: SparkSession, target: String, selectSql: String): Unit = {
+    spark.sql(
+      s"INSERT OVERWRITE TABLE $target PARTITION (dt) " +
+        s"SELECT /*+ REPARTITION($WRITE_PARTITIONS, dt) */ * FROM ($selectSql) __dt_write")
+  }
+
   /** 今天的 UTC 日期。用 UTC 而不是本地日期：整个数仓的分区键都是 UTC 日。 */
   def todayUtc: String = LocalDate.now(ZoneOffset.UTC).toString
 

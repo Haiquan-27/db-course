@@ -504,11 +504,16 @@ object DwdBuildJob {
     SparkSupport.ensureTable(s, ddlEvent(c.dwdDb), c.t("dwd_event"), EVENT_COLS :+ "dt")
     // __ev_dedup ∪ __ev_derived：两者 event_id 空间不相交（派生事件都带 login:/order: 前缀，
     // 实时腿的 order 事件已在上面丢掉），所以这里**不需要**再做一次全量去重。
+    // 写之前先按 dt 重分区（原因见 SparkSupport.insertOverwritePartitioned）：
+    // 不重分区时，每个 task 会为它碰到的每个 dt 各开一个文件，commit 阶段就要对
+    // 200×30 个小文件逐个 copy/delete —— rustfs 网关上按小时计。
     s.sql(s"""
       INSERT OVERWRITE TABLE ${c.t("dwd_event")} PARTITION (dt)
-      SELECT ${EVENT_COLS.map(x => s"`$x`").mkString(", ")}, dt FROM __ev_dedup
-      UNION ALL
-      SELECT ${EVENT_COLS.map(x => s"`$x`").mkString(", ")}, dt FROM __ev_derived
+      SELECT /*+ REPARTITION(${SparkSupport.WRITE_PARTITIONS}, dt) */ * FROM (
+        SELECT ${EVENT_COLS.map(x => s"`$x`").mkString(", ")}, dt FROM __ev_dedup
+        UNION ALL
+        SELECT ${EVENT_COLS.map(x => s"`$x`").mkString(", ")}, dt FROM __ev_derived
+      ) __ev_all
     """)
 
     val batchN = s.sql(s"SELECT COUNT(*) FROM ${c.o("events")} WHERE ${c.dtRange("")}").collect()(0).getLong(0)
@@ -538,6 +543,7 @@ object DwdBuildJob {
     SparkSupport.ensureTable(c.spark, ddlOrder(c.dwdDb), c.t("dwd_order"), ORDER_COLS)
     c.spark.sql(s"""
       INSERT OVERWRITE TABLE ${c.t("dwd_order")} PARTITION (dt)
+      SELECT /*+ REPARTITION(${SparkSupport.WRITE_PARTITIONS}, dt) */ * FROM (
       SELECT
         -- order_id 是表的第一列，按位置写入，少写它整条 INSERT 就是 24 列对 25 列，
         -- Spark 会在**分析期**直接拒掉：INSERT_COLUMN_ARITY_MISMATCH.NOT_ENOUGH_DATA_COLUMNS。
@@ -567,6 +573,7 @@ object DwdBuildJob {
       FROM ${c.o("orders")} o
       LEFT JOIN ${c.t("dwd_id_map")} m ON o.device_id = m.device_id
       WHERE ${c.dayRange("o.create_time")}
+      ) __dt_write
     """)
     val src = c.spark.sql(s"SELECT COUNT(*) FROM ${c.o("orders")} o WHERE ${c.dayRange("o.create_time")}").collect()(0).getLong(0)
     c.inputRows += src
@@ -585,6 +592,7 @@ object DwdBuildJob {
     // 同一次构建的原因：单独跑它就得扫全量 1.48 亿行订单行做 join。
     c.spark.sql(s"""
       INSERT OVERWRITE TABLE ${c.t("dwd_order_item")} PARTITION (dt)
+      SELECT /*+ REPARTITION(${SparkSupport.WRITE_PARTITIONS}, dt) */ * FROM (
       SELECT
         i.order_item_id, i.order_id, i.item_id, i.item_name, i.spec_name,
         i.quantity, i.unit_price, i.subtotal,
@@ -592,6 +600,7 @@ object DwdBuildJob {
       FROM ${c.o("order_items")} i
       JOIN ${c.t("dwd_order")} o ON i.order_id = o.order_id
       WHERE ${c.dtRange("o")}
+      ) __dt_write
     """)
     report(c, "dwd_order_item", -1L)
   }
@@ -606,6 +615,7 @@ object DwdBuildJob {
     SparkSupport.ensureTable(c.spark, ddlReview(c.dwdDb), c.t("dwd_review"), REVIEW_COLS)
     c.spark.sql(s"""
       INSERT OVERWRITE TABLE ${c.t("dwd_review")} PARTITION (dt)
+      SELECT /*+ REPARTITION(${SparkSupport.WRITE_PARTITIONS}, dt) */ * FROM (
       SELECT
         review_id, order_id, user_id, restaurant_id, rating, review_text,
         review_time, reply_text, reply_time,
@@ -615,6 +625,7 @@ object DwdBuildJob {
         to_date(review_time)            AS dt
       FROM ${c.o("reviews")}
       WHERE ${c.dayRange("review_time")}
+      ) __dt_write
     """)
     val src = c.spark.sql(s"SELECT COUNT(*) FROM ${c.o("reviews")} WHERE ${c.dayRange("review_time")}").collect()(0).getLong(0)
     c.inputRows += src
@@ -635,6 +646,7 @@ object DwdBuildJob {
     // 很容易把分母写错（拿点击数当分母是这份数据上最常见的错误）。
     c.spark.sql(s"""
       INSERT OVERWRITE TABLE ${c.t("dwd_ad_event")} PARTITION (dt)
+      SELECT /*+ REPARTITION(${SparkSupport.WRITE_PARTITIONS}, dt) */ * FROM (
       SELECT
         impression_id, impression_id, ad_id, campaign_id, advertiser_id,
         user_id, device_id, session_id, placement, city, district, device_type,
@@ -655,6 +667,7 @@ object DwdBuildJob {
         to_date(click_time) AS dt
       FROM ${c.o("ad_clicks")}
       WHERE ${c.dayRange("click_time")}
+      ) __dt_write
     """)
     val src = c.spark.sql(s"""
       SELECT (SELECT COUNT(*) FROM ${c.o("ad_impressions")} WHERE ${c.dayRange("impression_time")})
@@ -723,7 +736,9 @@ object DwdBuildJob {
     SparkSupport.ensureTable(s, ddlFunnel(c.dwdDb), c.t("dwd_funnel_step"), FUNNEL_COLS)
     s.sql(s"""
       INSERT OVERWRITE TABLE ${c.t("dwd_funnel_step")} PARTITION (dt)
-      SELECT ${FUNNEL_COLS.map(x => s"`$x`").mkString(", ")} FROM __funnel
+      SELECT /*+ REPARTITION(${SparkSupport.WRITE_PARTITIONS}, dt) */ * FROM (
+        SELECT ${FUNNEL_COLS.map(x => s"`$x`").mkString(", ")} FROM __funnel
+      ) __dt_write
     """)
 
     val n = s.sql(s"SELECT COUNT(*) FROM ${c.t("dwd_funnel_step")} WHERE ${c.dtRange("")}").collect()(0).getLong(0)

@@ -147,7 +147,9 @@ object DwsBuildJob {
   private def writePartitioned(c: Ctx, table: String, ddl: String, cols: Seq[String],
                                selectSql: String): Unit = {
     SparkSupport.ensureTable(c.spark, ddl, c.out(table), cols :+ "dt")
-    c.spark.sql(s"INSERT OVERWRITE TABLE ${c.out(table)} PARTITION (dt) $selectSql")
+    // 按 dt 重分区再写（不重分区时每个 task 为每个 dt 各开一个文件，commit 逐个
+    // copy/delete；见 SparkSupport.insertOverwritePartitioned）。
+    SparkSupport.insertOverwritePartitioned(c.spark, c.out(table), selectSql)
     val n = countOf(c, s"SELECT COUNT(*) FROM ${c.out(table)} WHERE ${c.dtRange("")}")
     c.outputRows += n
     println(s"[DwsBuildJob]   ${c.out(table)} $n 行（${c.dtFrom} .. ${c.dtTo}，列 ${cols.length}）")

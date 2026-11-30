@@ -170,7 +170,9 @@ object AdsBuildJob {
     val full = c.adsT(table)
     SparkSupport.ensureTable(c.spark, ddl, full, cols :+ "dt")
     val sel = (cols :+ "dt").map(x => s"`$x`").mkString(", ")
-    c.spark.sql(s"INSERT OVERWRITE TABLE $full PARTITION (dt) SELECT $sel FROM $view")
+    // 按 dt 重分区再写（不重分区时每个 task 为每个 dt 各开一个文件，commit 逐个
+    // copy/delete；见 SparkSupport.insertOverwritePartitioned）。
+    SparkSupport.insertOverwritePartitioned(c.spark, full, s"SELECT $sel FROM $view")
     val n = c.spark.sql(s"SELECT COUNT(*) FROM $full WHERE ${c.dtRange("")}").collect()(0).getLong(0)
     c.outputRows += n
     println(s"[AdsBuildJob]   $full $n 行（列 ${cols.length + 1}）")
