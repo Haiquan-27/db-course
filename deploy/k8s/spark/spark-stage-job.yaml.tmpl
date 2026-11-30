@@ -240,12 +240,16 @@ spec:
               valueFrom: { secretKeyRef: { name: db-course-secrets, key: s3-access-key } }
             - name: S3_SECRET_KEY
               valueFrom: { secretKeyRef: { name: db-course-secrets, key: s3-secret-key } }
-          command: ["sh", "-c", "/opt/fetch-jars.sh"]
+          command: ["sh", "-c", "/fetchjars/fetch-jars.sh"]
           volumeMounts:
             - name: s3-jars
               mountPath: /s3jars
+            # ⚠️ 不能挂 /opt：apache/hadoop 镜像的 HADOOP_HOME 就是 /opt/hadoop，
+            # 挂一个只读的 ConfigMap 到 /opt 会把它整个盖掉 —— 容器**建都建不起来**
+            # （runc: mkdir /opt/hadoop: read-only file system），就算建起来脚本里的
+            # `hadoop` CLI 也没了。换个与镜像不冲突的目录。
             - name: fetchjars
-              mountPath: /opt
+              mountPath: /fetchjars
         - name: spark-dist
           image: apache/hadoop:3.3.6
           command: ["sh", "-c", "set -e; export HADOOP_CLASSPATH=/opt/hadoop/share/hadoop/tools/lib/*; hadoop --config /tmp/s3conf fs -copyToLocal -f s3a://db-course/spark/spark-3.5.9-bin-hadoop3-scala2.13.tgz /tmp/dist.tgz && tar -xzf /tmp/dist.tgz -C /opt/sparkdist && rm -f /tmp/dist.tgz"]

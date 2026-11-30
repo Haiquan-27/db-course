@@ -127,12 +127,14 @@ data:
               valueFrom: { secretKeyRef: { name: db-course-secrets, key: s3-access-key } }
             - name: S3_SECRET_KEY
               valueFrom: { secretKeyRef: { name: db-course-secrets, key: s3-secret-key } }
-          command: ["sh", "-c", "/opt/fetch-jars.sh"]
+          command: ["sh", "-c", "/fetchjars/fetch-jars.sh"]
           volumeMounts:
             - name: s3-jars
               mountPath: /s3jars
+            # 同 spark-stage-job.yaml.tmpl：**别挂 /opt**（镜像的 HADOOP_HOME 是
+            # /opt/hadoop，只读 ConfigMap 盖上去会让容器创建直接失败）。
             - name: fetchjars
-              mountPath: /opt
+              mountPath: /fetchjars
       containers:
         - name: spark-kubernetes-executor
           # Spark 会把 args 设成 ["executor"]，entrypoint.sh 靠 $1 分发；用
