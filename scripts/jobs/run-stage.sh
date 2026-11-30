@@ -260,9 +260,37 @@ echo "=============================================================="
 # 用 --cascade=foreground 等 pod 真的没了再返回：background 删除会留下正在跑的
 # driver pod，它会继续持有 executor 并往同一个数据集/表里写 —— 新老两个作业同时
 # 写同一批 dt 分区，结果不可预期。
+#
+# ⚠️ foreground 删除要把 job 挂上 foregroundDeletion finalizer，由 kube 的 GC
+# controller 删完 dependents 再摘掉它。这个集群的 GC 会积压：实测 2026-11-30
+# 连删三个已完成的 Job 都卡住 10+ 分钟（job.batch ... deleted 已经打印，对象却
+# 还在，`deletionTimestamp` 挂着 finalizer）。所以这里加一个兜底：等 75 秒还没
+# 返回、且确实**没有残留 pod**（说明 dependents 已经清干净，只是 finalizer 没
+# 被摘），就手动清 finalizer 解卡。有残留 pod 时不动 —— 那种时候摘掉 finalizer
+# 会让旧 driver 变成孤儿继续写表，正是上面那段要防的事。
 if $KCTL get job "$JOB_NAME" -n "$NS" >/dev/null 2>&1; then
   echo "→ 删除已存在的 Job $JOB_NAME（等 pod 真正退出）"
-  $KCTL delete job "$JOB_NAME" -n "$NS" --cascade=foreground --ignore-not-found
+  $KCTL delete job "$JOB_NAME" -n "$NS" --cascade=foreground --ignore-not-found &
+  del_pid=$!
+  for _ in $(seq 1 15); do
+    kill -0 "$del_pid" 2>/dev/null || break
+    sleep 5
+  done
+  if kill -0 "$del_pid" 2>/dev/null; then
+    # 只把 Running/Pending（含 Terminating）算作"还没退出"；Completed/Error 的 pod
+    # 已经不会再写任何东西，它们清不掉同样是 GC 积压，不该挡住解卡。
+    left=$($KCTL get pods -n "$NS" -l "job-name=$JOB_NAME" \
+             -o jsonpath='{range .items[*]}{.status.phase}{"\n"}{end}' 2>/dev/null \
+           | grep -cE '^(Running|Pending)$' || true)
+    if [ "${left:-0}" = "0" ]; then
+      echo "→ foreground 删除卡在 GC finalizer（无残留 pod），手动清 finalizer 解卡"
+      $KCTL patch job "$JOB_NAME" -n "$NS" --type=merge \
+        -p '{"metadata":{"finalizers":null}}' >/dev/null
+    else
+      echo "→ foreground 删除仍在等 $left 个残留 pod 退出（不动 finalizer）"
+    fi
+    wait "$del_pid" 2>/dev/null || true
+  fi
 fi
 
 printf '%s' "$rendered" | $KCTL apply -f - -n "$NS"
