@@ -158,11 +158,21 @@ data:
               value: /s3jars/*
             - name: HADOOP_CLASSPATH
               value: /s3jars/*
-          # 显式 resources（requests 会被 Spark 按 executor memory 覆盖，这里主要是
-          # 给 **limits**）：模板不写 limits 时 advisor-bbt 的 LimitRange 会注入默认
-          # memory 4Gi —— 正好等于 executor 堆 4g，堆外/网络/序列化一涨就被 OOMKilled
-          # （实测 exec-1/exec-7 反复被杀，每挂一次 Spark 就整段重读输入，作业永远跑不完）。
-          # 比值还必须守住 LimitRange 的 maxLimitRequestRatio（memory ≤ 4、cpu ≤ 16）。
+          # ⚠️ 这里的 resources **对 executor 无效**：Spark 建 executor pod 时会把
+          # 这个容器的 resources 整个覆盖成 `spark.executor.memory + memoryOverhead`
+          # ——requests 和 limits 都写成同一个值（实测：EXEC_MEM=8g / overhead=2g
+          # 的 pod 实际是 requests=limits=10Gi，模板里写 16Gi 也不生效）。
+          # 所以"executor 能用到多少内存"的唯一旋钮是 run-stage.sh 的
+          # EXEC_MEM + EXEC_OVERHEAD，不是这里；本段留着只作兜底（万一哪天 Spark
+          # 不再覆盖，也有个非 4Gi 的默认，免得被 LimitRange 的 4Gi 默认卡死）。
+          # 比值必须守住 LimitRange 的 maxLimitRequestRatio（memory ≤ 4、cpu ≤ 16）。
+          #
+          # 2026-11-30 的教训：装 ad_impressions（11.6 亿行）时 executor 反复 exit 137 /
+          # OOMKilled，我先把这里的 limits 从 16Gi 改成 24Gi —— 白改，因为实际容器
+          # 一直是 10Gi（8g 堆 + 2g overhead 默认）。堆外那一层（S3A disk buffer、
+          # ORC 写入的列式/编码缓冲、shuffle 读的 direct buffer）只有 2g 可用的结果，
+          # 就是写盘 stage 开跑一分钟后被杀。修法见 run-stage.sh：给每个 stage 显式的
+          # EXEC_OVERHEAD。下游的 NoSuchUpload / missing shuffle output 都是次生现象。
           resources:
             requests:
               cpu: "4"

@@ -317,14 +317,17 @@ spec:
             # 8 个 executor × 4 core = 32 并行槽位。别按小规模跑通的数字无脑调大：
             # 命名空间 LimitRange 的默认 limits 是 cpu=2 / memory=4Gi，Spark 只设
             # requests，一旦 --executor-cores>2 或 memory>4g，建 executor pod 就会
-            # 422 "requests cpu 4 > limit 2"。executor 的 limits 由 pod 模板显式给出
-            # （见 spark-batch-common.yaml），这里改 cores/mem 时要对得上。
+            # 422 "requests cpu 4 > limit 2"。executor pod 容器的 resources 由 Spark
+            # 自己写成 EXEC_MEM+EXEC_OVERHEAD（模板里的 limits 会被覆盖，见
+            # spark-batch-common.yaml），所以"给多少内存"只取决于这两个值。
             - name: EXEC_INSTANCES
               value: "__EXEC_INSTANCES__"
             - name: EXEC_CORES
               value: "__EXEC_CORES__"
             - name: EXEC_MEM
               value: "__EXEC_MEM__"
+            - name: EXEC_OVERHEAD
+              value: "__EXEC_OVERHEAD__"
             - name: DRIVER_MEM
               value: "__DRIVER_MEM__"
             - name: S3_ACCESS_KEY

@@ -103,15 +103,22 @@ DT_TO="$(norm_dt "$DT_TO")"
 #   ads-build       —— 从 dws/dwd 出 9 张小表，轻。
 #   ads-to-mysql    —— 只搬数据，driver 单核也够；给 2 executor 是给 JDBC 写入并行度。
 #
-# ⚠️ 改 EXEC_CORES / EXEC_MEM 时，必须对得上 pod 模板里 executor 容器的 limits
-#    （cpu 4 / memory 16Gi，见 spark-batch-common.yaml），否则要么建不出 pod
-#    （requests > limits），要么一跑就 OOMKilled。driver 的 requests/limits 走
-#    下面的 DRIVER_*，受 LimitRange 的 memory 比值 ≤ 4 约束。
+# ⚠️ executor 最多能用多少内存 = **EXEC_MEM + EXEC_OVERHEAD** 这一个和，别的都不是旋钮。
+#    Spark 建 executor pod 时会把 pod 模板里那个容器的 resources 整个覆盖成
+#    heap+overhead（requests 和 limits 都写同一个值），所以模板里写多少都不生效，
+#    LimitRange 的比值约束也就不适用（恒为 1）。堆外（S3A 的 disk buffer、ORC 写入的
+#    列式/编码缓冲、shuffle 读的 direct buffer）只有 EXEC_OVERHEAD 这么多。
+#    默认 overhead 是 max(384Mi, 0.1×heap)，8g 堆只剩 0.9g 给堆外 —— 写大表必被杀
+#    （2026-11-30 装 ad_impressions 时实测：容器 10Gi，写盘 stage 开跑一分钟就 exit 137）。
+#    driver 的 requests/limits 走下面的 DRIVER_*，仍受 LimitRange 的 memory 比值 ≤ 4 约束。
 case "$STAGE" in
   dataset-to-ods)
     JOB_CLASS=com.db.course.spark.DatasetToOdsJob
     DEADLINE=43200
-    EXEC_INSTANCES=10; EXEC_CORES=4; EXEC_MEM=8g; DRIVER_MEM=8g
+    # overhead 12g：写 11.6 亿行、52 个 256MB 文件时，4 个并发 task 的堆外
+    # （S3A disk buffer + ORC 编码 + shuffle direct buffer）实测超过 2g（默认值）就被
+    # 容器 OOMKilled。堆 8g 不动，堆外给到 12g ⇒ 容器 20Gi。
+    EXEC_INSTANCES=10; EXEC_CORES=4; EXEC_MEM=8g; EXEC_OVERHEAD=12g; DRIVER_MEM=8g
     DRIVER_REQ_CPU=4; DRIVER_REQ_MEM=6Gi; DRIVER_LIM_MEM=12Gi
     DATASET_PVC=1; S3A_COMMITTER=magic; PACKAGES=""
     ARGS="--dataset-root /data --target-file-mb 256"
@@ -126,7 +133,7 @@ case "$STAGE" in
   id-map)
     JOB_CLASS=com.db.course.spark.IdMapBuildJob
     DEADLINE=10800
-    EXEC_INSTANCES=8; EXEC_CORES=4; EXEC_MEM=8g; DRIVER_MEM=8g
+    EXEC_INSTANCES=8; EXEC_CORES=4; EXEC_MEM=8g; EXEC_OVERHEAD=6g; DRIVER_MEM=8g
     DRIVER_REQ_CPU=4; DRIVER_REQ_MEM=6Gi; DRIVER_LIM_MEM=12Gi
     DATASET_PVC=0; S3A_COMMITTER=magic; PACKAGES=""
     ARGS="@DT@ --ods-db ods --dwd-db dwd --hbase-zk-quorum hbase-master-svc:2181"
@@ -136,7 +143,7 @@ case "$STAGE" in
   dim-to-hbase)
     JOB_CLASS=com.db.course.spark.DimToHBaseJob
     DEADLINE=7200
-    EXEC_INSTANCES=4; EXEC_CORES=2; EXEC_MEM=4g; DRIVER_MEM=4g
+    EXEC_INSTANCES=4; EXEC_CORES=2; EXEC_MEM=4g; EXEC_OVERHEAD=2g; DRIVER_MEM=4g
     DRIVER_REQ_CPU=2; DRIVER_REQ_MEM=4Gi; DRIVER_LIM_MEM=8Gi
     DATASET_PVC=0; S3A_COMMITTER=""; PACKAGES=""
     ARGS="--ods-db ods --hbase-zk-quorum hbase-master-svc:2181"
@@ -144,7 +151,7 @@ case "$STAGE" in
   dwd-build)
     JOB_CLASS=com.db.course.spark.DwdBuildJob
     DEADLINE=21600
-    EXEC_INSTANCES=12; EXEC_CORES=4; EXEC_MEM=8g; DRIVER_MEM=8g
+    EXEC_INSTANCES=12; EXEC_CORES=4; EXEC_MEM=8g; EXEC_OVERHEAD=8g; DRIVER_MEM=8g
     DRIVER_REQ_CPU=4; DRIVER_REQ_MEM=6Gi; DRIVER_LIM_MEM=12Gi
     DATASET_PVC=0; S3A_COMMITTER=magic; PACKAGES=""
     ARGS="@DT@ --ods-db ods --dwd-db dwd"
@@ -152,7 +159,7 @@ case "$STAGE" in
   dws-build)
     JOB_CLASS=com.db.course.spark.DwsBuildJob
     DEADLINE=14400
-    EXEC_INSTANCES=10; EXEC_CORES=4; EXEC_MEM=8g; DRIVER_MEM=8g
+    EXEC_INSTANCES=10; EXEC_CORES=4; EXEC_MEM=8g; EXEC_OVERHEAD=6g; DRIVER_MEM=8g
     DRIVER_REQ_CPU=4; DRIVER_REQ_MEM=6Gi; DRIVER_LIM_MEM=12Gi
     DATASET_PVC=0; S3A_COMMITTER=magic; PACKAGES=""
     ARGS="@DT@ --dwd-db dwd --dws-db dws"
@@ -160,7 +167,7 @@ case "$STAGE" in
   ads-build)
     JOB_CLASS=com.db.course.spark.AdsBuildJob
     DEADLINE=10800
-    EXEC_INSTANCES=8; EXEC_CORES=4; EXEC_MEM=8g; DRIVER_MEM=8g
+    EXEC_INSTANCES=8; EXEC_CORES=4; EXEC_MEM=8g; EXEC_OVERHEAD=4g; DRIVER_MEM=8g
     DRIVER_REQ_CPU=4; DRIVER_REQ_MEM=6Gi; DRIVER_LIM_MEM=12Gi
     DATASET_PVC=0; S3A_COMMITTER=magic; PACKAGES=""
     ARGS="@DT@ --dws-db dws --dwd-db dwd --ads-db ads"
@@ -168,7 +175,7 @@ case "$STAGE" in
   ads-to-mysql)
     JOB_CLASS=com.db.course.spark.AdsToMySQLJob
     DEADLINE=3600
-    EXEC_INSTANCES=2; EXEC_CORES=2; EXEC_MEM=4g; DRIVER_MEM=4g
+    EXEC_INSTANCES=2; EXEC_CORES=2; EXEC_MEM=4g; EXEC_OVERHEAD=2g; DRIVER_MEM=4g
     DRIVER_REQ_CPU=2; DRIVER_REQ_MEM=4Gi; DRIVER_LIM_MEM=8Gi
     DATASET_PVC=0; S3A_COMMITTER=""; PACKAGES=""
     ARGS="@DT@ --ads-db ads --mysql-url jdbc:mysql://mysql-svc:3306/db_course_analytics?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC --mysql-user root --mysql-password root"
@@ -219,6 +226,7 @@ rendered="$(sed \
   -e "s|__EXEC_INSTANCES__|$(subst "$EXEC_INSTANCES")|g" \
   -e "s|__EXEC_CORES__|$(subst "$EXEC_CORES")|g" \
   -e "s|__EXEC_MEM__|$(subst "$EXEC_MEM")|g" \
+  -e "s|__EXEC_OVERHEAD__|$(subst "$EXEC_OVERHEAD")|g" \
   -e "s|__DRIVER_MEM__|$(subst "$DRIVER_MEM")|g" \
   -e "s|__DRIVER_REQ_CPU__|$(subst "$DRIVER_REQ_CPU")|g" \
   -e "s|__DRIVER_REQ_MEM__|$(subst "$DRIVER_REQ_MEM")|g" \
