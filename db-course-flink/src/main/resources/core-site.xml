@@ -2,8 +2,8 @@
 <?xml-stylesheet type="text/xsl" href="configuration.xsl"?>
 <!--
   ===========================================================================
-  这个文件只有一个职责：把 HBase 客户端用到的 hadoop.security.group.mapping
-  指到本 jar 内的 **shaded** 实现。
+  这个文件的职责：把 HBase 客户端用到的 hadoop.security.* 类名属性
+  指到本 jar 内的 **shaded** 实现（group.mapping + resolver.impl）。
   ===========================================================================
   背景：db-course-flink 的 shade 插件把 org.apache.hadoop.* 重定位成
   shaded.org.apache.hadoop.*（见 pom 的 relocation）。HBase 的 UserProvider
@@ -24,10 +24,25 @@
 
   ShellBased 而不是 JniBased：容器里没有 hadoop 的原生库，Shell 版只 fork 一次
   组命令，不需要 libhadoop。
+
+  第二条 hadoop.security.resolver.impl 是同一个病：
+  core-default.xml 里它的默认值也是 unshaded 的
+  org.apache.hadoop.net.DNSDomainNameResolver（字符串，不会被 shade 重写）。
+  SecurityUtil 的静态块启动时会用**它自己 new 的 Configuration** 去
+  conf.getClass(这个键, ...) 解析解析器类，名字解析不到 shaded 包就
+  ExceptionInInitializerError：
+    ExceptionInInitializerError → RuntimeException:
+      ClassNotFoundException: Class org.apache.hadoop.net.DNSDomainNameResolver not found
+  之后再取 UGI 就是 "Could not initialize class SecurityUtil"。
+  显式把它改成 shaded 的类名即可。
 -->
 <configuration>
   <property>
     <name>hadoop.security.group.mapping</name>
     <value>shaded.org.apache.hadoop.security.ShellBasedUnixGroupsMapping</value>
+  </property>
+  <property>
+    <name>hadoop.security.resolver.impl</name>
+    <value>shaded.org.apache.hadoop.net.DNSDomainNameResolver</value>
   </property>
 </configuration>
