@@ -121,9 +121,9 @@ public class DimEnrichmentFunction extends RichMapFunction<TrackEvent, TrackEven
         // 反射加载 hadoop.security.group.mapping，字符串不会被重定位改写，于是拿到
         // Flink 镜像里 unshaded 的 hadoop-common 类 —— 它不实现 shaded 的
         // GroupMappingServiceProvider，启动即 ExceptionInInitializerError。
-        // 真正生效的修复在本模块的 src/main/resources/core-site.xml（UserProvider
-        // 用它自己新建的 Configuration，调用方的 hconf.set 它看不见）；这里保留
-        // 同一份键值只为让"连接用的配置"自身也自洽。
+        // 真正生效的修复在本模块的 src/main/resources/core-site.xml 与 hbase-site.xml
+        // （SecurityUtil/UserProvider 用的都是它们自己新建的 Configuration，
+        // 调用方的 hconf.set 它们看不见）；这里保留同一份键值只为让"连接用的配置"自身也自洽。
         hconf.set("hadoop.security.group.mapping",
                 "shaded.org.apache.hadoop.security.ShellBasedUnixGroupsMapping");
         // 只读点查：重试次数压低，免得 HBase 抖动时把整个算子链拖住。
