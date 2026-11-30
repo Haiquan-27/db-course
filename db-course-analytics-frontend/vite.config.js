@@ -6,11 +6,7 @@ export default defineConfig({
   server: {
     port: 5174,
     proxy: {
-      '/dining-api': {
-        target: 'http://localhost:8080',
-        changeOrigin: true,
-        rewrite: (path) => path.replace(/^\/dining-api/, '')
-      },
+      // 只代理 analytics-api 一个后端：点餐系统与素材服务已整体删除。
       '/api': {
         target: 'http://localhost:8081',
         changeOrigin: true

@@ -1,0 +1,111 @@
+<template>
+  <el-card shadow="never" class="chart-panel" :body-style="{ padding: '16px 18px 8px' }">
+    <template #header>
+      <div class="panel-head">
+        <div class="panel-title-wrap">
+          <span class="panel-title">{{ title }}</span>
+          <span v-if="subtitle" class="panel-subtitle">{{ subtitle }}</span>
+        </div>
+        <div class="panel-extra">
+          <slot name="extra" />
+        </div>
+      </div>
+    </template>
+
+    <el-alert
+      v-if="error"
+      type="error"
+      :closable="false"
+      show-icon
+      :title="error"
+      class="panel-alert"
+    />
+    <el-alert
+      v-else-if="note"
+      type="info"
+      :closable="false"
+      show-icon
+      :title="note"
+      class="panel-alert"
+    />
+
+    <div v-loading="loading" :style="{ height: height + 'px' }">
+      <VChart
+        v-if="!error"
+        :option="chartOption"
+        :style="{ height: height + 'px', width: '100%' }"
+        autoresize
+      />
+    </div>
+
+    <div v-if="$slots.footer" class="panel-footer">
+      <slot name="footer" />
+    </div>
+  </el-card>
+</template>
+
+<script setup>
+import { computed } from 'vue'
+import { emptyOption } from '../utils/charts'
+
+/**
+ * 图表卡片：标题 + 加载态 + 错误/提示 + 图表，四处都在用的同一套外壳。
+ *
+ * 特意把 error 与 note 分开：error 是"这次请求失败了"，note 是"请求成功了但
+ * 这件事本身有话说"（例如实时层还没有数据 —— 那不是故障，是回放器没起）。
+ * 混成一个的话，教学时没法区分"链路断了"和"这一层本来就没开"。
+ */
+const props = defineProps({
+  title: { type: String, required: true },
+  subtitle: { type: String, default: '' },
+  option: { type: Object, default: null },
+  loading: { type: Boolean, default: false },
+  error: { type: String, default: '' },
+  note: { type: String, default: '' },
+  height: { type: Number, default: 320 },
+  /** 数据为空时的占位文案。 */
+  emptyText: { type: String, default: '当前区间没有数据' }
+})
+
+const chartOption = computed(() => props.option || emptyOption(props.emptyText))
+</script>
+
+<style scoped>
+.chart-panel {
+  border-radius: 10px;
+  border: 1px solid #EBEEF5;
+}
+.panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.panel-title-wrap {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  min-width: 0;
+}
+.panel-title {
+  font-size: 15px;
+  font-weight: 600;
+  color: #303133;
+}
+.panel-subtitle {
+  font-size: 12px;
+  color: #909399;
+}
+.panel-extra {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+.panel-alert {
+  margin-bottom: 8px;
+}
+.panel-footer {
+  padding: 4px 0 8px;
+}
+</style>
