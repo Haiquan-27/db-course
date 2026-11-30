@@ -1,0 +1,255 @@
+#!/bin/bash
+# =============================================================================
+# 跑一个 Spark stage：填参 → apply Job → 跟日志 → 报结果
+# =============================================================================
+#   bash scripts/jobs/run-stage.sh <stage> [--dt-from D] [--dt-to D] [--dry-run] \
+#                                 [--no-wait] [-- ARGS...]
+#
+#   bash scripts/jobs/run-stage.sh dwd-build --dt-from today-30 --dt-to today-1
+#   bash scripts/jobs/run-stage.sh dataset-to-ods --dt-from 2025-11-26 --dt-to 2026-11-25
+#   bash scripts/jobs/run-stage.sh ads-to-mysql --dry-run          # 只看会写什么
+#   bash scripts/jobs/run-stage.sh ads-build --extra '--tables ads_overview_daily'
+#
+# ---------------------------------------------------------------------------
+# 这张表就是"哪个作业吃什么参数、给多少资源"的全部
+# ---------------------------------------------------------------------------
+# 底座（pod spec 的 95%）在 deploy/k8s/spark/spark-stage-job.yaml.tmpl 里，只有这一份。
+# 这里只放每个 stage **真正不同**的东西。新增一个 stage = 在 STAGES 里加一行 + 一条 case。
+#
+# 日期写法（三个都认）：today / today-N / yyyyMMdd / yyyy-MM-dd。
+# 默认窗口是 [yesterday, yesterday] —— 整条链路的目标时效是 T+1，所以"跑今天的作业"
+# 默认指的是"处理昨天这一天的数据"。
+#
+# ---------------------------------------------------------------------------
+# 为什么不用 envsubst
+# ---------------------------------------------------------------------------
+# envsubst 认 ${...}，而这个模板里要填的位置同时也是 YAML/bash 会看到的东西 ——
+# 用 __XXX__ 这种不会和任何语言撞车的标记更安全，替换用 sed 时把
+# `\`、`&`、`|` 三个字符转义即可（`&` 在替换串里是"整个匹配"，JDBC URL 里到处都是）。
+# =============================================================================
+set -euo pipefail
+
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+TEMPLATE="$REPO_ROOT/deploy/k8s/spark/spark-stage-job.yaml.tmpl"
+NS="${NS:-advisor-bbt}"
+KCTL="${KCTL:-kubectl}"
+
+usage() { sed -n '2,20p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 1; }
+[ $# -ge 1 ] || usage
+STAGE="$1"; shift
+
+DT_FROM="today-1"; DT_TO="today-1"
+DRY_RUN="0"; WAIT="1"; EXTRA=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --dt-from) DT_FROM="$2"; shift 2 ;;
+    --dt-to)   DT_TO="$2";   shift 2 ;;
+    --dry-run) DRY_RUN="1";  shift ;;
+    --no-wait) WAIT="0";     shift ;;
+    --extra)   EXTRA="$2";   shift 2 ;;
+    --ns)      NS="$2";      shift 2 ;;
+    -h|--help) usage ;;
+    *) echo "未知参数: $1" >&2; usage ;;
+  esac
+done
+
+# today / today-N / yyyyMMdd / yyyy-MM-dd → yyyy-MM-dd（脚本和作业都按带横线的形式说话，
+# 因为 Hive 的 dt 分区、Spark 的 to_date() 都认它，而 yyyyMMdd 只在老脚本里出现过）
+#
+# 这个脚本跑在**运维自己的机器**上（不是 pod 里），所以日期换算必须同时兼容
+# GNU date（Linux）和 BSD date（macOS 的 `date` 没有 -d，只有 -v）—— 上一版
+# run-batch.sh 跑在 pod 里可以无脑用 `date -d`，这份不行。写错的表现是脚本第一行就
+# `date: illegal option -- d` 然后带着空日期继续往下跑。
+dt_shift() {  # dt_shift <yyyy-MM-dd> <±N> 天
+  if date -u -d "$1 $2 day" +%Y-%m-%d >/dev/null 2>&1; then
+    date -u -d "$1 $2 day" +%Y-%m-%d
+  else
+    date -u -j -f %Y-%m-%d -v"$2"d "$1" +%Y-%m-%d
+  fi
+}
+norm_dt() {
+  local v="$1"
+  case "$v" in
+    today)   date -u +%Y-%m-%d ;;
+    today-*) dt_shift "$(date -u +%Y-%m-%d)" "-${v#today-}" ;;
+    [0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9])
+             printf '%s-%s-%s\n' "${v:0:4}" "${v:4:2}" "${v:6:2}" ;;
+    *)       printf '%s\n' "$v" ;;
+  esac
+}
+DT_FROM="$(norm_dt "$DT_FROM")"
+DT_TO="$(norm_dt "$DT_TO")"
+
+# ---------------------------------------------------------------------------
+# stage 表
+# ---------------------------------------------------------------------------
+# 字段：JOB_CLASS / ARGS / DEADLINE / 资源 /
+#       PACKAGES（空=不需要 --packages 现拉）/ S3A_COMMITTER / DATASET_PVC
+#
+# 资源规格的取值理由（都是实测出来的，不是拍的）：
+#   dataset-to-ods  —— 全量 71GB。executor 多给（重写文件是纯 I/O），deadline 12h
+#                      （写 8629 个文件的 commit 在 rustfs 上慢一个量级）。
+#   dim-to-hbase    —— 写 HBase 是逐行 Put，瓶颈在 region server，executor 给少一点
+#                      免得把 HBase 打爆；维表本身只有 144 万行。
+#   dwd-build       —— 17 亿行事件去重，整条链上最重的一步。12 executor × 4 core。
+#   dws-build       —— 聚合，读 dwd 全量、写结果很小。
+#   ads-build       —— 从 dws/dwd 出 9 张小表，轻。
+#   ads-to-mysql    —— 只搬数据，driver 单核也够；给 2 executor 是给 JDBC 写入并行度。
+#
+# ⚠️ 改 EXEC_CORES / EXEC_MEM 时，必须对得上 pod 模板里 executor 容器的 limits
+#    （cpu 4 / memory 16Gi，见 spark-batch-common.yaml），否则要么建不出 pod
+#    （requests > limits），要么一跑就 OOMKilled。driver 的 requests/limits 走
+#    下面的 DRIVER_*，受 LimitRange 的 memory 比值 ≤ 4 约束。
+case "$STAGE" in
+  dataset-to-ods)
+    JOB_CLASS=com.db.course.spark.DatasetToOdsJob
+    DEADLINE=43200
+    EXEC_INSTANCES=10; EXEC_CORES=4; EXEC_MEM=8g; DRIVER_MEM=8g
+    DRIVER_REQ_CPU=4; DRIVER_REQ_MEM=6Gi; DRIVER_LIM_MEM=12Gi
+    DATASET_PVC=1; S3A_COMMITTER=magic; PACKAGES=""
+    ARGS="--dataset-root /data --target-file-mb 256"
+    # dt 窗口只对 events（唯一的分区表）有意义；不显式给就整份装。
+    ;;
+  dim-to-hbase)
+    JOB_CLASS=com.db.course.spark.DimToHBaseJob
+    DEADLINE=7200
+    EXEC_INSTANCES=4; EXEC_CORES=2; EXEC_MEM=4g; DRIVER_MEM=4g
+    DRIVER_REQ_CPU=2; DRIVER_REQ_MEM=4Gi; DRIVER_LIM_MEM=8Gi
+    DATASET_PVC=0; S3A_COMMITTER=""; PACKAGES=""
+    ARGS="--ods-db ods --hbase-zk-quorum hbase-master-svc:2181"
+    ;;
+  dwd-build)
+    JOB_CLASS=com.db.course.spark.DwdBuildJob
+    DEADLINE=21600
+    EXEC_INSTANCES=12; EXEC_CORES=4; EXEC_MEM=8g; DRIVER_MEM=8g
+    DRIVER_REQ_CPU=4; DRIVER_REQ_MEM=6Gi; DRIVER_LIM_MEM=12Gi
+    DATASET_PVC=0; S3A_COMMITTER=magic; PACKAGES=""
+    ARGS="@DT@ --ods-db ods --dwd-db dwd"
+    ;;
+  dws-build)
+    JOB_CLASS=com.db.course.spark.DwsBuildJob
+    DEADLINE=14400
+    EXEC_INSTANCES=10; EXEC_CORES=4; EXEC_MEM=8g; DRIVER_MEM=8g
+    DRIVER_REQ_CPU=4; DRIVER_REQ_MEM=6Gi; DRIVER_LIM_MEM=12Gi
+    DATASET_PVC=0; S3A_COMMITTER=magic; PACKAGES=""
+    ARGS="@DT@ --dwd-db dwd --dws-db dws"
+    ;;
+  ads-build)
+    JOB_CLASS=com.db.course.spark.AdsBuildJob
+    DEADLINE=10800
+    EXEC_INSTANCES=8; EXEC_CORES=4; EXEC_MEM=8g; DRIVER_MEM=8g
+    DRIVER_REQ_CPU=4; DRIVER_REQ_MEM=6Gi; DRIVER_LIM_MEM=12Gi
+    DATASET_PVC=0; S3A_COMMITTER=magic; PACKAGES=""
+    ARGS="@DT@ --dws-db dws --dwd-db dwd --ads-db ads"
+    ;;
+  ads-to-mysql)
+    JOB_CLASS=com.db.course.spark.AdsToMySQLJob
+    DEADLINE=3600
+    EXEC_INSTANCES=2; EXEC_CORES=2; EXEC_MEM=4g; DRIVER_MEM=4g
+    DRIVER_REQ_CPU=2; DRIVER_REQ_MEM=4Gi; DRIVER_LIM_MEM=8Gi
+    DATASET_PVC=0; S3A_COMMITTER=""; PACKAGES=""
+    ARGS="@DT@ --ads-db ads --mysql-url jdbc:mysql://mysql-svc:3306/db_course_analytics?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC --mysql-user root --mysql-password root"
+    ;;
+  *) echo "未知 stage: $STAGE" >&2; usage ;;
+esac
+
+# @DT@ 展开成 --dt-from/--dt-to；作业只认区间，不认单日。
+ARGS="${ARGS//@DT@/--dt-from $DT_FROM --dt-to $DT_TO}"
+# 写成 if 而不是 `[ -n "$EXTRA" ] && ARGS=…`：后者在 set -e 下虽然因为
+# "&& 列表里非末位的命令"这一条豁免不会让脚本退出，但读的人每次都要停下来想一遍
+# 它到底会不会退出 —— 这种需要想的地方就是将来出错的地方。
+if [ -n "$EXTRA" ]; then ARGS="$ARGS $EXTRA"; fi
+if [ "$DRY_RUN" = "1" ]; then ARGS="$ARGS --dry-run"; fi
+
+JOB_NAME="spark-$(printf '%s' "$STAGE" | tr '_' '-')"
+
+# ---------------------------------------------------------------------------
+# 填参
+# ---------------------------------------------------------------------------
+subst() {
+  # sed 替换串里的三个特殊字符：`\`（转义引导）、`&`（"整个匹配"）、`|`（本函数用的分隔符）。
+  # JDBC URL 里 `&` 是常客（?useSSL=false&allowPublicKeyRetrieval=true），漏了它
+  # 参数会被悄悄改写成"匹配到的占位符本身"，作业拿到一串垃圾参数才报错，很难查。
+  local val="${1//\\/\\\\}"
+  val="${val//&/\\&}"
+  val="${val//|/\\|}"
+  printf '%s' "$val"
+}
+
+rendered="$(sed \
+  -e "s|__JOB_NAME__|$(subst "$JOB_NAME")|g" \
+  -e "s|__STAGE__|$(subst "$STAGE")|g" \
+  -e "s|__JOB_CLASS__|$(subst "$JOB_CLASS")|g" \
+  -e "s|__JOB_ARGS__|$(subst "$ARGS")|g" \
+  -e "s|__DEADLINE__|$(subst "$DEADLINE")|g" \
+  -e "s|__EXEC_INSTANCES__|$(subst "$EXEC_INSTANCES")|g" \
+  -e "s|__EXEC_CORES__|$(subst "$EXEC_CORES")|g" \
+  -e "s|__EXEC_MEM__|$(subst "$EXEC_MEM")|g" \
+  -e "s|__DRIVER_MEM__|$(subst "$DRIVER_MEM")|g" \
+  -e "s|__DRIVER_REQ_CPU__|$(subst "$DRIVER_REQ_CPU")|g" \
+  -e "s|__DRIVER_REQ_MEM__|$(subst "$DRIVER_REQ_MEM")|g" \
+  -e "s|__DRIVER_LIM_MEM__|$(subst "$DRIVER_LIM_MEM")|g" \
+  -e "s|__S3A_COMMITTER__|$(subst "$S3A_COMMITTER")|g" \
+  -e "s|__PACKAGES__|$(subst "$PACKAGES")|g" \
+  -e "s|__DATASET_PVC__|$(subst "$DATASET_PVC")|g" \
+  "$TEMPLATE")"
+
+if grep -q '__[A-Z_]\{2,\}__' <<<"$rendered"; then
+  echo "!!! 模板里还有没被替换的占位符 —— run-stage.sh 加字段时漏了对应的 sed 分支：" >&2
+  grep -o '__[A-Z_]\{2,\}__' <<<"$rendered" | sort -u >&2
+  exit 1
+fi
+
+# ---------------------------------------------------------------------------
+# apply
+# ---------------------------------------------------------------------------
+echo "=============================================================="
+echo " stage      $STAGE"
+echo " job        $JOB_NAME  ($JOB_CLASS)"
+echo " 窗口       $DT_FROM .. $DT_TO"
+echo " 参数       $ARGS"
+echo " 资源       drv ${DRIVER_REQ_CPU}core/${DRIVER_MEM}  exec ${EXEC_INSTANCES}×${EXEC_CORES}core/${EXEC_MEM}"
+echo "=============================================================="
+
+# 同名 Job 是**不可变**的（spec.template 不能改），重跑必须删了重建。
+# 用 --cascade=foreground 等 pod 真的没了再返回：background 删除会留下正在跑的
+# driver pod，它会继续持有 executor 并往同一个数据集/表里写 —— 新老两个作业同时
+# 写同一批 dt 分区，结果不可预期。
+if $KCTL get job "$JOB_NAME" -n "$NS" >/dev/null 2>&1; then
+  echo "→ 删除已存在的 Job $JOB_NAME（等 pod 真正退出）"
+  $KCTL delete job "$JOB_NAME" -n "$NS" --cascade=foreground --ignore-not-found
+fi
+
+printf '%s' "$rendered" | $KCTL apply -f - -n "$NS"
+
+if [ "$WAIT" = "0" ]; then echo "→ --no-wait，已提交"; exit 0; fi
+
+# ---------------------------------------------------------------------------
+# 等结果
+# ---------------------------------------------------------------------------
+# 不 `kubectl logs -f` 直接等原因有两个：
+#   1) pod 还没起来时 logs -f 会立刻报 NotFound 退出（要重试循环）
+#   2) 需要的是**最终成败**，日志只是过程
+# 所以轮询 Job 的 condition，期间不打印日志；失败时再抓日志 —— 失败日志是排障
+# 需要的，成功日志没人看（要看的话 kubectl logs 随时可查，pod 保留 1 天）。
+echo "→ 等待 Job 完成（driver pod 起来约 1-2 分钟：3 个 initContainer，其中 Spark 发行包 410MB）"
+while :; do
+  cond="$($KCTL get job "$JOB_NAME" -n "$NS" -o jsonpath='{.status.conditions[*].type}' 2>/dev/null || true)"
+  case "$cond" in
+    *Complete*) echo "✓ $STAGE 完成";   exit 0 ;;
+    *Failed*)   echo "✗ $STAGE 失败";   break ;;
+  esac
+  phase="$($KCTL get pods -n "$NS" -l stage="$STAGE" -o jsonpath='{.items[0].status.phase}' 2>/dev/null || true)"
+  case "$phase" in
+    Failed)  echo "✗ driver pod Failed（没有 Job condition —— 多半是镜像拉不动或 pod 建不出来）"; break ;;
+  esac
+  sleep 20
+done
+
+echo "--------------------------------------------------------------"
+echo "最近 200 行日志："
+$KCTL logs -n "$NS" -l stage="$STAGE" --tail=200 2>&1 || true
+echo "--------------------------------------------------------------"
+echo "pod 事件（FailedCreate / OOMKilled / ImagePullBackOff 只会出现在这里）："
+$KCTL get events -n "$NS" --field-selector involvedObject.name="$JOB_NAME" 2>&1 | tail -20 || true
+exit 1

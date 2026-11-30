@@ -1,0 +1,398 @@
+# =============================================================================
+# Spark 批处理 —— 单 stage 的 Job **模板**（占位符由 scripts/jobs/run-stage.sh 填充）
+# =============================================================================
+# 这不是能直接 apply 的文件（后缀 .tmpl 就是为此）。用法：
+#
+#   bash scripts/jobs/run-stage.sh dataset-to-ods --dt-from 2025-11-26 --dt-to 2026-11-25
+#   bash scripts/jobs/run-stage.sh dwd-build --dt-from today-30 --dt-to today-1
+#   bash scripts/jobs/run-stage.sh ads-to-mysql --dry-run
+#   bash scripts/jobs/run-all.sh --dt-from today-30 --dt-to today-1     # 按依赖顺序全跑
+#
+# ---------------------------------------------------------------------------
+# 为什么是"一个模板 + 一张 stage 表"，而不是六个 Job
+# ---------------------------------------------------------------------------
+# 上一版是 5 个 Job 各写一遍完整 pod spec（1150 行），差异只在 3 处：类名、参数、
+# 资源规格。改一次底座的代价是改五遍，漏一遍的症状是"某个作业用着两年前的 conf"。
+# 现在底座只有这一份，六条 stage 的参数集中在 run-stage.sh 顶部的 case 里 ——
+# 一眼看完"哪个作业吃什么参数、给多少资源"。
+#
+# ---------------------------------------------------------------------------
+# 为什么不再有"逐日循环"（旧 run-batch.sh 的 DAYS）
+# ---------------------------------------------------------------------------
+# 旧脚本在一个 pod 内 for 循环 N 天、每天一次 spark-submit，动机是省下"每天重拉
+# 410MB Spark 发行包"。但代价是同一天内**串行**：30 天 = 30 次作业启动，每次都要
+# 重新申请 executor、重新规划、重新读维表。
+#
+# 现在各作业都吃 `--dt-from/--dt-to` 区间，一次 spark-submit 内部按 dt 并行
+# （repartition + AQE），30 天的活儿是一个作业、一份 executor、一次维表广播。
+# 少数几天补数时区间就填那几天，语义不变。
+#
+# 依赖顺序（不能并发，后面的读前面的产物）：
+#   dataset-to-ods → dim-to-hbase → dwd-build → dws-build → ads-build → ads-to-mysql
+#   （dim-to-hbase 与 dataset-to-ods 无依赖关系，但 HBase 富化要在 Flink 实时腿之前
+#     就绪，所以摆在前面，顺序上不亏。）
+#
+# ---------------------------------------------------------------------------
+# 前置
+# ---------------------------------------------------------------------------
+#   kubectl apply -f deploy/k8s/spark/spark-batch-common.yaml
+# 那份文件提供 ServiceAccount/RBAC `spark`、executor pod 模板、S3A 配置、
+# driver 包装脚本（run-driver.sh，把 driver host 钉成 POD_IP）。**本模板不重复这些**，
+# 也别往这里抄 —— 抄一份就会有两份迟早不一致的底座。
+# =============================================================================
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: spark-stage-scripts
+  namespace: advisor-bbt
+data:
+  run-stage.sh: |
+    #!/bin/bash
+    # 一个 stage 一次 spark-submit。不用 set -e（下面每步都要显式判错并打印上下文）。
+    set -uo pipefail
+
+    SPARK_SUBMIT=/opt/sparkdist/spark-3.5.9-bin-hadoop3-scala2.13/bin/spark-submit
+    : "${JOB_CLASS:?JOB_CLASS required}"
+    JOB_ARGS="${JOB_ARGS:-}"
+    EXEC_INSTANCES="${EXEC_INSTANCES:-8}"
+    EXEC_CORES="${EXEC_CORES:-4}"
+    EXEC_MEM="${EXEC_MEM:-8g}"
+    # executor 容器上限 = 堆 + memoryOverhead。Spark 默认 overhead 只有 max(384Mi, 0.1*heap)：
+    # 8g 堆 → 容器 9011Mi，metaspace/直接内存一涨就被 cgroup OOMKilled（实测 exit 137，
+    # 紧接着 shuffle 输出丢失 → ExecutorDeadException / Missing an output location for shuffle）。
+    EXEC_OVERHEAD="${EXEC_OVERHEAD:-2g}"
+    DRIVER_MEM="${DRIVER_MEM:-8g}"
+    PACKAGES="${PACKAGES:-}"
+
+    echo "=============================================================="
+    echo " stage: $JOB_CLASS"
+    echo " exec:  instances=$EXEC_INSTANCES cores=$EXEC_CORES mem=$EXEC_MEM (overhead $EXEC_OVERHEAD)"
+    echo " driver: mem=$DRIVER_MEM"
+    echo " args:  $JOB_ARGS"
+    echo "=============================================================="
+
+    # Kafka connector 不在 fat jar 里（VM 版脚本用 --packages 现拉）。内网 pod 到不了
+    # Maven Central（实测 fetch failed），只有 Nexus 可达，所以显式给 ivysettings，
+    # 避免 Ivy 先去试 Central 再超时。只有需要它的作业（PACKAGES 非空）才写这个文件。
+    IVY_ARGS=()
+    if [ -n "$PACKAGES" ]; then
+      # 注意写 /tmp：/opt/sparkstage 是 ConfigMap 挂载，只读。
+      # 注意 IVYEOF 必须顶格（YAML 块标量把公共缩进剥掉后要落在行首），
+      # 否则 heredoc 不会结束、后面整段脚本都会被当作 heredoc 内容。
+      cat > /tmp/ivysettings.xml <<'IVYEOF'
+      <ivysettings>
+        <settings defaultResolver="nexus"/>
+        <resolvers>
+          <chain name="nexus">
+            <ibiblio name="bbt" m2compatible="true" root="http://mirrors.bbt.sspu.edu.cn/repository/maven-public"/>
+          </chain>
+        </resolvers>
+      </ivysettings>
+    IVYEOF
+      IVY_ARGS=(
+        --packages "$PACKAGES"
+        --conf "spark.jars.ivy=/tmp/ivy"
+        --conf "spark.jars.ivySettings=/tmp/ivysettings.xml"
+      )
+    fi
+
+    # S3A committer。
+    #
+    # 默认行为是 Hadoop 经典 FileOutputCommitter：任务先写 `_temporary/0/task_*/`，
+    # job 提交时**逐个文件 rename** 到 `.spark-staging-<uuid>/`，最后再逐个 rename 到
+    # 表根。HDFS 上 rename 是元数据改名（毫秒），但在 S3 上 rename = 服务端 COPY +
+    # DELETE 真拷；这台集群的 S3 是 rustfs（NFS 数据盘 + 纠删集跨两个 pod），元数据
+    # 操作还特别慢：实测整月 ODS 装载（744 个分区 / 561 个文件）两轮 rename 花了
+    # 40+ 分钟，而读+写本身只有 22 分钟。
+    #
+    # S3A_COMMITTER=magic：任务直接写最终 key 的 `.pending` 分片上传，提交时用
+    # **最终 key** 完成 multipart（CompleteMultipartUpload），**没有任何 copy/rename**。
+    #   A/B（120 分区，同数据）：245s → 45s，落盘结果一致（120 文件 / 5 个 dt /
+    #   0 个 .pending 残留）。前提是对象存储支持"用另一个 key 完成 MPU"（S3 语义，
+    #   rustfs 实测可用）。
+    # S3A_COMMITTER=directory：把暂存目录放在目标桶里，提交时仍是一次 copy ——
+    #   只省掉中间那一轮，比 magic 保守。
+    COMMITTER_ARGS=()
+    case "${S3A_COMMITTER:-}" in
+      magic|directory)
+        COMMITTER_ARGS=(
+          --conf "spark.hadoop.mapreduce.outputcommitter.factory.scheme.s3a=org.apache.hadoop.fs.s3a.commit.S3ACommitterFactory"
+          --conf "spark.hadoop.fs.s3a.committer.name=${S3A_COMMITTER}"
+          --conf "spark.hadoop.fs.s3a.committer.magic.enabled=true"
+        )
+        echo " s3a committer: ${S3A_COMMITTER}";;
+      "") ;;
+      *) echo "!!! S3A_COMMITTER=${S3A_COMMITTER} 不认识（只认 magic / directory），按默认走";;
+    esac
+
+    # 数据集所在的 NFS 卷挂给 executor。只有读 parquet 本体的作业需要（见下面的
+    # DATASET_PVC=1）；用 Spark 的 volumes API 而不是再维护一份 executor pod 模板。
+    # readOnly：作业对数据集只有读的份，挂成可写等于给"误删源数据"留了一条路。
+    PVC_ARGS=()
+    if [ "${DATASET_PVC:-0}" = "1" ]; then
+      PVC_ARGS=(
+        --conf "spark.kubernetes.executor.volumes.persistentVolumeClaim.dataset.options.claimName=${DATASET_CLAIM:-offline-dataset-nfs}"
+        --conf "spark.kubernetes.executor.volumes.persistentVolumeClaim.dataset.options.readOnly=true"
+        --conf "spark.kubernetes.executor.volumes.persistentVolumeClaim.dataset.mount.path=/data"
+        --conf "spark.kubernetes.executor.volumes.persistentVolumeClaim.dataset.mount.readOnly=true"
+      )
+      echo " dataset pvc: ${DATASET_CLAIM:-offline-dataset-nfs} → /data (ro)"
+    fi
+
+    # 必须用 `bash <脚本>` 调用：run-driver.sh 来自 ConfigMap，挂进来是 0644，
+    # 直接执行会 rc=126（Permission denied）。
+    #
+    # 两个坑记在命令外面（**不能**写在 \ 续行的命令中间：bash 先合并续行、再识别注释，
+    # 夹在中间的 '#' 会把后半条命令整段注释掉，后面每个 --conf 都会变成独立命令 →
+    # 'run-stage.sh: line N: --conf: command not found'，rc=127，作业全挂。实测确认过）：
+    #  1) deleteOnTermination=true：app 结束后 executor pod 立刻回收。原来 false，作业
+    #     跑完还留着 5 个 Running executor，在 ns-bbt-quota（limits.cpu 128）白占 20 核，
+    #     下一批直接 403。
+    #  2) hive.metastore.failure.retries：并发写多个 dt 分区时 HMS 的 Thrift 连接会断
+    #     （TTransportException: Cannot write to null outputStream，出现在
+    #     InsertIntoHadoopFsRelationCommand.run → listPartitions），那条 INSERT 直接中止 →
+    #     当天写 0 行而作业仍记 OK（JobRunStatsWriter in=1352700 out=0）。默认只重试 1 次。
+    # 凭据从 Secret 来的环境变量读（**不写死**）：这一行会进 pod 的
+    # `kubectl describe pod`，明文等于把密钥印在任何一个能 describe 的人的终端上。
+    /bin/bash /opt/sparkctl/run-driver.sh \
+      --master k8s://https://kubernetes.default.svc \
+      --deploy-mode client \
+      --class "$JOB_CLASS" \
+      "${IVY_ARGS[@]}" \
+      "${COMMITTER_ARGS[@]}" \
+      "${PVC_ARGS[@]}" \
+      --conf spark.kubernetes.namespace=advisor-bbt \
+      --conf spark.kubernetes.container.image=harbor.bbt.sspu.edu.cn/dockerhub/library/eclipse-temurin:17-jre \
+      --conf spark.kubernetes.authenticate.driver.serviceAccountName=spark \
+      --conf spark.kubernetes.authenticate.executor.serviceAccountName=spark \
+      --conf spark.kubernetes.executor.podTemplateFile=/opt/spark/podtemplate/executor.yaml \
+      --conf spark.kubernetes.executor.podTemplateContainerName=spark-kubernetes-executor \
+      --conf spark.kubernetes.executor.deleteOnTermination=true \
+      --conf spark.driver.extraClassPath=/s3jars/* \
+      --conf spark.executor.extraClassPath=/s3jars/* \
+      --conf spark.hadoop.fs.defaultFS=s3a://db-course \
+      --conf spark.hadoop.fs.s3a.endpoint=http://s3.bbt.sspu.edu.cn \
+      --conf spark.hadoop.fs.s3a.path.style.access=true \
+      --conf spark.hadoop.fs.s3a.connection.ssl.enabled=false \
+      --conf spark.hadoop.fs.s3a.aws.credentials.provider=org.apache.hadoop.fs.s3a.SimpleAWSCredentialsProvider \
+      --conf "spark.hadoop.fs.s3a.access.key=${S3_ACCESS_KEY}" \
+      --conf "spark.hadoop.fs.s3a.secret.key=${S3_SECRET_KEY}" \
+      --conf spark.hadoop.fs.s3a.impl=org.apache.hadoop.fs.s3a.S3AFileSystem \
+      --conf spark.hadoop.fs.s3a.multiobjectdelete.enable=false \
+      --conf spark.hadoop.hive.metastore.uris=thrift://hive-metastore-svc:9083 \
+      --conf spark.hadoop.hive.metastore.failure.retries=5 \
+      --conf spark.hadoop.hive.metastore.client.connect.retry.delay=2 \
+      --conf spark.hadoop.hbase.zookeeper.quorum=hbase-master-svc:2181 \
+      --conf spark.hadoop.zookeeper.znode.parent=/hbase \
+      --conf spark.sql.catalogImplementation=hive \
+      --conf "spark.executor.instances=$EXEC_INSTANCES" \
+      --conf "spark.executor.cores=$EXEC_CORES" \
+      --conf "spark.executor.memory=$EXEC_MEM" \
+      --conf "spark.executor.memoryOverhead=$EXEC_OVERHEAD" \
+      --conf "spark.driver.memory=$DRIVER_MEM" \
+      --conf spark.driver.extraJavaOptions=-Dlog4j2.configurationFile=file:///app/spark-log4j2.properties \
+      --conf spark.executor.extraJavaOptions=-Dlog4j2.configurationFile=file:///app/spark-log4j2.properties \
+      /app/job.jar \
+      $JOB_ARGS
+    rc=$?
+    if [ $rc -ne 0 ]; then
+      echo "!!! [$(date -Is)] $JOB_CLASS FAILED rc=$rc"
+    else
+      echo "=== [$(date -Is)] $JOB_CLASS OK ==="
+    fi
+    exit $rc
+---
+# =============================================================================
+# 单 stage 的 Job。双下划线包裹的全大写占位符由 run-stage.sh 替换后 `kubectl apply -f -`。
+# （run-stage.sh 渲染完会扫一遍还有没有残留占位符就退出，所以别在正文里写这种形状的字样。）
+# =============================================================================
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: __JOB_NAME__
+  namespace: advisor-bbt
+  labels:
+    app: spark-job
+    stage: __STAGE__
+spec:
+  backoffLimit: 0
+  # 不设默认的 6 小时上限：ODS 全量装载要重写 71GB / 8629 个小文件，删 + 写在
+  # rustfs 上比正常对象存储慢一个量级。各 stage 自己给 deadline（见 run-stage.sh）。
+  activeDeadlineSeconds: __DEADLINE__
+  # 跑完（成功或失败）留着 pod 好查日志；重复 apply 同 stage 时脚本会先删旧的。
+  ttlSecondsAfterFinished: 86400
+  template:
+    metadata:
+      labels:
+        app: spark-job
+        stage: __STAGE__
+    spec:
+      serviceAccountName: spark
+      restartPolicy: Never
+      initContainers:
+        # 三个 initContainer 的顺序有意为之：先把 jar 备齐，再拉 410MB 的 Spark
+        # 发行包（最慢的一步），最后拉 body jar。任何一个失败，pod 直接
+        # Init:Error 而不会跑半个作业。
+        - name: s3-aws-jars
+          image: apache/hadoop:3.3.6
+          env:
+            - name: S3_ACCESS_KEY
+              valueFrom: { secretKeyRef: { name: db-course-secrets, key: s3-access-key } }
+            - name: S3_SECRET_KEY
+              valueFrom: { secretKeyRef: { name: db-course-secrets, key: s3-secret-key } }
+          command: ["sh", "-c", "/opt/fetch-jars.sh"]
+          volumeMounts:
+            - name: s3-jars
+              mountPath: /s3jars
+            - name: fetchjars
+              mountPath: /opt
+        - name: spark-dist
+          image: apache/hadoop:3.3.6
+          command: ["sh", "-c", "set -e; export HADOOP_CLASSPATH=/opt/hadoop/share/hadoop/tools/lib/*; hadoop --config /tmp/s3conf fs -copyToLocal -f s3a://db-course/spark/spark-3.5.9-bin-hadoop3-scala2.13.tgz /tmp/dist.tgz && tar -xzf /tmp/dist.tgz -C /opt/sparkdist && rm -f /tmp/dist.tgz"]
+          env:
+            - name: S3_ACCESS_KEY
+              valueFrom: { secretKeyRef: { name: db-course-secrets, key: s3-access-key } }
+            - name: S3_SECRET_KEY
+              valueFrom: { secretKeyRef: { name: db-course-secrets, key: s3-secret-key } }
+          volumeMounts:
+            - name: sparkdist
+              mountPath: /opt/sparkdist
+            - name: s3conf
+              mountPath: /tmp/s3conf
+        - name: fetch-app-jar
+          image: apache/hadoop:3.3.6
+          env:
+            - name: S3_ACCESS_KEY
+              valueFrom: { secretKeyRef: { name: db-course-secrets, key: s3-access-key } }
+            - name: S3_SECRET_KEY
+              valueFrom: { secretKeyRef: { name: db-course-secrets, key: s3-secret-key } }
+          command:
+            - sh
+            - -c
+            - |
+              cat > /tmp/core-site.xml <<EOF
+              <?xml version="1.0"?>
+              <configuration>
+                <property><name>fs.s3a.endpoint</name><value>http://s3.bbt.sspu.edu.cn</value></property>
+                <property><name>fs.s3a.path.style.access</name><value>true</value></property>
+                <property><name>fs.s3a.connection.ssl.enabled</name><value>false</value></property>
+                <property><name>fs.s3a.access.key</name><value>${S3_ACCESS_KEY}</value></property>
+                <property><name>fs.s3a.secret.key</name><value>${S3_SECRET_KEY}</value></property>
+              </configuration>
+              EOF
+              export HADOOP_CLASSPATH=/opt/hadoop/share/hadoop/tools/lib/*
+              hadoop --config /tmp fs -copyToLocal -f \
+                s3a://db-course/jars/db-course-spark-1.0.0.jar /app/job.jar
+              # 日志配置：默认的 log4j2.properties 只往 stderr 打 WARN 以上，
+              # 集群上排障时看不到"在读哪个路径、剩下多少分区"，等于盲跑。
+              printf 'rootLogger.level=INFO\nrootLogger.appenderRef.console.ref=ConsoleAppender\nappender.console.name=ConsoleAppender\nappender.console.type=CONSOLE\nappender.console.layout.type=PatternLayout\nappender.console.layout.pattern=%%d{yy/MM/dd HH:MM:ss} %%p %%c{1}: %%m%%n\n' > /app/spark-log4j2.properties
+          volumeMounts:
+            - name: app
+              mountPath: /app
+      containers:
+        - name: spark-batch
+          image: harbor.bbt.sspu.edu.cn/dockerhub/library/eclipse-temurin:17-jre
+          command: ["/bin/bash", "/opt/sparkstage/run-stage.sh"]
+          env:
+            - name: JOB_CLASS
+              value: __JOB_CLASS__
+            # 参数整体作为一个字符串给脚本，由脚本原样传给 spark-submit。
+            # 加引号是必须的：`--mysql-url jdbc:mysql://…?useSSL=false&allow…` 这种值
+            # 里 `&`、`:` 都有，裸标量下 YAML 会因为"非空格的 # 之后是注释"、
+            # "冒号后跟空格被当成映射键"这类规则把它切开或截断，而且截断得很安静。
+            - name: JOB_ARGS
+              value: "__JOB_ARGS__"
+            - name: S3A_COMMITTER
+              value: "__S3A_COMMITTER__"
+            - name: PACKAGES
+              value: "__PACKAGES__"
+            - name: DATASET_PVC
+              value: "__DATASET_PVC__"
+            - name: DATASET_CLAIM
+              value: "offline-dataset-nfs"
+            # 8 个 executor × 4 core = 32 并行槽位。别按小规模跑通的数字无脑调大：
+            # 命名空间 LimitRange 的默认 limits 是 cpu=2 / memory=4Gi，Spark 只设
+            # requests，一旦 --executor-cores>2 或 memory>4g，建 executor pod 就会
+            # 422 "requests cpu 4 > limit 2"。executor 的 limits 由 pod 模板显式给出
+            # （见 spark-batch-common.yaml），这里改 cores/mem 时要对得上。
+            - name: EXEC_INSTANCES
+              value: "__EXEC_INSTANCES__"
+            - name: EXEC_CORES
+              value: "__EXEC_CORES__"
+            - name: EXEC_MEM
+              value: "__EXEC_MEM__"
+            - name: DRIVER_MEM
+              value: "__DRIVER_MEM__"
+            - name: S3_ACCESS_KEY
+              valueFrom: { secretKeyRef: { name: db-course-secrets, key: s3-access-key } }
+            - name: S3_SECRET_KEY
+              valueFrom: { secretKeyRef: { name: db-course-secrets, key: s3-secret-key } }
+            # driver 广播给 executor 的地址：client 模式下 Spark 默认填 pod 名
+            # （spark://CoarseScheduler@<pod-name>:port），而集群里没有同名 Service、
+            # pod 也没设 subdomain ⇒ executor 解析不到 driver，永远注册不上，
+            # 最后 "Max number of executor failures" 挂掉。症状全在说 executor，
+            # 根因在 driver 地址。run-driver.sh 把 spark.driver.host 钉成 POD_IP。
+            - name: POD_IP
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.podIP
+            - name: HADOOP_CLASSPATH
+              value: /s3jars/*:/opt/spark/jars/*
+          volumeMounts:
+            - name: app
+              mountPath: /app
+            - name: s3-jars
+              mountPath: /s3jars
+            - name: sparkdist
+              mountPath: /opt/sparkdist
+            - name: s3conf
+              mountPath: /tmp/s3conf
+            - name: podtemplates
+              mountPath: /opt/spark/podtemplate
+            - name: drvscripts
+              mountPath: /opt/sparkctl
+            - name: stagescripts
+              mountPath: /opt/sparkstage
+            # 数据集本体（parquet 源）。**driver 侧永远挂上**，即使这个 stage 不读它：
+            # 挂一个只读的 NFS 目录本身不花钱，而"某个 stage 忘了挂"的排查成本很高
+            # （DatasetToOdsJob 会报"源目录不存在: /data/parquet/users（PVC 挂上了吗？）"，
+            #  但那时 pod 已经跑了几分钟）。executor 侧的挂载是按 stage 用 Spark 的
+            # volumes API 加的（见 run-stage.sh 的 PVC_ARGS）。
+            - name: dataset
+              mountPath: /data
+              readOnly: true
+          resources:
+            # 注意 advisor-bbt 有 LimitRange `ns-default-limits`：容器
+            # maxLimitRequestRatio memory=4、cpu=16。写成 requests 1Gi / limits 6Gi
+            # （比值 6）**pod 根本创建不出来**，报
+            # "memory max limit to request ratio per Container is 4"，
+            # 而 Job 上只会显示 FailedCreate、pods 列表里可能连记录都没有。
+            requests: { cpu: "__DRIVER_REQ_CPU__", memory: __DRIVER_REQ_MEM__ }
+            limits: { cpu: "__DRIVER_REQ_CPU__", memory: __DRIVER_LIM_MEM__ }
+      volumes:
+        - name: app
+          emptyDir: {}
+        - name: s3-jars
+          emptyDir: {}
+        - name: sparkdist
+          emptyDir: {}
+        - name: s3conf
+          configMap:
+            name: spark-s3-conf
+        - name: fetchjars
+          configMap:
+            name: spark-fetch-jars
+            defaultMode: 0755
+        - name: podtemplates
+          configMap:
+            name: spark-pod-templates
+        - name: drvscripts
+          configMap:
+            name: spark-driver-scripts
+        - name: stagescripts
+          configMap:
+            name: spark-stage-scripts
+        - name: dataset
+          persistentVolumeClaim:
+            claimName: offline-dataset-nfs
+            readOnly: true

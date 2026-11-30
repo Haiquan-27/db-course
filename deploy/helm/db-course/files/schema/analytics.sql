@@ -105,20 +105,24 @@ CREATE TABLE IF NOT EXISTS ads_distribution (
 -- -----------------------------------------------------------------------------
 -- rank_delta = prev_rank - rank，正数=名次上升（前端显示 ↑）。上一期不存在时
 -- prev_rank 为 NULL，前端显示 "new"。
+--
+-- `rank` 必须加反引号：MySQL 8.0 把 RANK 列进了**保留字**（窗口函数），
+-- 裸写 `rank INT` 直接语法错误。这不是风格问题，不加就是建不出表。
+-- 同步作业（AdsToMySQLJob）里所有列名也一律反引号，理由同上。
 CREATE TABLE IF NOT EXISTS ads_leaderboard (
-  dt           DATE          NOT NULL COMMENT '榜单统计日',
-  period       VARCHAR(16)   NOT NULL DEFAULT 'day' COMMENT '榜单周期：day / week / month，week 时 dt 取该周周一',
+  dt           DATE          NOT NULL COMMENT '榜单统计日；period=week 时取该周周一，month 取 1 号',
+  period       VARCHAR(16)   NOT NULL DEFAULT 'day' COMMENT '榜单周期：day / week / month',
   board        VARCHAR(64)   NOT NULL COMMENT '榜单：user_amount(大R) / user_order_cnt / restaurant_gmv / city_gmv / item_sales',
   board_cn     VARCHAR(64)   NOT NULL COMMENT '榜单中文名',
   dim_key      VARCHAR(128)  NOT NULL COMMENT '维度项 id（user_id / restaurant_id / city / item_id）',
-  dim_name     VARCHAR(255)  NOT NULL COMMENT '维度项展示名',
+  dim_name     VARCHAR(255)  NOT NULL COMMENT '维度项展示名（昵称 / 店名 / 菜名），前端直接显示不用再查',
   metric_value DECIMAL(20,4) NOT NULL DEFAULT 0 COMMENT '指标值，含义由 board 决定',
-  metric_unit  VARCHAR(16)   NOT NULL DEFAULT '' COMMENT '指标单位：元 / 单 / 次',
-  rank         INT           NOT NULL COMMENT '本期名次，从 1 开始',
+  metric_unit  VARCHAR(16)   NOT NULL DEFAULT '' COMMENT '指标单位：元 / 单 / 份',
+  `rank`       INT           NOT NULL COMMENT '本期名次，从 1 开始',
   prev_rank    INT           NULL COMMENT '上期名次，NULL=新上榜',
-  rank_delta   INT           NULL COMMENT 'prev_rank - rank，正=上升',
+  rank_delta   INT           NULL COMMENT 'prev_rank - `rank`，正=上升',
   PRIMARY KEY (dt, period, board, dim_key),
-  KEY idx_board_rank (board, dt, rank)
+  KEY idx_board_rank (board, dt, `rank`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='ADS 排行榜（含名次变化）';
 
 -- -----------------------------------------------------------------------------
@@ -137,19 +141,24 @@ CREATE TABLE IF NOT EXISTS ads_retention_cohort (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='ADS 留存队列（首活日为第 0 日）';
 
 -- -----------------------------------------------------------------------------
--- 7. 点击热力：页面 × 网格
+-- 7. 点击热力：广告位 × 网格
 -- -----------------------------------------------------------------------------
 -- 数据源是数据集的 ad_clicks（click_x/click_y/viewport_width/viewport_height）。
--- 坐标先归一化到 0-1 再分桶 —— 不同屏幕尺寸的直接原始坐标不可比。
+-- 坐标先归一化到 0-1 再分桶 —— 不同屏幕尺寸的直接原始坐标不可比：同一个
+-- (1200, 800) 在 1920×1080 上是中间偏上，在 1280×800 上已经出屏了。
+--
+-- 维度列叫 placement 而不是 page_name：ad_clicks 里只有广告位
+-- （home_banner/home_recommend/search_top/order_success），没有"页面"这个概念。
+-- 早先这里是 page_name，是照搬 events 表的形状留下的错 —— 数据源里根本没有那一列。
 CREATE TABLE IF NOT EXISTS ads_click_grid (
   dt         DATE        NOT NULL,
-  page_name  VARCHAR(64) NOT NULL COMMENT '页面：home/search/restaurant_detail/menu 等',
+  placement  VARCHAR(64) NOT NULL COMMENT '广告位：home_banner/home_recommend/search_top/order_success',
   grid_x     INT         NOT NULL COMMENT '横向网格序号 0..grid_size-1',
   grid_y     INT         NOT NULL COMMENT '纵向网格序号 0..grid_size-1',
   grid_size  INT         NOT NULL DEFAULT 20 COMMENT '网格分辨率（每边格数）',
   clicks     BIGINT      NOT NULL DEFAULT 0,
-  users      BIGINT      NOT NULL DEFAULT 0,
-  PRIMARY KEY (dt, page_name, grid_x, grid_y)
+  users      BIGINT      NOT NULL DEFAULT 0 COMMENT '去重用户数；匿名会话为空，故可能小于 clicks',
+  PRIMARY KEY (dt, placement, grid_x, grid_y)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='ADS 点击热力网格（已归一化）';
 
 -- -----------------------------------------------------------------------------
@@ -288,3 +297,32 @@ CREATE TABLE IF NOT EXISTS dim_menu_item (
   KEY idx_restaurant (restaurant_id),
   KEY idx_category (category)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='维表：菜品属性（全量覆盖）';
+
+-- -----------------------------------------------------------------------------
+-- 11. 运维：作业运行流水
+-- -----------------------------------------------------------------------------
+-- 每个 Spark 作业跑完写一行（JobRunStatsWriter）。它回答的是数仓里最难查的一类
+-- 问题 —— "这张表是空的，是没跑、跑失败了、还是跑了但读到 0 行？"
+-- in=1352700 out=0 和"没有这一行"是两回事，后者是作业根本没起来。
+--
+-- 写在同一个库（而不是单独建一个 meta 库）是刻意的：出事的时候人只想连一个
+-- 数据源。写失败**不会**让作业失败（见 JobRunStatsWriter 的 catch）——
+-- 统计表不该有能力搞挂一个已经算完的作业。
+--
+-- dt 是作业**处理**的业务日期（yyyy-MM-dd），不是运行日期：补跑 11-01 的数据
+-- 时 dt=2026-11-01，run_time 才是"什么时候跑的"。两者分开才能看出一段分区
+-- 是当天跑出来的还是三天后补的。
+CREATE TABLE IF NOT EXISTS t_job_run_stats (
+  id           BIGINT       NOT NULL AUTO_INCREMENT,
+  job_name     VARCHAR(64)  NOT NULL COMMENT '作业类名，如 DwdBuildJob',
+  dt           DATE         NULL COMMENT '处理的业务日期（UTC）；无日期概念的作业为 NULL',
+  input_rows   BIGINT       NOT NULL DEFAULT 0,
+  output_rows  BIGINT       NOT NULL DEFAULT 0,
+  target_store VARCHAR(32)  NOT NULL DEFAULT '' COMMENT '产物落在哪：hive / mysql / hbase / redis',
+  duration_ms  BIGINT       NOT NULL DEFAULT 0,
+  summary_json TEXT         NULL COMMENT '自由格式摘要，各作业自己拼',
+  run_time     TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '实际运行时刻',
+  PRIMARY KEY (id),
+  KEY idx_job_run (job_name, run_time),
+  KEY idx_dt (dt)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='作业运行流水（每次 Spark 作业一行）';
