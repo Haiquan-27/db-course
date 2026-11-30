@@ -1,0 +1,189 @@
+{{- if .Values.app.replayer.enabled }}
+# =============================================================================
+# 数据集回放器 —— 实时腿唯一的数据来源
+# =============================================================================
+# 两个容器，一个 pod：
+#   dataset-replayer  从只读 PVC 上的数据集逐行吐出埋点 JSON 行，按 event_time 顺序，
+#                     按 --speed / --rate 控制节奏，攒够大小就轮转一个新日志文件
+#   flume             TAILDIR 盯日志目录 → Kafka track-raw
+# 合在一个 pod 里是因为它们中间的那份日志是 emptyDir（本地卷），
+# 跨 pod 挂不上；顺带也让"采集"这件事和"生产"这块拼图贴在一起看得见。
+#
+# 为什么日志要轮转、Flume 要 deletePolicy=immediate：
+#   实测一个回放日约 2.6 GB / 约 2000 万行（563 B/行）。不删的话 emptyDir 会把
+#   节点磁盘撑满 —— 而 emptyDir 撑满的后果是**整个节点**上的 pod 被驱逐，
+#   不是这一个 pod 出问题。轮转 + 读完即删把占用钳在一个文件的大小上。
+#
+# 为什么挂的是 PVC 而不是先拷一份到 S3：
+#   数据集是 8,629 个小 parquet/csv 文件。走 S3 网关是按"每对象一次往返"计费，
+#   实测约 1.5 个文件/秒封顶 —— 拷一遍要按小时计。同一块 NFS 直接读是 850 MB/s 量级。
+#
+# 重复消费与幂等：回放器重启会从当天的开头重放（--dt-from 不变的话），
+#   Flink 侧靠 group-offsets + event_id 去重兜底。这是刻意的教学取舍，
+#   不是疏漏 —— "至少一次"到底意味着下游要付出什么，正是要讲的东西。
+# =============================================================================
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: flume-config
+  namespace: {{ include "db-course.namespace" . }}
+  labels:
+    app: replayer
+data:
+  # 与 config/flume-track.conf 同一份配置（那边是带注释的可读版本，
+  # 差异只有 kafka.bootstrap.servers：这里用集群内 FQDN）。
+  flume.conf: |
+    a1.sources = r1
+    a1.channels = c1
+    a1.sinks = k1
+
+    # ---- Source: TAILDIR ----
+    # 只跟已经 rename 完的 replay-*.log。
+    # 正在写的那个叫 .replay-<stamp>-<seq>.tmp（点开头），匹配不到 —— 这是刻意的：
+    # Flume 会在文件刚建、内容还只有半行时就追上去，然后按 idleTimeout 判定
+    # "写完了"关掉它，之后再追加的部分就永远丢了。先写 .tmp 再 rename 让每个
+    # .log 都是完整且终态的。代价是采集延迟多一个滚动周期（64MB ≈ 6 秒）。
+    a1.sources.r1.type = TAILDIR
+    a1.sources.r1.filegroups = g1
+    a1.sources.r1.filegroups.g1 = /var/log/db-course/track/replay-.*\\.log
+    a1.sources.r1.positionFile = /opt/flume/checkpoint/taildir_position.json
+    # 读完即删：日志目录在 emptyDir 上，撑满会连带驱逐同节点其它 pod。
+    a1.sources.r1.deletePolicy = immediate
+    a1.sources.r1.fileHeader = true
+    a1.sources.r1.batchSize = 1000
+    a1.sources.r1.inputCharset = UTF-8
+    a1.sources.r1.channels = c1
+
+    # ---- Channel: memory ----
+    # 不用 file channel：数据源本身可重放（数据集就在 PVC 上），
+    # 崩溃丢几秒没有任何不可恢复后果，而 file channel 要再占一份同量级磁盘、
+    # 且它的 fsync 是这条链路最慢的一环。理由与代价都写在 config/flume-track.conf。
+    a1.channels.c1.type = memory
+    a1.channels.c1.capacity = 1000000
+    a1.channels.c1.transactionCapacity = 5000
+    a1.channels.c1.keep-alive = 3
+    a1.channels.c1.byteCapacityBufferPercentage = 20
+
+    # ---- Sink: Kafka ----
+    a1.sinks.k1.type = org.apache.flume.sink.kafka.KafkaSink
+    a1.sinks.k1.kafka.topic = {{ include "db-course.kafkaTopic" . }}
+    a1.sinks.k1.kafka.bootstrap.servers = {{ include "db-course.fqdn" (dict "svc" "kafka-svc" "Values" .Values) }}:9092
+    a1.sinks.k1.kafka.producer.acks = 1
+    # compression=none：为了 kafka-console-consumer / node 客户端能直接读，
+    # snappy 多数轻量客户端解不了。内网带宽不是瓶颈。
+    a1.sinks.k1.kafka.producer.compression.type = none
+    a1.sinks.k1.kafka.producer.batch.size = 65536
+    a1.sinks.k1.kafka.producer.linger.ms = 100
+
+    a1.sources.r1.channels = c1
+    a1.sinks.k1.channel = c1
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: dataset-replayer
+  namespace: {{ include "db-course.namespace" . }}
+  labels:
+    app: replayer
+spec:
+  replicas: {{ .Values.app.replayer.replicas }}
+  # 回放器是无状态的生产者，但**不能**用滚动更新叠两个实例：
+  # 两个实例会同时往同一个日志目录写、Flume 的 positionFile 只能记一份位点，
+  # 结果是重复投递 + 位点互相打架。Recreate 保证同一时刻只有一个。
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: replayer
+  template:
+    metadata:
+      labels:
+        app: replayer
+    spec:
+      # emptyDir 默认是 root:root 0755，而回放器容器以 node（uid 1000）跑，
+      # 不设 fsGroup 就是 "Permission denied: cannot open /var/log/.../events.log.tmp"。
+      # fsGroup 让卷对 gid 1000 可写，两个容器的写入/读取都能过。
+      securityContext:
+        fsGroup: 1000
+      containers:
+        # ---------------- 1/2 回放器 ----------------
+        - name: replayer
+          image: {{ .Values.image.registry }}/{{ .Values.image.replayer }}:{{ .Values.image.tag }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args:
+            - --data-root
+            - {{ .Values.storage.dataset.mountPath }}
+            - --out
+            - /var/log/db-course/track
+            - --speed
+            - {{ .Values.app.replayer.speed | quote }}
+            - --progress-sec
+            - "30"
+            {{- if .Values.app.replayer.dtFrom }}
+            - --dt-from
+            - {{ .Values.app.replayer.dtFrom | quote }}
+            {{- end }}
+            {{- if .Values.app.replayer.dtTo }}
+            - --dt-to
+            - {{ .Values.app.replayer.dtTo | quote }}
+            {{- end }}
+            {{- if .Values.app.replayer.loop }}
+            - --loop
+            {{- end }}
+          volumeMounts:
+            - name: dataset
+              mountPath: {{ .Values.storage.dataset.mountPath }}
+              readOnly: true
+            - name: track-logs
+              mountPath: /var/log/db-course/track
+          resources:
+            requests:
+              cpu: 200m
+              memory: 512Mi
+            limits:
+              cpu: "2"
+              memory: 2Gi
+        # ---------------- 2/2 Flume ----------------
+        - name: flume
+          image: {{ .Values.image.registry }}/{{ .Values.image.flume }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          env:
+            - name: FLUME_AGENT_NAME
+              value: "a1"
+            - name: FLUME_JAVA_OPTS
+              value: "-Xms256m -Xmx1024m"
+          volumeMounts:
+            - name: track-logs
+              mountPath: /var/log/db-course/track
+              readOnly: true
+            - name: flume-config
+              mountPath: /opt/flume-config
+              readOnly: true
+            - name: flume-checkpoint
+              mountPath: /opt/flume/checkpoint
+          resources:
+            requests:
+              cpu: 250m
+              memory: 512Mi
+            limits:
+              cpu: "1"
+              memory: 2Gi
+      volumes:
+        - name: dataset
+          persistentVolumeClaim:
+            claimName: {{ .Values.storage.dataset.claim }}
+        # 回放器和 Flume 之间那份日志：本地卷，和 pod 同生共死。
+        # 大小上限显式给：不设的话 emptyDir 默认吃满节点磁盘，
+        # 而节点磁盘满会驱逐同节点上所有 pod（包括 MySQL）。
+        # 64MB/文件 × 几个在途文件 + Flume 的缓冲，给 1Gi 富余充足。
+        - name: track-logs
+          emptyDir:
+            sizeLimit: 1Gi
+        # TAILDIR 的位点（inode + offset）—— 这个必须活得比日志久，
+        # 否则 Flume 重启后会把还没滚走的那份从头再读一遍。
+        - name: flume-checkpoint
+          emptyDir: {}
+        - name: flume-config
+          configMap:
+            name: flume-config
+{{- end }}

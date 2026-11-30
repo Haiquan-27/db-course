@@ -4,9 +4,9 @@
 # 为什么需要它：
 #   回灌的一个月数据在 Kafka 里是"存量"，而 Flink 这条流作业启动后是从 group-offsets
 #   续读的 —— 它只会算到**新**事件。于是 MySQL 里这两个由**窗口聚合**产出的表一直是空的：
-#     - db_course_dining.t_track_stats_daily（→ dining 看板 /stats/overview、/stats/pages，
+#     - db_course_analytics.t_track_stats_daily（→ dining 看板 /stats/overview、/stats/pages，
 #       crowd 看板的 today_events / active_devices / event-trend）
-#     - db_course_dining.t_heatmap_grid / t_heatmap_element（→ 点击热力图页面）
+#     - db_course_analytics.t_heatmap_grid / t_heatmap_element（→ 点击热力图页面）
 #   注意这两个 sink 是 EventTime 窗口的，所以只要让它把一个月的事件重读一遍，
 #   聚合结果会按事件的 event_time 落到**各自的 dt**上 —— 不需要改代码就能得到
 #   跨 30 天的聚合（TrackStatsAggregator/HeatmapAggregator 都是用 event_time 算 dt）。
@@ -27,7 +27,7 @@
 #   kubectl apply -f deploy/k8s/flink/flink-track-etl-month.yaml
 #   kubectl -n advisor-bbt logs -f job/flink-track-etl-month
 # 提交后看进度：JM UI :8081 → Running Jobs，或 MySQL：
-#   select dt, sum(event_count) from db_course_dining.t_track_stats_daily group by dt order by dt;
+#   select dt, sum(event_count) from db_course_analytics.t_track_stats_daily group by dt order by dt;
 # 跑完后这个 Job 会自动 Completed（客户端 -d 提交完即退出，作业留在 Flink 集群里跑）。
 # =============================================================================
 apiVersion: batch/v1
@@ -115,7 +115,7 @@ spec:
             - --redis-host
             - redis-svc
             - --mysql-url
-            - jdbc:mysql://mysql-svc:3306/db_course_dining?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Shanghai
+            - jdbc:mysql://mysql-svc:3306/db_course_analytics?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Shanghai
             - --mysql-user
             - root
             - --mysql-password

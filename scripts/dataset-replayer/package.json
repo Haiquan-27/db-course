@@ -1,0 +1,18 @@
+{
+  "name": "dataset-replayer",
+  "version": "1.0.0",
+  "private": true,
+  "description": "把 dining-user-behavior 数据集的事件回放成埋点日志，供 Flume→Kafka→Flink 实时链路消费",
+  "main": "src/index.js",
+  "bin": {
+    "dataset-replayer": "src/index.js"
+  },
+  "scripts": {
+    "start": "node src/index.js",
+    "test": "node --test tests/"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "license": "CC-BY-4.0"
+}

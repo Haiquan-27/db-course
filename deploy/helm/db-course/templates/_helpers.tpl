@@ -27,17 +27,18 @@ storage.type=s3 → s3a://<bucket>/warehouse
 <property><name>fs.s3a.threads.max</name><value>20</value></property>
 {{- end -}}
 
-{{- define "db-course.mysqlDbDining" -}}db_course_dining{{- end -}}
-{{- define "db-course.mysqlDbCrowd" -}}db_course_crowd{{- end -}}
+{{/* 单实例：ADS 汇总库。点餐与分析原来是两个库，
+   改造后只留分析侧一个，MySQL 里还有 hive_metastore 那个元数据库。 */}}
+{{- define "db-course.mysqlDbAnalytics" -}}db_course_analytics{{- end -}}
 {{- define "db-course.mysqlDbHive" -}}hive_metastore{{- end -}}
 
 {{- define "db-course.kafkaTopic" -}}track-raw{{- end -}}
 
-{{/* 表名必须与 config/hbase-create.txt 一致（应用侧读 crowd:crowd_packet / crowd:user_tag /
-   crowd:als_rec）；此前 helper 生成的是 crowd:<id>_packet 这种学生隔离命名。 */}}
-{{- define "db-course.hbaseTablePacket" -}}crowd:crowd_packet{{- end -}}
-{{- define "db-course.hbaseTableTag" -}}crowd:user_tag{{- end -}}
-{{- define "db-course.hbaseTableAlsRec" -}}crowd:als_rec{{- end -}}
+{{/* HBase 只做一件事：维表 id-mapping（用户/餐厅/菜品属性盖章到行为事件上）。
+   列族与表名必须与 config/hbase-create.txt 一致。 */}}
+{{- define "db-course.hbaseTableUser" -}}dim:user{{- end -}}
+{{- define "db-course.hbaseTableRestaurant" -}}dim:restaurant{{- end -}}
+{{- define "db-course.hbaseTableItem" -}}dim:item{{- end -}}
 
 {{/* 同 namespace 内服务 FQDN: <svc>.<ns>.svc.<domain>
    调用(必须传 Values): include "db-course.fqdn" (dict "svc" "kafka-svc" "Values" $.Values) */}}

@@ -99,7 +99,7 @@ spec:
             - --sink-topic
             - track-clean
             - --output-path
-            - s3a://db-course/warehouse/ods/track_event
+            - s3a://db-course/warehouse/ods/track_stream
             - --start-position
             # group-offsets（与 VM 版脚本一致）：消费位点存在 Kafka 里，JM 重启不丢。
             # 本集群 high-availability: NONE，走 earliest 的话每次 JM 重启都会从头重放
@@ -111,11 +111,19 @@ spec:
             - --redis-host
             - redis-svc
             - --mysql-url
-            - jdbc:mysql://mysql-svc:3306/db_course_dining?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Shanghai
+            - jdbc:mysql://mysql-svc:3306/db_course_analytics?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
             - --mysql-user
             - root
             - --mysql-password
             - root
+            # HBase id-mapping：Flink 用 user_id / restaurant_id 点查 dim:user /
+            # dim:restaurant，把用户属性盖章到事件上（DimEnrichmentFunction）。
+            # 地址就是 helm 里 HBase standalone 那个 Service —— ZK 和 RegionServer
+            # 都在同一个 pod 里，2181 由 hbase-master-svc 暴露。
+            - --hbase-zk-quorum
+            - hbase-master-svc:2181
+            - --hbase-znode-parent
+            - /hbase
           env:
             - name: FLINK_HOME
               value: /opt/flink

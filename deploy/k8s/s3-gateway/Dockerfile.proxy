@@ -1,6 +1,0 @@
-FROM python:3.11-slim
-RUN pip install --no-cache-dir -i https://pypi.tuna.tsinghua.edu.cn/simple boto3 starlette uvicorn
-WORKDIR /app
-COPY s3_proxy.py .
-EXPOSE 80
-CMD ["uvicorn", "s3_proxy:app", "--host", "0.0.0.0", "--port", "80"]

@@ -116,6 +116,15 @@
             <version>${hadoop.version}</version>
         </dependency>
 
+        <!-- HBase client —— DimEnrichmentFunction 用它做 id-mapping 点查
+             （user_id/restaurant_id → 用户/餐厅属性盖到事件上）。
+             版本跟父 pom 的 hbase.version 走，和 DimToHBaseJob（Spark 侧写同一批表）
+             必须一致，否则两边对 CF / 序列化格式的理解会分叉。 -->
+        <dependency>
+            <groupId>org.apache.hbase</groupId>
+            <artifactId>hbase-client</artifactId>
+        </dependency>
+
         <!-- Redis client -->
         <dependency>
             <groupId>redis.clients</groupId>

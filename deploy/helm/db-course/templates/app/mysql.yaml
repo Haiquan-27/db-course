@@ -72,7 +72,7 @@ spec:
                   name: db-course-secrets
                   key: mysql-root-password
             - name: MYSQL_DATABASE
-              value: {{ include "db-course.mysqlDbDining" . | quote }}
+              value: {{ include "db-course.mysqlDbAnalytics" . | quote }}
             - name: MYSQL_USER
               value: "dbcourse"
             - name: MYSQL_PASSWORD
@@ -86,7 +86,7 @@ spec:
             - name: charset-config
               mountPath: /etc/mysql/conf.d/charset.cnf
               subPath: charset.cnf
-            # 首次启动建 db_course_crowd / hive_metastore 并给 dbcourse 授权（见 app/mysql-initdb.yaml）
+            # 首次启动建 db_course_analytics / hive_metastore 并给 dbcourse 授权（见 app/mysql-initdb.yaml）
             - name: initdb
               mountPath: /docker-entrypoint-initdb.d
           resources:

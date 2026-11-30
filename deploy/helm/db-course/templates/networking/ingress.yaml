@@ -1,11 +1,8 @@
 {{- if .Values.ingress.enabled }}
 {{- $base := .Values.ingress.baseDomain }}
 {{- $rules := list
-      (dict "host" .Values.ingress.diningHost "service" "dining-frontend-svc" "port" 80)
-      (dict "host" .Values.ingress.crowdHost  "service" "crowd-frontend-svc"  "port" 80)
-      (dict "host" (printf "api.dine.%s" $base) "service" "dining-api-svc" "port" 8080)
-      (dict "host" (printf "ad.%s" $base)       "service" "crowd-api-svc"  "port" 8081)
-      (dict "host" (printf "assets.%s" $base)   "service" "assets-svc"     "port" 80) }}
+      (dict "host" .Values.ingress.analyticsHost  "service" "analytics-frontend-svc"  "port" 80)
+      (dict "host" (printf "ad.%s" $base)       "service" "analytics-api-svc"  "port" 8081) }}
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:

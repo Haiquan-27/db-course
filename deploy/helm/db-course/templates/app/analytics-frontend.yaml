@@ -1,0 +1,60 @@
+{{- if .Values.app.analyticsFrontend.enabled }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: analytics-frontend-svc
+  namespace: {{ include "db-course.namespace" . }}
+  labels:
+    app: analytics-frontend
+spec:
+  type: ClusterIP
+  ports:
+    - name: http
+      port: 80
+      targetPort: 80
+  selector:
+    app: analytics-frontend
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: analytics-frontend
+  namespace: {{ include "db-course.namespace" . }}
+  labels:
+    app: analytics-frontend
+spec:
+  replicas: {{ .Values.app.analyticsFrontend.replicas }}
+  selector:
+    matchLabels:
+      app: analytics-frontend
+  template:
+    metadata:
+      labels:
+        app: analytics-frontend
+    spec:
+      containers:
+        - name: analytics-frontend
+          image: "{{ .Values.image.registry }}/{{ .Values.image.analyticsFrontend }}:{{ .Values.image.tag }}"
+          ports:
+            - containerPort: 80
+              name: http
+          resources:
+            requests:
+              cpu: 125m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+          livenessProbe:
+            httpGet:
+              path: /
+              port: 80
+            initialDelaySeconds: 10
+            periodSeconds: 20
+          readinessProbe:
+            httpGet:
+              path: /
+              port: 80
+            initialDelaySeconds: 5
+            periodSeconds: 15
+{{- end }}

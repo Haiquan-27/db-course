@@ -22,11 +22,8 @@ spec:
     - web
   routes:
     {{- range $r := (list
-          (dict "host" .Values.ingress.diningHost "service" "dining-frontend-svc" "port" 80)
-          (dict "host" .Values.ingress.crowdHost  "service" "crowd-frontend-svc"  "port" 80)
-          (dict "host" (printf "api.dine.%s" .Values.ingress.baseDomain) "service" "dining-api-svc"  "port" 8080)
-          (dict "host" (printf "ad.%s" .Values.ingress.baseDomain)       "service" "crowd-api-svc"   "port" 8081)
-          (dict "host" (printf "assets.%s" .Values.ingress.baseDomain)   "service" "assets-svc"      "port" 80)) }}
+          (dict "host" .Values.ingress.analyticsHost  "service" "analytics-frontend-svc"  "port" 80)
+          (dict "host" (printf "ad.%s" .Values.ingress.baseDomain)       "service" "analytics-api-svc"   "port" 8081)) }}
     - kind: Rule
       match: Host(`{{ $r.host }}`) && PathPrefix(`/`)
       priority: 1000

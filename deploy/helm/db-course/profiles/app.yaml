@@ -4,16 +4,19 @@
 #     -f profiles/infra.yaml -f profiles/app.yaml --create-namespace
 app:
   enabled: true
+  # ---- 中间件 ----
   mysql:          {enabled: true}
   redis:          {enabled: true}
-  mongo:          {enabled: true}
-  neo4j:          {enabled: true}
   hiveMetastore:  {enabled: true}
   # flink: 不部署集群；作业走 Flink Operator 的 FlinkDeployment CR
-  diningApi:      {enabled: true}
-  diningFrontend: {enabled: true}
-  crowdApi:       {enabled: true}
-  crowdFrontend:  {enabled: true}
-  assetsServer:   {enabled: true}
-  dataGenerator:  {enabled: false}
+  # Neo4j / MongoDB 已随人群包与广告业务一起移除（见 docs/architecture/data-flow.md）
+  # ---- 应用 ----
+  analyticsApi:       {enabled: true}
+  analyticsFrontend:  {enabled: true}
+  # 回放器默认关：它是个常驻生产者，只在讲"实时腿"那一节开。
+  # 开启后由 dataset-replayer 容器写日志、Flume sidecar 采集进 Kafka track-raw。
+  replayer:       {enabled: false}
+  # Spark Thrift Server 默认关：它要为单用户点查常驻一个 Spark 驱动，
+  # 内存占用不小，讲课到"点查 vs 预聚合"那一节再开。
+  sparkThrift:    {enabled: false}
 infra: {}

@@ -63,8 +63,57 @@ stages:
   - package-base
   - integration-test
   - package
+  # audit 排在 package 之后: 镜像照常构建（推 master 直出镜像），但残留引用会挡住
+  # 手动 deploy —— 半迁移的树不该装进集群。
+  - audit
   - deploy
   - docs
+
+# =============================================================================
+# Stage: AUDIT — 裁剪无残留
+# =============================================================================
+# 这次改造删掉了点餐系统（System A）与人群包/广告业务，并把 db-course-crowd 改名成
+# db-course-analytics。删一半比没删更糟 —— 部署清单里留一个指向已删镜像的引用，
+# helm 装上去就是 ImagePullBackOff。所以每次流水线先扫一遍，命中即挂。
+#
+# 白名单只有 docs/superpowers/**（历史设计归档，记录的是当时的系统，不该改写）。
+# 本文件自身要排除：它必须逐字写出这些字符串才能匹配它们。
+guard-no-legacy-refs:
+  stage: audit
+  image: $NODE_IMAGE
+  before_script:
+    - apk add --no-cache grep >/dev/null
+  script:
+    - |
+      pattern='db-course-dining|db-course-crowd|dining-api|dining-frontend|diningHost|dining_fe|crowd-api|crowd-frontend|crowdHost|crowdApi|crowdFrontend|db_course_dining|db_course_crowd|db-course-neo4j|neo4j|mongodb|mongo-driver'
+      hits=$(grep -rInE "$pattern" . \
+        --exclude-dir=.git --exclude-dir=target --exclude-dir=node_modules \
+        --exclude-dir=dist --exclude-dir=.m2 \
+        --exclude=.gitlab-ci.yml \
+        | grep -v '^\./docs/superpowers/' || true)
+      if [ -n "$hits" ]; then
+        echo "ERROR: 以下位置仍引用已删除的模块/中间件（点餐系统、人群包、Neo4j、MongoDB）:"
+        echo "$hits"
+        echo
+        echo "改名映射: db-course-crowd→db-course-analytics, crowd-api→analytics-api,"
+        echo "          crowd-frontend→analytics-frontend, crowdHost→analyticsHost,"
+        echo "          db_course_crowd+db_course_dining→db_course_analytics"
+        exit 1
+      fi
+      echo "OK: 无遗留引用"
+    - |
+      # Hive DDL 有两份（源 + helm 内嵌副本），必须逐字节一致：
+      # 作业按 config/hive-ddl.sql 建表，helm hook 按内嵌那份建表，
+      # 两份漂移 ⇒ 手工跑出来的表和集群里的表列不一致，而且是位置匹配，不报错。
+      if ! diff -q config/hive-ddl.sql deploy/helm/db-course/files/hive/hive-ddl.sql >/dev/null; then
+        echo "ERROR: Hive DDL 两份不一致，改完请同步："
+        diff -u config/hive-ddl.sql deploy/helm/db-course/files/hive/hive-ddl.sql | head -50
+        exit 1
+      fi
+      echo "OK: Hive DDL 两份一致"
+  rules:
+    - if: $CI_COMMIT_BRANCH == "master"
+    - if: $CI_MERGE_REQUEST_IID
 
 # =============================================================================
 # Stage 1: BUILD — 编译打包 (自动)
@@ -105,10 +154,8 @@ backend-build:
       exit 1
   artifacts:
     paths:
-      - db-course-dining/target/db-course-dining-1.0.0.jar
-      - db-course-crowd/target/db-course-crowd-1.0.0.jar
+      - db-course-analytics/target/db-course-analytics-1.0.0.jar
       - db-course-spark/target/db-course-spark-1.0.0.jar
-      - db-course-neo4j/target/db-course-neo4j-1.0.0.jar
       - db-course-flink/target/db-course-flink-1.0.0.jar
     exclude:
       - "**/original-*.jar"
@@ -154,95 +201,54 @@ backend-test:
     - if: $CI_COMMIT_BRANCH == "master"
     - if: $CI_MERGE_REQUEST_IID
 
-# ---------- data-generator 单元测试 + 确定性守门 ----------
-# 离线数据集生成器的算法都在 scripts/data-generator/lib/。两个门槛：
-#   1. lib/ 里不许出现裸 Math.random（默认参数 `rng = Math.random` 除外）——
-#      共享层一旦裸调随机数，同 seed 两次跑出的 sha256 就不一样，整个数据集不可复现。
-#   2. tests/parity 证明重构没改线上模拟器的行为；tests/offline 证明数据集本身的
-#      确定性、引用完整性、CSV 往返、模板图无死路。这些跑在秒级，不需要生成数据。
-data-generator-test:
+# ---------- 回放器单元测试 (scripts/dataset-replayer) ----------
+# 回放器是实时腿的数据来源：它把数据集里的 CSV.gz 逐行吐成埋点日志，Flume 再去采。
+# 解析/映射/限速都是纯函数，跑在秒级，不需要真数据。
+replayer-test:
   stage: build
   image: $NODE_IMAGE
   before_script:
     - npm config set registry http://mirrors.bbt.sspu.edu.cn/repository/npm
   script:
-    - cd scripts/data-generator
-    - npm ci --omit=dev
-    # A *call* — `Math.random()` — is the problem; a bare reference (`rng = Math.random`)
-    # is the default-parameter form the shared layer is supposed to use. Comments are
-    # excluded so the rule can be documented in the very files it governs.
-    - |
-      bad=$(grep -rn "Math\.random(" lib/ | grep -vE ":[0-9]+: *(\*|//)" || true)
-      if [ -n "$bad" ]; then
-        echo "ERROR: scripts/data-generator/lib/ must not call Math.random() directly:"
-        echo "$bad"
-        echo "       Take a trailing 'rng = Math.random' parameter instead — a bare call"
-        echo "       makes the dataset non-reproducible for a given seed."
-        exit 1
-      fi
-    - TZ=UTC npm test
+    - cd scripts/dataset-replayer
+    - npm ci
+    - npm test
   rules:
     - if: $CI_COMMIT_BRANCH == "master"
     - if: $CI_MERGE_REQUEST_IID
       changes:
-        - scripts/data-generator/**/*
+        - scripts/dataset-replayer/**/*
 
-# ---------- 前端: dining-frontend ----------
-dining-frontend-build:
+# ---------- 前端: analytics-frontend ----------
+analytics-frontend-build:
   stage: build
   image: $NODE_IMAGE
   cache:
     key:
       files:
-        - db-course-dining-frontend/package-lock.json
+        - db-course-analytics-frontend/package-lock.json
     paths:
-      - db-course-dining-frontend/node_modules/
+      - db-course-analytics-frontend/node_modules/
   before_script:
     - npm config set registry http://mirrors.bbt.sspu.edu.cn/repository/npm
   script:
-    - cd db-course-dining-frontend
-    - npm ci --legacy-peer-deps
-    - npm run build
-  artifacts:
-    paths:
-      - db-course-dining-frontend/dist/
-    expire_in: 1 day
-  rules:
-    - if: $CI_COMMIT_BRANCH == "master"
-    - if: $CI_MERGE_REQUEST_IID
-      changes:
-        - db-course-dining-frontend/**/*
-
-# ---------- 前端: crowd-frontend ----------
-crowd-frontend-build:
-  stage: build
-  image: $NODE_IMAGE
-  cache:
-    key:
-      files:
-        - db-course-crowd-frontend/package-lock.json
-    paths:
-      - db-course-crowd-frontend/node_modules/
-  before_script:
-    - npm config set registry http://mirrors.bbt.sspu.edu.cn/repository/npm
-  script:
-    - cd db-course-crowd-frontend
+    - cd db-course-analytics-frontend
     - npm ci --legacy-peer-deps
     # 看板右上角「Grafana」按钮的跳转地址。不注入时 Vite 会退化成 http://localhost:3000，
     # 线上点开是空白（集群 Grafana 在 grafana.bbt.sspu.edu.cn，dashboard uid 见 deploy/k8s/monitoring）。
     - VITE_GRAFANA_URL="${VITE_GRAFANA_URL:-https://grafana.bbt.sspu.edu.cn}" npm run build
   artifacts:
     paths:
-      - db-course-crowd-frontend/dist/
+      - db-course-analytics-frontend/dist/
     expire_in: 1 day
   rules:
     - if: $CI_COMMIT_BRANCH == "master"
     - if: $CI_MERGE_REQUEST_IID
       changes:
-        - db-course-crowd-frontend/**/*
+        - db-course-analytics-frontend/**/*
 
-# ---------- 上传 Spark/Flink/Neo4j JAR 到 S3 (s3a://db-course/jars) ----------
-# 原来传到 10.100.1.114 的 HDFS，该 HDFS 已下线，改传 S3 对象存储。
+# ---------- 上传 Spark/Flink JAR 到 S3 (s3a://db-course/jars) ----------
+# HDFS 已下线，作业 jar 走 S3 对象存储分发。
 upload-jars-to-s3:
   stage: build
   # 内网 CI runner 没有公网，apk/pip 都装不上；直接用 aws-cli 官方镜像（Docker Hub 走集群代理可拉）
@@ -257,8 +263,7 @@ upload-jars-to-s3:
       export AWS_DEFAULT_REGION=us-east-1
       ENDPOINT="http://s3.bbt.sspu.edu.cn"
       for f in db-course-spark/target/db-course-spark-1.0.0.jar \
-               db-course-flink/target/db-course-flink-1.0.0.jar \
-               db-course-neo4j/target/db-course-neo4j-1.0.0.jar; do
+               db-course-flink/target/db-course-flink-1.0.0.jar; do
         echo "=== upload $f ==="
         aws --endpoint-url "$ENDPOINT" s3 cp "$f" "s3://db-course/jars/$(basename "$f")"
       done
@@ -290,8 +295,6 @@ upload-jars-to-s3:
       docs/
       deploy/
       scripts/
-      !scripts/data-generator/
-      !scripts/data-generator/**
       *.md
       node_modules/
       EOF
@@ -299,8 +302,8 @@ upload-jars-to-s3:
 .package-rules: &package-rules
   - if: $CI_COMMIT_BRANCH == "master"
 
-# ---------- dining-api 镜像 ----------
-dining-api-image:
+# ---------- analytics-api 镜像 ----------
+analytics-api-image:
   stage: package
   image:
     name: $KANIKO_IMAGE
@@ -312,67 +315,32 @@ dining-api-image:
     - /kaniko/executor
         --skip-tls-verify
         --context=${CI_PROJECT_DIR}
-        --dockerfile=Dockerfile.ci.dining-api
-        --destination=${REGISTRY}/dining-api:${CI_COMMIT_TAG:-$CI_COMMIT_SHORT_SHA}
-        --destination=${REGISTRY}/dining-api:latest
+        --dockerfile=Dockerfile.ci.analytics-api
+        --destination=${REGISTRY}/analytics-api:${CI_COMMIT_TAG:-$CI_COMMIT_SHORT_SHA}
+        --destination=${REGISTRY}/analytics-api:latest
   rules: *package-rules
 
-# ---------- crowd-api 镜像 ----------
-crowd-api-image:
+# ---------- analytics-frontend 镜像 ----------
+analytics-frontend-image:
   stage: package
   image:
     name: $KANIKO_IMAGE
     entrypoint: [""]
   extends: .kaniko_harbor_auth
   dependencies:
-    - backend-build
+    - analytics-frontend-build
   script:
     - /kaniko/executor
         --skip-tls-verify
         --context=${CI_PROJECT_DIR}
-        --dockerfile=Dockerfile.ci.crowd-api
-        --destination=${REGISTRY}/crowd-api:${CI_COMMIT_TAG:-$CI_COMMIT_SHORT_SHA}
-        --destination=${REGISTRY}/crowd-api:latest
+        --dockerfile=Dockerfile.ci.analytics-frontend
+        --destination=${REGISTRY}/analytics-frontend:${CI_COMMIT_TAG:-$CI_COMMIT_SHORT_SHA}
+        --destination=${REGISTRY}/analytics-frontend:latest
   rules: *package-rules
 
-# ---------- dining-frontend 镜像 ----------
-dining-frontend-image:
-  stage: package
-  image:
-    name: $KANIKO_IMAGE
-    entrypoint: [""]
-  extends: .kaniko_harbor_auth
-  dependencies:
-    - dining-frontend-build
-  script:
-    - /kaniko/executor
-        --skip-tls-verify
-        --context=${CI_PROJECT_DIR}
-        --dockerfile=Dockerfile.ci.dining-frontend
-        --destination=${REGISTRY}/dining-frontend:${CI_COMMIT_TAG:-$CI_COMMIT_SHORT_SHA}
-        --destination=${REGISTRY}/dining-frontend:latest
-  rules: *package-rules
-
-# ---------- crowd-frontend 镜像 ----------
-crowd-frontend-image:
-  stage: package
-  image:
-    name: $KANIKO_IMAGE
-    entrypoint: [""]
-  extends: .kaniko_harbor_auth
-  dependencies:
-    - crowd-frontend-build
-  script:
-    - /kaniko/executor
-        --skip-tls-verify
-        --context=${CI_PROJECT_DIR}
-        --dockerfile=Dockerfile.ci.crowd-frontend
-        --destination=${REGISTRY}/crowd-frontend:${CI_COMMIT_TAG:-$CI_COMMIT_SHORT_SHA}
-        --destination=${REGISTRY}/crowd-frontend:latest
-  rules: *package-rules
-
-# ---------- data-generator 镜像 ----------
-data-generator-image:
+# ---------- replayer 镜像 (数据集回放器, 实时腿的数据源) ----------
+# 用子目录做 context（根 .dockerignore 排除 scripts/），与 openresty-base-image 同一手法。
+replayer-image:
   stage: package
   image:
     name: $KANIKO_IMAGE
@@ -381,10 +349,10 @@ data-generator-image:
   script:
     - /kaniko/executor
         --skip-tls-verify
-        --context=${CI_PROJECT_DIR}
-        --dockerfile=Dockerfile.ci.data-generator
-        --destination=${REGISTRY}/data-generator:${CI_COMMIT_TAG:-$CI_COMMIT_SHORT_SHA}
-        --destination=${REGISTRY}/data-generator:latest
+        --context=${CI_PROJECT_DIR}/scripts/dataset-replayer
+        --dockerfile=Dockerfile
+        --destination=${REGISTRY}/dataset-replayer:${CI_COMMIT_TAG:-$CI_COMMIT_SHORT_SHA}
+        --destination=${REGISTRY}/dataset-replayer:latest
   rules: *package-rules
 
 # ---------- kaggle-uploader 镜像 (离线数据集 → Kaggle) ----------
@@ -404,8 +372,8 @@ kaggle-uploader-image:
         --destination=${REGISTRY}/kaggle-uploader:latest
   rules: *package-rules
 
-# ---------- openresty-prometheus 基础镜像 (frontend/assets 共享, lua-resty-prometheus) ----------
-# frontend (Dockerfile.ci.*) 与 assets-server (helm) FROM ${REGISTRY}/openresty-prometheus:latest。
+# ---------- openresty-prometheus 基础镜像 (frontend 共享, lua-resty-prometheus) ----------
+# frontend (Dockerfile.ci.*) FROM ${REGISTRY}/openresty-prometheus:latest。
 # 用 --context=deploy/openresty 子目录构建（避开根 .dockerignore 排除 deploy/）。
 # 仅 deploy/openresty/ 变更时构建；首次需手动 run 此 job 让 base 进 harbor，之后 frontend 可 pull latest。
 openresty-base-image:
@@ -477,29 +445,14 @@ deploy-chart-app:
   allow_failure: false
 
 
-# ---------- 部署 dining-api ----------
-deploy-dining-api:
+# ---------- 部署 analytics-api ----------
+deploy-analytics-api:
   stage: deploy
   image: $KUBECTL_IMAGE
   script:
     - *deploy-before
-    - kubectl set image deployment/dining-api dining-api=${REGISTRY}/dining-api:${CI_COMMIT_SHORT_SHA} -n $K8S_NAMESPACE --kubeconfig=/tmp/kubeconfig
-    - kubectl rollout status deployment/dining-api -n $K8S_NAMESPACE --timeout=120s --kubeconfig=/tmp/kubeconfig
-  environment:
-    name: production
-    url: https://api.dine.cdp.bbt.sspu.edu.cn
-  rules:
-    - if: $CI_COMMIT_BRANCH == "master"
-      when: manual
-
-# ---------- 部署 crowd-api ----------
-deploy-crowd-api:
-  stage: deploy
-  image: $KUBECTL_IMAGE
-  script:
-    - *deploy-before
-    - kubectl set image deployment/crowd-api crowd-api=${REGISTRY}/crowd-api:${CI_COMMIT_SHORT_SHA} -n $K8S_NAMESPACE --kubeconfig=/tmp/kubeconfig
-    - kubectl rollout status deployment/crowd-api -n $K8S_NAMESPACE --timeout=120s --kubeconfig=/tmp/kubeconfig
+    - kubectl set image deployment/analytics-api analytics-api=${REGISTRY}/analytics-api:${CI_COMMIT_SHORT_SHA} -n $K8S_NAMESPACE --kubeconfig=/tmp/kubeconfig
+    - kubectl rollout status deployment/analytics-api -n $K8S_NAMESPACE --timeout=120s --kubeconfig=/tmp/kubeconfig
   environment:
     name: production
     url: https://api.ad.cdp.bbt.sspu.edu.cn
@@ -507,29 +460,14 @@ deploy-crowd-api:
     - if: $CI_COMMIT_BRANCH == "master"
       when: manual
 
-# ---------- 部署 dining-frontend ----------
-deploy-dining-frontend:
+# ---------- 部署 analytics-frontend ----------
+deploy-analytics-frontend:
   stage: deploy
   image: $KUBECTL_IMAGE
   script:
     - *deploy-before
-    - kubectl set image deployment/dining-frontend dining-frontend=${REGISTRY}/dining-frontend:${CI_COMMIT_SHORT_SHA} -n $K8S_NAMESPACE --kubeconfig=/tmp/kubeconfig
-    - kubectl rollout status deployment/dining-frontend -n $K8S_NAMESPACE --timeout=120s --kubeconfig=/tmp/kubeconfig
-  environment:
-    name: production
-    url: http://test1.bbt.sspu.edu.cn
-  rules:
-    - if: $CI_COMMIT_BRANCH == "master"
-      when: manual
-
-# ---------- 部署 crowd-frontend ----------
-deploy-crowd-frontend:
-  stage: deploy
-  image: $KUBECTL_IMAGE
-  script:
-    - *deploy-before
-    - kubectl set image deployment/crowd-frontend crowd-frontend=${REGISTRY}/crowd-frontend:${CI_COMMIT_SHORT_SHA} -n $K8S_NAMESPACE --kubeconfig=/tmp/kubeconfig
-    - kubectl rollout status deployment/crowd-frontend -n $K8S_NAMESPACE --timeout=120s --kubeconfig=/tmp/kubeconfig
+    - kubectl set image deployment/analytics-frontend analytics-frontend=${REGISTRY}/analytics-frontend:${CI_COMMIT_SHORT_SHA} -n $K8S_NAMESPACE --kubeconfig=/tmp/kubeconfig
+    - kubectl rollout status deployment/analytics-frontend -n $K8S_NAMESPACE --timeout=120s --kubeconfig=/tmp/kubeconfig
   environment:
     name: production
     url: https://ad.cdp.bbt.sspu.edu.cn
@@ -605,7 +543,7 @@ integration-test:
     - apt-get update -y && apt-get install -y docker.io
   script:
     - mvn -B $MAVEN_CLI_OPTS verify
-        -pl db-course-dining,db-course-crowd
+        -pl db-course-analytics
         -DfailIfNoTests=false
         -Dgroups=testcontainers
   rules:

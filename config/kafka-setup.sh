@@ -1,13 +1,13 @@
 #!/bin/bash
 # kafka-setup.sh
 #
-# Create Kafka topics for the db-course crowd packet system.
+# Create Kafka topics for the db-course 用户行为分析平台.
 # Usage: ./kafka-setup.sh [bootstrap-server]
 #   Default bootstrap-server: localhost:9092
 #
 # Topics:
-#   track-raw   (16 partitions, RF=1) — Raw track events from Flume
-#   track-clean ( 8 partitions, RF=1) — Cleaned/enriched events from Flink
+#   track-raw   (16 partitions, RF=1) — 回放器落盘、Flume 采集上来的原始埋点
+#   track-clean ( 8 partitions, RF=1) — Flink 清洗 + HBase id-mapping 富化后的事件
 
 set -euo pipefail
 
@@ -27,8 +27,8 @@ echo " Kafka home       : ${KAFKA_HOME}"
 echo "============================================"
 
 # ------------------------------------------------------------------
-# 1. track-raw — Raw track events ingested by Flume
-#    16 partitions for high-throughput write from Flume
+# 1. track-raw — 回放器写日志文件 → Flume TAILDIR 采集 → 这里
+#    16 分区对应 Flink 并行度 16
 #    Replication factor 1 (single-broker dev environment)
 # ------------------------------------------------------------------
 echo ""
@@ -45,8 +45,8 @@ ${KAFKA_TOPICS} --create \
   2>&1 || echo "  (topic may already exist)"
 
 # ------------------------------------------------------------------
-# 2. track-clean — Cleaned/enriched events produced by Flink ETL
-#    8 partitions, lower throughput than raw
+# 2. track-clean — Flink 清洗 + 维表盖章后的事件，下游写 HDFS/Hive 用
+#    8 分区：下游只有一个 Flink 作业，吞吐低于 raw
 #    Replication factor 1
 # ------------------------------------------------------------------
 echo ""

@@ -33,10 +33,13 @@ spec:
               mkdir -p /tmp/hbconf
               printf '<?xml version="1.0"?>\n<configuration>\n  <property><name>hbase.zookeeper.quorum</name><value>%s</value></property>\n  <property><name>zookeeper.znode.parent</name><value>%s</value></property>\n  <property><name>hbase.zookeeper.property.clientPort</name><value>2181</value></property>\n</configuration>\n' "${ZK}" "${ZNODE}" > /tmp/hbconf/hbase-site.xml
               export HBASE_CONF_DIR=/tmp/hbconf
-              # 三张表都要建，和 config/hbase-create.txt 对齐（als_rec 原来漏了，ALS 写会失败）
-              echo "create_namespace 'crowd'" | hbase shell -n || true
-              echo "create '{{ include "db-course.hbaseTablePacket" . }}', {NAME=>'cf', VERSIONS=>1, COMPRESSION=>'SNAPPY'}" | hbase shell -n || true
-              echo "create '{{ include "db-course.hbaseTableTag" . }}', {NAME=>'cf', VERSIONS=>1, COMPRESSION=>'SNAPPY'}" | hbase shell -n || true
-              echo "create '{{ include "db-course.hbaseTableAlsRec" . }}', {NAME=>'rec', VERSIONS=>1, COMPRESSION=>'SNAPPY'}" | hbase shell -n || true
+              # 三张维表，和 config/hbase-create.txt 对齐。
+              # 只有一件事：id-mapping —— 用 user_id / restaurant_id / item_id 取属性，
+              # 盖章到 Flink 正在处理的每条行为事件上（DimEnrichmentFunction）。
+              # rowkey 就是业务 id，所以是纯点查，不存在扫描。
+              echo "create_namespace 'dim'" | hbase shell -n || true
+              echo "create '{{ include "db-course.hbaseTableUser" . }}', {NAME=>'cf', VERSIONS=>1, COMPRESSION=>'SNAPPY'}" | hbase shell -n || true
+              echo "create '{{ include "db-course.hbaseTableRestaurant" . }}', {NAME=>'cf', VERSIONS=>1, COMPRESSION=>'SNAPPY'}" | hbase shell -n || true
+              echo "create '{{ include "db-course.hbaseTableItem" . }}', {NAME=>'cf', VERSIONS=>1, COMPRESSION=>'SNAPPY'}" | hbase shell -n || true
               echo "HBase tables ensured (connected via ${ZK})"
 {{- end }}

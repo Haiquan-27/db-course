@@ -10,22 +10,21 @@ data:
   # 应用层与中间件同 namespace，短服务名即可解析（<svc>.<ns>.svc.<domain> 由 search domain 补全）。
   mysql-host: "mysql-svc"
   mysql-port: "3306"
-  mysql-database-dining: {{ include "db-course.mysqlDbDining" . | quote }}
-  mysql-database-crowd: {{ include "db-course.mysqlDbCrowd" . | quote }}
+  mysql-database: {{ include "db-course.mysqlDbAnalytics" . | quote }}
   redis-host: "redis-svc"
   redis-port: "6379"
   # Kafka 的 advertised listener 带 namespace，跨 ns 也能连，因此这里用 FQDN。
   kafka-bootstrap: {{ include "db-course.fqdn" (dict "svc" "kafka-svc" "Values" .Values) | printf "%s:9092" | quote }}
   # HBase 是 standalone 单进程，自带的 ZooKeeper 就在 master pod 里（2181）。
   hbase-zk-quorum: "hbase-master-svc:2181"
-  neo4j-uri: "bolt://neo4j-svc:7687"
-  mongodb-uri: "mongodb://admin:mongodb123@mongodb-svc:27017/db_course_crowd?authSource=admin"
+  # Spark Thrift Server（单用户点查路径）。默认关，见 profiles/app.yaml。
+  spark-thrift-jdbc: "jdbc:hive2://spark-thrift-svc:10000/default"
   # 存储基座：S3（s3a），Hive/Spark/Flink 的 warehouse 与 checkpoint 都在这里。
   s3-endpoint: {{ .Values.storage.s3.endpoint | quote }}
   s3-bucket: {{ .Values.storage.s3.bucket | quote }}
   s3-warehouse: {{ include "db-course.warehouseRoot" . | quote }}
-  # 存储后端切换（@Profile/@StorageBackend 路由）已移除，只保留 HBase/Neo4j/Mongo 实现。
-  spring-profiles-active: "hbase"
+  # 数据集回放器的源（PVC 只读挂载点）
+  dataset-mount: {{ .Values.storage.dataset.mountPath | quote }}
   flume-agent-name: "a1"
   flume-kafka-topic: {{ include "db-course.kafkaTopic" . | quote }}
 {{- end }}

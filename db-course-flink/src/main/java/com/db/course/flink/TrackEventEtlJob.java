@@ -1,125 +1,43 @@
 package com.db.course.flink;
 
 import com.db.course.common.entity.TrackEvent;
-import org.apache.avro.Schema;
-import org.apache.avro.generic.GenericData;
-import org.apache.avro.generic.GenericRecord;
 import org.apache.flink.api.common.eventtime.WatermarkStrategy;
-import org.apache.flink.api.common.functions.MapFunction;
-import org.apache.flink.api.common.functions.RichMapFunction;
-import org.apache.flink.api.common.serialization.SimpleStringEncoder;
-import org.apache.flink.api.common.serialization.SimpleStringSchema;
 import org.apache.flink.api.java.utils.ParameterTool;
 import org.apache.flink.core.fs.Path;
-import org.apache.flink.formats.avro.typeutils.AvroTypeInfo;
 import org.apache.flink.formats.parquet.avro.ParquetAvroWriters;
-import org.apache.flink.runtime.state.StateBackend;
-import org.apache.flink.runtime.state.filesystem.FsStateBackend;
 import org.apache.flink.streaming.api.CheckpointingMode;
 import org.apache.flink.streaming.api.datastream.DataStream;
 import org.apache.flink.streaming.api.environment.CheckpointConfig;
 import org.apache.flink.streaming.api.environment.StreamExecutionEnvironment;
 import org.apache.flink.streaming.api.functions.sink.filesystem.StreamingFileSink;
 import org.apache.flink.streaming.api.functions.sink.filesystem.bucketassigners.DateTimeBucketAssigner;
-import org.apache.flink.streaming.api.functions.sink.filesystem.rollingpolicies.DefaultRollingPolicy;
-import org.apache.flink.streaming.api.functions.sink.filesystem.rollingpolicies.OnCheckpointRollingPolicy;
 import org.apache.flink.streaming.api.windowing.assigners.TumblingProcessingTimeWindows;
 import org.apache.flink.streaming.api.windowing.time.Time;
 import org.apache.flink.streaming.connectors.kafka.FlinkKafkaConsumer;
 import org.apache.flink.streaming.connectors.kafka.FlinkKafkaProducer;
-import org.apache.flink.streaming.connectors.kafka.KafkaDeserializationSchema;
 
 import java.time.Duration;
 import java.time.ZoneId;
 import java.util.Properties;
-import java.util.concurrent.TimeUnit;
 
 /**
- * Flink 1.12 streaming ETL job (JDK 8 compatible).
+ * 实时腿的 Flink 作业（Flink 1.13.6 / JDK 8）。
  *
- * Consumes TrackEvent JSON from Kafka track-raw,
- * cleanses/enriches, and writes to:
- * 1. Kafka track-clean (for downstream consumption)
- * 2. HDFS as JSON files (partitioned by dt/hour for Hive external table)
- * 3. Redis real-time counters
- * 4. MySQL heatmap grid + element ranking (t_heatmap_grid, t_heatmap_element)
- * 5. MySQL daily stats (t_track_stats_daily)
+ * 链路：Kafka track-raw → 解析 → HBase id-mapping 富化 → 四个出口
+ *   1. Kafka track-clean —— 富化后的 JSON，给下游消费者
+ *   2. s3a Parquet（ods.track_stream）—— 实时腿的落库，DWD 会和批腿 union 去重
+ *   3. Redis 计数器 —— 秒级在线量
+ *   4. MySQL 实时看板 —— t_rt_event_stats_daily / t_rt_event_stats_hourly
+ *
+ * 存储基座是 S3A 不是 HDFS：集群的外部 HDFS 已下线，所有 warehouse 路径都是
+ * s3a://<bucket>/warehouse/...（见 deploy/helm/db-course/values.yaml 的 storage 一节）。
+ * 从算子代码看不出区别 —— Flink 的 FileSystem 抽象把两者抹平了。
  */
 public class TrackEventEtlJob {
 
-    /** Timezone used to interpret event_time. dining-api sets event_time = LocalDateTime.now(),
-     *  and the dining-api container runs in UTC, so event_time is already a UTC wall-clock value.
-     *  Interpret it as UTC — NOT the business zone (Asia/Shanghai) — or watermarks drift 8h. */
+    /** Timezone used to interpret event_time. 数据集里的时间是 UTC 墙钟值，
+     *  按 UTC 解释 —— 按 Asia/Shanghai 解释会让水位线整体偏 8 小时。 */
     private static final ZoneId EVENT_TIME_ZONE = ZoneId.of("UTC");
-
-    /** Avro schema mirroring ods.ods_track_event (snake_case columns, event_time as string).
-     *  Written to Parquet so the Hive ODS table + Spark pipeline read it directly. */
-    private static final String ODS_AVRO_SCHEMA =
-            "{\"type\":\"record\",\"name\":\"TrackEvent\",\"namespace\":\"com.db.course\","
-          + "\"fields\":["
-          + "{\"name\":\"event_id\",\"type\":[\"null\",\"string\"],\"default\":null},"
-          + "{\"name\":\"device_id\",\"type\":[\"null\",\"string\"],\"default\":null},"
-          + "{\"name\":\"user_id\",\"type\":[\"null\",\"string\"],\"default\":null},"
-          + "{\"name\":\"session_id\",\"type\":[\"null\",\"string\"],\"default\":null},"
-          + "{\"name\":\"event_type\",\"type\":[\"null\",\"string\"],\"default\":null},"
-          + "{\"name\":\"page_url\",\"type\":[\"null\",\"string\"],\"default\":null},"
-          + "{\"name\":\"element_id\",\"type\":[\"null\",\"string\"],\"default\":null},"
-          + "{\"name\":\"restaurant_id\",\"type\":[\"null\",\"string\"],\"default\":null},"
-          + "{\"name\":\"duration_ms\",\"type\":[\"null\",\"int\"],\"default\":null},"
-          + "{\"name\":\"city\",\"type\":[\"null\",\"string\"],\"default\":null},"
-          + "{\"name\":\"district\",\"type\":[\"null\",\"string\"],\"default\":null},"
-          + "{\"name\":\"device_type\",\"type\":[\"null\",\"string\"],\"default\":null},"
-          + "{\"name\":\"os_type\",\"type\":[\"null\",\"string\"],\"default\":null},"
-          + "{\"name\":\"extra_data\",\"type\":[\"null\",\"string\"],\"default\":null},"
-          + "{\"name\":\"event_time\",\"type\":[\"null\",\"string\"],\"default\":null},"
-          + "{\"name\":\"ip\",\"type\":[\"null\",\"string\"],\"default\":null},"
-          + "{\"name\":\"user_agent\",\"type\":[\"null\",\"string\"],\"default\":null},"
-          + "{\"name\":\"referrer\",\"type\":[\"null\",\"string\"],\"default\":null},"
-          + "{\"name\":\"utm_source\",\"type\":[\"null\",\"string\"],\"default\":null},"
-          + "{\"name\":\"utm_medium\",\"type\":[\"null\",\"string\"],\"default\":null},"
-          + "{\"name\":\"utm_campaign\",\"type\":[\"null\",\"string\"],\"default\":null}"
-          + "]}";
-
-    /**
-     * Maps TrackEvent → Avro GenericRecord for the Parquet bulk sink.
-     * Avro Schema is not Serializable, so it's parsed in open() (not captured
-     * in a closure) and stored as transient (re-created on each TM after failover).
-     */
-    public static class TrackEventToAvroMapper extends RichMapFunction<TrackEvent, GenericRecord> {
-        private transient Schema schema;
-
-        @Override
-        public void open(org.apache.flink.configuration.Configuration cfg) {
-            schema = new Schema.Parser().parse(ODS_AVRO_SCHEMA);
-        }
-
-        @Override
-        public GenericRecord map(TrackEvent te) throws Exception {
-            GenericRecord rec = new GenericData.Record(schema);
-            rec.put("event_id", te.getEventId());
-            rec.put("device_id", te.getDeviceId());
-            rec.put("user_id", te.getUserId());
-            rec.put("session_id", te.getSessionId());
-            rec.put("event_type", te.getEventType());
-            rec.put("page_url", te.getPageUrl());
-            rec.put("element_id", te.getElementId());
-            rec.put("restaurant_id", te.getRestaurantId());
-            rec.put("duration_ms", te.getDurationMs());
-            rec.put("city", te.getCity());
-            rec.put("district", te.getDistrict());
-            rec.put("device_type", te.getDeviceType());
-            rec.put("os_type", te.getOsType());
-            rec.put("extra_data", te.getExtraData());
-            rec.put("event_time", te.getEventTime() != null ? te.getEventTime().toString() : null);
-            rec.put("ip", te.getIp());
-            rec.put("user_agent", te.getUserAgent());
-            rec.put("referrer", te.getReferrer());
-            rec.put("utm_source", te.getUtmSource());
-            rec.put("utm_medium", te.getUtmMedium());
-            rec.put("utm_campaign", te.getUtmCampaign());
-            return rec;
-        }
-    }
 
     public static void main(String[] args) throws Exception {
         ParameterTool params = ParameterTool.fromArgs(args);
@@ -127,7 +45,11 @@ public class TrackEventEtlJob {
         StreamExecutionEnvironment env =
                 StreamExecutionEnvironment.getExecutionEnvironment();
 
-        // === Checkpoint config (AT_LEAST_ONCE for simplicity with local state) ===
+        // 让 open() 里能拿到命令行参数（DimEnrichmentFunction 需要 HBase 地址）。
+        // 不这么做就只能把 ZK 地址硬编码进类里，换个环境就得改代码重编译。
+        env.getConfig().setGlobalJobParameters(params);
+
+        // === Checkpoint config ===
         env.enableCheckpointing(120000);
         env.getCheckpointConfig().setCheckpointingMode(CheckpointingMode.EXACTLY_ONCE);
         env.getCheckpointConfig().setMinPauseBetweenCheckpoints(60000);
@@ -173,7 +95,9 @@ public class TrackEventEtlJob {
                 .name("Kafka Source")
                 .uid("kafka-source");
 
-        // === Transform: filter + enrich ===
+        // === Transform: filter + watermark + HBase id-mapping ===
+        // 富化放在水位线之后：算子链里富化是纯逐条操作，不影响时间语义，
+        // 但排在前面能让下游拿到的每条记录都已经带全属性（sink 不用各自再查一遍）。
         DataStream<TrackEvent> cleaned = stream
                 .filter(event -> event != null && event.getEventType() != null)
                 .assignTimestampsAndWatermarks(
@@ -183,11 +107,11 @@ public class TrackEventEtlJob {
                                                 ? event.getEventTime().atZone(EVENT_TIME_ZONE).toInstant().toEpochMilli()
                                                 : ts)
                 )
-                .map(new EnrichmentFunction())
-                .name("Enrichment")
-                .uid("enrichment");
+                .map(new DimEnrichmentFunction())
+                .name("HBase id-mapping")
+                .uid("dim-enrichment");
 
-        // === Sink 1: Kafka track-clean (JSON, for downstream consumers) ===
+        // === Sink 1: Kafka track-clean（富化后的 JSON，下游消费者的入口）===
         FlinkKafkaProducer<TrackEvent> kafkaSink = new FlinkKafkaProducer<>(
                 params.get("sink-topic", "track-clean"),
                 new TrackEventSerializationSchema(),
@@ -196,27 +120,37 @@ public class TrackEventEtlJob {
                 .name("Kafka Sink")
                 .uid("kafka-sink");
 
-        // === Sink 2: HDFS Parquet (Hive ODS external table) ===
-        // Bulk Parquet via Avro GenericRecord so columns are snake_case (match ods.ods_track_event)
-        // and Spark reads columnar, compacted data. Replaces the prior text/row sink that created
-        // ~46k tiny orphaned files. Default output uses the HA nameservice.
+        // === Sink 2: s3a Parquet → ods.track_stream（Hive 外表）===
+        //
+        // 为什么用 forReflectRecord(Class) 而不是 forGenericRecord(Schema)：
+        //   历史坑 —— GenericRecord 在 Flink 里没有 TypeInformation，会退化成 Kryo
+        //   序列化，作业一跑就炸（docs/tutorial/03 记着那次失败）。
+        //   forReflectRecord 走 Avro 的 ReflectData 从 POJO 生成 schema，
+        //   而 TrackEventRow 是一个合格的 Flink POJO（public 类 + public 无参构造 +
+        //   public 字段），于是类型信息正常推导，不经过 Kryo。
+        //   TrackEventRow 为什么只有公开字段、没有 getter，见那个类的注释 ——
+        //   有 getter 会让 Parquet 列名从 event_id 变成 eventId。
+        //
+        // 分桶用 DateTimeBucketAssigner 直接产生 Hive 风格的分区目录 dt=YYYY-MM-DD
+        // （事件时间是 UTC，所以桶也按 UTC 切），配合 MSCK REPAIR TABLE
+        // 让 ods.track_stream 认出分区。
+        //
+        // 文件只在 checkpoint 完成时才 finalize 可见（bulk sink 的固有语义），
+        // 所以刚起作业的头两分钟目录里看不到东西 —— 那是正常的，不是没写。
         String outputPath = params.get("output-path",
-                "hdfs://serverless-yarn-hdfs/warehouse/ods/track_event");
+                "s3a://db-course/warehouse/ods/track_stream");
 
-        // Text sink (JSON rows) — Flink writes text; Spark CompactionJob converts
-        // text→Parquet for the ODS table. (Flink bulk-Parquet sink hit GenericRecord
-        // serialization issues with Kryo; text + Spark conversion is the reliable split.)
-        StreamingFileSink<String> hdfsSink = StreamingFileSink
-                .forRowFormat(new Path(outputPath), new SimpleStringEncoder<String>("UTF-8"))
-                .withBucketAssigner(new DateTimeBucketAssigner<>("yyyyMMdd/HH"))
-                .withRollingPolicy(OnCheckpointRollingPolicy.build())
+        StreamingFileSink<TrackEventRow> odsSink = StreamingFileSink
+                .forBulkFormat(new Path(outputPath), ParquetAvroWriters.forReflectRecord(TrackEventRow.class))
+                .withBucketAssigner(new DateTimeBucketAssigner<>("'dt='yyyy-MM-dd", EVENT_TIME_ZONE))
                 .build();
-        cleaned.map(TrackEvent::toJson)
-                .name("To JSON")
-                .uid("to-json")
-                .addSink(hdfsSink)
-                .name("HDFS Sink")
-                .uid("hdfs-sink");
+
+        cleaned.map(new TrackEventToRowMapper())
+                .name("To ODS Row")
+                .uid("to-ods-row")
+                .addSink(odsSink)
+                .name("S3 Parquet Sink (ods.track_stream)")
+                .uid("ods-parquet-sink");
 
         // === Sink 3: Redis counters ===
         cleaned.map(new TrackEventToCounterMapper())
@@ -224,68 +158,51 @@ public class TrackEventEtlJob {
                 .name("Redis Counter Sink")
                 .uid("redis-sink");
 
-        // === Sink 4: MySQL heatmap grid + element ranking ===
-        DataStream<HeatmapGridPoint> heatmapStream = cleaned
-                .flatMap(new HeatmapAggregator())
-                .name("Heatmap Aggregator")
-                .uid("heatmap-aggregator");
-
+        // === Sink 4/5: MySQL 实时看板 ===
         String mysqlUrl = params.get("mysql-url",
-                "jdbc:mysql://mysql-svc:3306/db_course_dining?useSSL=false&allowPublicKeyRetrieval=true");
-        String mysqlUser = params.get("mysql-user", "dbcourse");
-        String mysqlPassword = params.get("mysql-password", "dbcourse123");
+                "jdbc:mysql://mysql-svc:3306/db_course_analytics?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC");
+        String mysqlUser = params.get("mysql-user", "root");
+        String mysqlPassword = params.get("mysql-password", "root");
 
-        // Key by dt|pageUrl|gridX|gridY, window 5min, reduce to sum click_count
-        //
-        // === 为什么是处理时间窗口，而不是 timeWindow() ===
-        // 下面三个 MySQL 看板 sink（热力网格 / 日统计 / 小时统计）为「现在正在发生什么」服务，
-        // 必须按**墙钟**每 5 分钟出数。`timeWindow(Time.minutes(5))` 在事件时间语义下会走
-        // TumblingEventTimeWindows + EventTimeTrigger，只有水位线越过窗口末尾才关窗；而源端
-        // parallelism=1、16 个 Kafka 分区在同一个 source subtask 里合成一条水位线（取各分区最小值），
-        // **只要有一个分区空闲或落后，这条水位线就永久停在该分区最后一条事件的时间** ——
-        // 实测堆上出现过：8 小时读了 26 万条事件、水位线一动不动、两张统计表 0 写入，
-        // 而文本 sink 按 checkpoint 滚动照旧落盘，于是 ODS「看着在长」、看板却停在批回填的最后一小时。
-        // 换成处理时间后窗口由 ProcessingTimeTrigger 按墙钟触发，不受水位线影响；
-        // 行的 dt/hour 仍由 TrackStatsAggregator 从事件自身取，正确性不变（只是"按处理时刻聚合"）。
-        heatmapStream
-                .keyBy(h -> h.getDt() + "|" + h.getPageUrl() + "|" + h.getGridX() + "|" + h.getGridY())
-                .window(TumblingProcessingTimeWindows.of(Time.minutes(5)))
-                .reduce((a, b) -> {
-                    a.setClickCount(a.getClickCount() + b.getClickCount());
-                    return a;
-                })
-                .addSink(new MysqlHeatmapSink(mysqlUrl, mysqlUser, mysqlPassword))
-                .name("MySQL Heatmap Sink")
-                .uid("mysql-heatmap-sink");
-
-        // === Sink 5: MySQL daily stats ===
         DataStream<TrackStatsRecord> statsStream = cleaned
                 .flatMap(new TrackStatsAggregator())
                 .name("Stats Aggregator")
                 .uid("stats-aggregator");
 
+        // ================================================================
+        // 为什么是**处理时间**窗口，而不是事件时间 timeWindow()
+        // ================================================================
+        // 这两张实时表服务于「现在正在发生什么」，必须按墙钟每 5 分钟出数。
+        // `timeWindow(Time.minutes(5))` 走 TumblingEventTimeWindows + EventTimeTrigger，
+        // 只有水位线越过窗口末尾才关窗；而源端 parallelism=1，16 个 Kafka 分区在同一个
+        // source subtask 里合成一条水位线（取各分区最小值）——**只要有一个分区空闲或落后，
+        // 这条水位线就永久停在该分区最后一条事件的时间**。
+        // 实测碰到过：8 小时读了 26 万条事件、水位线一动不动、两张统计表 0 写入，
+        // 而 Parquet sink 按 checkpoint 滚动照旧落盘，于是 ODS「看着在长」、
+        // 看板却停在批回填的最后一小时。
+        // 换成处理时间后由 ProcessingTimeTrigger 按墙钟触发，不受水位线影响；
+        // 行的 dt/hour 仍由 TrackStatsAggregator 从事件自身取，正确性不变
+        // （只是"按处理时刻聚合"）。
+        // ================================================================
+
+        // daily：dt × event_name
         statsStream
-                .keyBy(s -> s.getDt() + "|" + s.getPageUrl() + "|" + s.getEventType())
-                // 处理时间窗口，理由见上方热力网格处的注释（事件时间窗口会被空闲分区冻住水位线）
+                .keyBy(s -> s.getDt() + "|" + s.getEventName())
                 .window(TumblingProcessingTimeWindows.of(Time.minutes(5)))
                 .process(new StatsWindowFunction())
                 .addSink(new MysqlStatsSink(mysqlUrl, mysqlUser, mysqlPassword))
-                .name("MySQL Stats Sink")
-                .uid("mysql-stats-sink");
+                .name("MySQL Realtime Daily Stats")
+                .uid("mysql-rt-daily");
 
-        // === Sink 6: MySQL hourly stats ===
-        // 与 daily 同一份 statsStream，只多一个 hour 维度：看板「今日按小时趋势」需要小时粒度，
-        // 而 t_track_stats_daily 没有小时列；小时表同时被批处理回填（dwd → t_track_stats_hourly），
-        // 实时/历史两条路都指向同一张表。键形状 4 段，StatsWindowFunction 按段数区分粒度。
+        // hourly：dt × hour × event_name（同一份 statsStream，只多一个 hour 维度）
         statsStream
-                .keyBy(s -> s.getDt() + "|" + s.getHour() + "|" + s.getPageUrl() + "|" + s.getEventType())
-                // 处理时间窗口：「今日按小时趋势」必须跟墙钟走（理由见上方热力网格处的注释）
+                .keyBy(s -> s.getDt() + "|" + s.getHour() + "|" + s.getEventName())
                 .window(TumblingProcessingTimeWindows.of(Time.minutes(5)))
                 .process(new StatsWindowFunction())
                 .addSink(new MysqlStatsSink(mysqlUrl, mysqlUser, mysqlPassword, MysqlStatsSink.Granularity.HOURLY))
-                .name("MySQL Hourly Stats Sink")
-                .uid("mysql-hourly-stats-sink");
+                .name("MySQL Realtime Hourly Stats")
+                .uid("mysql-rt-hourly");
 
-        env.execute("Track Event ETL Job (Flink 1.12)");
+        env.execute("Track Event ETL Job (Flink 1.13)");
     }
 }

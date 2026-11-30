@@ -397,7 +397,7 @@ spec:
                 --start-dt @START_DT@ --end-dt @END_DT@
                 --max-offsets-per-trigger 0
                 --bootstrap-servers kafka-svc:9092 --topic track-raw --ods-db ods
-                --mysql-url jdbc:mysql://mysql-svc:3306/db_course_crowd?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Shanghai
+                --mysql-url jdbc:mysql://mysql-svc:3306/db_course_analytics?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Shanghai
                 --mysql-user root --mysql-password root
             - name: POD_IP
               valueFrom:
@@ -449,7 +449,7 @@ spec:
             name: spark-batch-scripts
 ---
 # =============================================================================
-# Job 2: 维表同步（MySQL db_course_dining → Hive ods.t_restaurant/t_menu_item/t_order）
+# Job 2: 维表同步（MySQL db_course_analytics → Hive ods.t_restaurant/t_menu_item/t_order）
 # =============================================================================
 # 为什么需要这一步：TagExtractionJob 会 join ods.t_restaurant / t_menu_item / t_order
 # 拿菜系、口味、价格档、RFM 消费额，而这三张表**不会**由 ODS 装载产生（那份只写
@@ -591,7 +591,7 @@ spec:
               # 注意连接的是 **dining** 库（维表在这），不是 crowd 库
               value: >-
                 --hive-db ods --num-partitions 4
-                --mysql-url jdbc:mysql://mysql-svc:3306/db_course_dining?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Shanghai
+                --mysql-url jdbc:mysql://mysql-svc:3306/db_course_analytics?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Shanghai
                 --mysql-user root --mysql-password root
             - name: POD_IP
               valueFrom:
@@ -785,7 +785,7 @@ spec:
             - name: JOB_ARGS
               value: >-
                 --ods-db ods --dwd-db dwd
-                --mysql-url jdbc:mysql://mysql-svc:3306/db_course_crowd?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Shanghai
+                --mysql-url jdbc:mysql://mysql-svc:3306/db_course_analytics?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Shanghai
                 --mysql-user root --mysql-password root
             - name: POD_IP
               valueFrom:
@@ -978,7 +978,7 @@ spec:
             - name: JOB_ARGS
               value: >-
                 --hive-db dws --ods-db ods --dwd-db dwd
-                --mysql-url jdbc:mysql://mysql-svc:3306/db_course_crowd?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Shanghai
+                --mysql-url jdbc:mysql://mysql-svc:3306/db_course_analytics?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Shanghai
                 --mysql-user root --mysql-password root
             - name: POD_IP
               valueFrom:
@@ -1177,7 +1177,7 @@ spec:
                 --hbase-zookeeper-quorum hbase-master-svc:2181
                 --zookeeper-znode-parent /hbase
 
-                --mysql-url jdbc:mysql://mysql-svc:3306/db_course_crowd?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Shanghai
+                --mysql-url jdbc:mysql://mysql-svc:3306/db_course_analytics?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Shanghai
                 --mysql-user root --mysql-password root
                 --hive-db dws --ads-db ads
             - name: POD_IP

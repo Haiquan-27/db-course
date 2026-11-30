@@ -1,0 +1,40 @@
+server:
+  port: ${SERVER_PORT:8081}
+
+spring:
+  # ========== MySQL: the ADS serving database ==========
+  # Holds the pre-aggregated ADS tables plus the real-time tables the Flink leg writes.
+  datasource:
+    url: jdbc:mysql://${MYSQL_HOST:localhost}:${MYSQL_PORT:3306}/${MYSQL_DATABASE:db_course_analytics}?useUnicode=true&characterEncoding=utf-8&serverTimezone=UTC&useSSL=false&allowPublicKeyRetrieval=true
+    username: ${MYSQL_USER:root}
+    password: ${MYSQL_PASSWORD:root}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    hikari:
+      maximum-pool-size: 20
+      minimum-idle: 5
+      connection-timeout: 10000
+
+  # ========== Redis: cache in front of the ADS tables ==========
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+
+# ========== Spark Thrift Server: per-user point queries ==========
+# Empty by default: the API still serves every pre-aggregated endpoint, and
+# /api/health reports the Spark path as NOT_CONFIGURED rather than failing.
+analytics:
+  spark:
+    jdbc-url: ${SPARK_JDBC_URL:}
+    user: ${SPARK_JDBC_USER:}
+    password: ${SPARK_JDBC_PASSWORD:}
+    query-timeout-seconds: ${SPARK_QUERY_TIMEOUT:60}
+    max-rows: ${SPARK_MAX_ROWS:1000}
+  cache:
+    ttl-seconds: ${ADS_CACHE_TTL:300}
+
+# ========== Kafka (real-time lag reporting only) ==========
+kafka:
+  bootstrap-servers: ${KAFKA_BOOTSTRAP:localhost:9092}
+  topic-track-raw: ${KAFKA_TOPIC_TRACK_RAW:track-raw}

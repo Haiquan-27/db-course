@@ -12,6 +12,19 @@ import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
 
+/**
+ * 实时统计落 MySQL —— t_rt_event_stats_daily / t_rt_event_stats_hourly。
+ *
+ * 这两张表是"实时"这一侧的落点：Flink 每 5 分钟把窗口计数 upsert 进来，
+ * 前端看板查它们就能看到"今天各类事件正在长"。
+ * 与之对照的 ads_event_daily 是 Spark 次日算出来的 T+1 口径，
+ * 两者**故意并存**：一个快而粗，一个慢而准，课上的对比点就在这里。
+ *
+ * ON DUPLICATE KEY UPDATE 是累加（cnt = cnt + VALUES(cnt)），不是覆盖：
+ * 每个窗口的结果是"这一窗新增了多少条"，多窗累加才是当日总数；
+ * 覆盖写的话后一窗会把前一窗抹掉。作业重启重放时会重复累加 ——
+ * 这是 AT_LEAST_ONCE 语义下的已知代价，实时看板接受它（批处理那侧会给出准数）。
+ */
 public class MysqlStatsSink extends RichSinkFunction<StatsWindowResult> {
 
     private static final long serialVersionUID = 1L;
@@ -20,24 +33,16 @@ public class MysqlStatsSink extends RichSinkFunction<StatsWindowResult> {
     private static final long RETRY_DELAY_MS = 500;
     private static final Logger LOG = LoggerFactory.getLogger(MysqlStatsSink.class);
 
-    /** 统计粒度：daily 写 t_track_stats_daily，hourly 写 t_track_stats_hourly。 */
+    /** 统计粒度：daily 写 t_rt_event_stats_daily，hourly 写 t_rt_event_stats_hourly。 */
     public enum Granularity { DAILY, HOURLY }
 
     private static final String SQL_DAILY =
-            "INSERT INTO t_track_stats_daily (dt, page_url, event_type, event_count, unique_devices, avg_duration_ms) " +
-            "VALUES (?, ?, ?, ?, ?, ?) " +
-            "ON DUPLICATE KEY UPDATE " +
-            "  event_count = event_count + VALUES(event_count), " +
-            "  unique_devices = unique_devices + VALUES(unique_devices), " +
-            "  avg_duration_ms = (avg_duration_ms + VALUES(avg_duration_ms)) / 2";
+            "INSERT INTO t_rt_event_stats_daily (dt, event_name, cnt) VALUES (?, ?, ?) "
+          + "ON DUPLICATE KEY UPDATE cnt = cnt + VALUES(cnt)";
 
     private static final String SQL_HOURLY =
-            "INSERT INTO t_track_stats_hourly (dt, stat_hour, page_url, event_type, event_count, unique_devices, avg_duration_ms) " +
-            "VALUES (?, ?, ?, ?, ?, ?, ?) " +
-            "ON DUPLICATE KEY UPDATE " +
-            "  event_count = event_count + VALUES(event_count), " +
-            "  unique_devices = unique_devices + VALUES(unique_devices), " +
-            "  avg_duration_ms = (avg_duration_ms + VALUES(avg_duration_ms)) / 2";
+            "INSERT INTO t_rt_event_stats_hourly (dt, hour_of_day, event_name, cnt) VALUES (?, ?, ?, ?) "
+          + "ON DUPLICATE KEY UPDATE cnt = cnt + VALUES(cnt)";
 
     private final String jdbcUrl;
     private final String username;
@@ -72,11 +77,16 @@ public class MysqlStatsSink extends RichSinkFunction<StatsWindowResult> {
         connection = DriverManager.getConnection(jdbcUrl, username, password);
         connection.setAutoCommit(false);
         stmt = connection.prepareStatement(granularity == Granularity.HOURLY ? SQL_HOURLY : SQL_DAILY);
-        if (batch == null) batch = new ArrayList<>();
+        if (batch == null) {
+            batch = new ArrayList<>();
+        }
     }
 
     @Override
     public void invoke(StatsWindowResult result, Context context) throws Exception {
+        if (result == null || result.getEventName() == null || result.getEventName().isEmpty()) {
+            return;
+        }
         batch.add(result);
         if (batch.size() >= BATCH_SIZE) {
             try {
@@ -97,8 +107,9 @@ public class MysqlStatsSink extends RichSinkFunction<StatsWindowResult> {
     }
 
     private void flushWithRetry() throws Exception {
-        if (batch.isEmpty()) return;
-
+        if (batch.isEmpty()) {
+            return;
+        }
         for (int attempt = 1; attempt <= MAX_RETRIES; attempt++) {
             try {
                 flush();
@@ -122,24 +133,19 @@ public class MysqlStatsSink extends RichSinkFunction<StatsWindowResult> {
     }
 
     private void flush() throws SQLException {
-        if (batch.isEmpty()) return;
-
+        if (batch.isEmpty()) {
+            return;
+        }
         for (StatsWindowResult result : batch) {
             if (granularity == Granularity.HOURLY) {
                 stmt.setString(1, result.getDt());
                 stmt.setInt(2, Math.max(0, Math.min(23, result.getHour())));
-                stmt.setString(3, result.getPageUrl());
-                stmt.setString(4, result.getEventType());
-                stmt.setLong(5, result.getEventCount());
-                stmt.setInt(6, result.getUniqueDevices());
-                stmt.setInt(7, result.getAvgDurationMs());
+                stmt.setString(3, result.getEventName());
+                stmt.setLong(4, result.getCnt());
             } else {
                 stmt.setString(1, result.getDt());
-                stmt.setString(2, result.getPageUrl());
-                stmt.setString(3, result.getEventType());
-                stmt.setLong(4, result.getEventCount());
-                stmt.setInt(5, result.getUniqueDevices());
-                stmt.setInt(6, result.getAvgDurationMs());
+                stmt.setString(2, result.getEventName());
+                stmt.setLong(3, result.getCnt());
             }
             stmt.addBatch();
         }

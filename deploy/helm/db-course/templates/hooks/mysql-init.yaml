@@ -1,5 +1,5 @@
 {{- if .Values.app.enabled }}
-# MySQL 初始化：建库 + 灌业务表 DDL（表结构来自 files/schema/*.sql，ConfigMap 见 app/mysql-schema.yaml）。
+# MySQL 初始化：建库 + 灌 ADS 表 DDL（表结构来自 files/schema/analytics.sql，ConfigMap 见 app/mysql-schema.yaml）。
 # 建表这一步原本由 DolphinScheduler workflow / scripts/dolphinscheduler-orchestrate.py 做，
 # 两者已删，所以现在由 chart 自己保证幂等（全部 CREATE TABLE IF NOT EXISTS）。
 apiVersion: batch/v1
@@ -28,17 +28,14 @@ spec:
             - |
               set -e
               for i in $(seq 1 30); do mysqladmin -h mysql-svc -u root ping && break; sleep 5; done
-              mysql -h mysql-svc -u root -e "CREATE DATABASE IF NOT EXISTS {{ include "db-course.mysqlDbDining" . }} DEFAULT CHARSET utf8mb4;"
-              mysql -h mysql-svc -u root -e "CREATE DATABASE IF NOT EXISTS {{ include "db-course.mysqlDbCrowd" . }} DEFAULT CHARSET utf8mb4;"
+              mysql -h mysql-svc -u root -e "CREATE DATABASE IF NOT EXISTS {{ include "db-course.mysqlDbAnalytics" . }} DEFAULT CHARSET utf8mb4;"
               mysql -h mysql-svc -u root -e "CREATE DATABASE IF NOT EXISTS {{ include "db-course.mysqlDbHive" . }} DEFAULT CHARSET utf8mb4;"
               echo "=== ensure grants for dbcourse ==="
-              mysql -h mysql-svc -u root -e "GRANT ALL PRIVILEGES ON \`{{ include "db-course.mysqlDbDining" . }}\`.* TO 'dbcourse'@'%';"
-              mysql -h mysql-svc -u root -e "GRANT ALL PRIVILEGES ON \`{{ include "db-course.mysqlDbCrowd" . }}\`.* TO 'dbcourse'@'%';"
+              mysql -h mysql-svc -u root -e "GRANT ALL PRIVILEGES ON \`{{ include "db-course.mysqlDbAnalytics" . }}\`.* TO 'dbcourse'@'%';"
               mysql -h mysql-svc -u root -e "GRANT ALL PRIVILEGES ON \`{{ include "db-course.mysqlDbHive" . }}\`.* TO 'dbcourse'@'%';"
               mysql -h mysql-svc -u root -e "FLUSH PRIVILEGES;"
-              echo "=== loading business tables ==="
-              mysql -h mysql-svc -u root {{ include "db-course.mysqlDbDining" . }} < /schema/dining.sql
-              mysql -h mysql-svc -u root {{ include "db-course.mysqlDbCrowd" . }} < /schema/crowd.sql
+              echo "=== loading ADS tables ==="
+              mysql -h mysql-svc -u root {{ include "db-course.mysqlDbAnalytics" . }} < /schema/analytics.sql
               echo "MySQL databases + tables ensured"
           volumeMounts:
             - name: schema

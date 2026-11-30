@@ -1,0 +1,7 @@
+# CI-only Dockerfile: directly copy pre-built dist from GitLab artifact.
+# For local builds, use Dockerfile.analytics-frontend (multi-stage) instead.
+# 基础镜像 openresty-prometheus（含 lua-resty-prometheus + 主 nginx.conf，见 deploy/openresty/）。
+FROM harbor.bbt.sspu.edu.cn/sspu/openresty-prometheus:latest
+COPY db-course-analytics-frontend/dist /usr/share/nginx/html
+COPY db-course-analytics-frontend/nginx.conf /usr/local/openresty/nginx/conf/conf.d/default.conf
+EXPOSE 80

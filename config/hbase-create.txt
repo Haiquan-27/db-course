@@ -1,34 +1,55 @@
 =============================================================================
- HBase Shell Commands — db-course Crowd Packet System
+ HBase Shell Commands — db-course 用户行为分析平台
 =============================================================================
- Run via:
+ HBase 在这个平台里只承担一件事：**维表 id-mapping**。
+
+ 行为事件从 Kafka 进来时只有 id（user_id / restaurant_id / item_id）。
+ 分析要的是属性（用户的城市/性别/会员等级、餐厅的菜系/城市、菜品的品类/价格），
+ 这些属性在数据集里是独立的维表。Flink 处理每条事件时来这里点查一次，把属性
+ 盖章到事件上（DimEnrichmentFunction），下游 Hive 里的事件就有完整维度了 ——
+ 不需要每次分析都回维表 join。
+
+ 为什么用 HBase 而不是 Redis/MySQL：
+   - rowkey 就是业务 id，纯点查，没有范围扫描；单条 Get 在毫秒级，扛得住 3 亿条事件的吞吐
+   - 维表是全量重刷的（DimToHBaseJob 每天覆盖写），不需要事务，不需要 join
+   - 属性列会随分析需求增减，列族下动态加列不用改表结构
+
+ 运行方式：
    hbase shell hbase-create.txt
-   -- or --
-   echo "create_namespace 'crowd'" | hbase shell
+   -- 或 --
+   echo "create_namespace 'dim'" | hbase shell
+
+ 注意：helm 部署时这三张表由 hooks/hbase-init.yaml 建（表名来自 _helpers.tpl 的
+ hbaseTableUser / hbaseTableRestaurant / hbaseTableItem），**改这里必须同步改那里**。
 =============================================================================
 
 -- ===========================================================================
--- 1. Create namespace for crowd-packet tables
+-- 1. 建命名空间
 -- ===========================================================================
-create_namespace 'crowd', {
-  'hbase.namespace.quota.maxregions' => '100'
-}
+create_namespace 'dim'
 
--- Verify
-list_namespace_tables 'crowd'
+-- 验证
+list_namespace_tables 'dim'
 
 -- ===========================================================================
--- 2. Create crowd_packet table
---    Stores user-crowd membership rows.
---    RowKey:  \x01<crowd_id_rev>\x00<user_id>
---             (crowd_id prefix reversed for scan locality)
+-- 2. dim:user —— 用户属性
+--    RowKey:  user_id（形如 u_000000000001）
 --    Column Family: cf
---      cf:device_id     → device identifier
---      cf:tags          → hit tags (JSON array)
---      cf:add_time      → timestamp when user was added to the crowd
---      cf:expire_time   → optional TTL for crowd membership
+--      cf:register_time / cf:register_dt / cf:register_channel
+--      cf:gender / cf:birth_year / cf:age_band（衍生）
+--      cf:city / cf:province / cf:district
+--      cf:device_type / cf:os_type
+--      cf:price_level       → 习惯消费档位 1(低)-5(高)
+--      cf:cuisine_pref_top  → 最偏好菜系
+--      cf:activity_tier     → very_active/active/casual/dormant
+--      cf:is_anonymous      → 游客账号（未绑手机）
+--      cf:last_active_time / cf:updated_at
+--
+--    预分区 8 个：user_id 是**定长零填充**的（u_ + 12 位数字），所以字符串序
+--    就是数值序 —— 按数值区间等分即可，写入不会全压最后一个 region。
+--    规模：1,000,000 用户（manifest.json），8 区 ⇒ 每区 ~125,000。
 -- ===========================================================================
-create 'crowd:crowd_packet',
+create 'dim:user',
   {NAME => 'cf',
    VERSIONS => 1,
    COMPRESSION => 'SNAPPY',
@@ -36,51 +57,23 @@ create 'crowd:crowd_packet',
    DATA_BLOCK_ENCODING => 'FAST_DIFF',
    BLOCKCACHE => true,
    BLOCKSIZE => 65536,
-   MIN_VERSIONS => 0,
-   TTL => '2147483647',        -- Keep forever (max Java int)
-   KEEP_DELETED_CELLS => false,
-   IN_MEMORY => false,
-   CACHE_INDEX_ON_WRITE => true,
-   CACHE_BLOOMS_ON_WRITE => true}
+   IN_MEMORY => false}
 
--- Pre-split: 6 regions for uniform load distribution
--- RowKey prefix is crowd_id_rev starting with \x01 as salt
--- Split points cover the key space evenly
--- 预分区说明:
---   RowKey = \x01 + crowd_id_rev + \x00 + user_id
---   The leading \x01 is a salt byte for write distribution.
---   Split points divide the range [\x02, \x0a] into 5 segments.
---   Region 0: [\x01, \x02)
---   Region 1: [\x02, \x04)
---   Region 2: [\x04, \x06)
---   Region 3: [\x06, \x08)
---   Region 4: [\x08, \x0a)
---   Region 5: [\x0a,  )
-split 'crowd:crowd_packet', ['\x02', '\x04', '\x06', '\x08', '\x0a']
+-- ⚠️ 切点必须是**带引号的字符串字面量**：hbase shell 会把裸数字当类型化值，
+--    split 在字符串 rowkey 上会失败。
+split 'dim:user', ['u_000000125000', 'u_000000250000', 'u_000000375000', 'u_000000500000', 'u_000000625000', 'u_000000750000', 'u_000000875000']
 
-describe 'crowd:crowd_packet'
+describe 'dim:user'
 
 -- ===========================================================================
--- 3. Create user_tag table
---    Stores per-user tag vectors computed by Spark TagExtractionJob.
---    RowKey:  \x01<user_id_rev>
---    Column Family: cf
---      cf:user_id       → user identifier
---      cf:device_id     → device identifier
---      cf:city          → user city
---      cf:cuisine_tags  → cuisine preference tags (JSON)
---      cf:taste_tags    → taste preference tags
---      cf:active_meal   → active meal periods
---      cf:price_level   → price sensitivity level
---      cf:order_freq    → order frequency category
---      cf:meal_scene    → dining scene tags
---      cf:device_type   → device type classification
---      cf:os_type       → operating system
---      cf:total_orders_30d  → order count last 30 days
---      cf:total_spend_30d   → total spend last 30 days
---      cf:tag_gen_date  → date when tags were generated
+-- 3. dim:restaurant —— 餐厅属性
+--    RowKey:  restaurant_id（形如 r_00000001）
+--      cf:restaurant_name / cf:brand_name / cf:is_chain / cf:cuisine
+--      cf:price_level / cf:price_band / cf:city / cf:province / cf:district
+--      cf:avg_rating / cf:rating_count / cf:monthly_sales / cf:status
+--    规模：20,945 家（manifest.json），4 区 ⇒ 每区 ~5,200。
 -- ===========================================================================
-create 'crowd:user_tag',
+create 'dim:restaurant',
   {NAME => 'cf',
    VERSIONS => 1,
    COMPRESSION => 'SNAPPY',
@@ -88,54 +81,39 @@ create 'crowd:user_tag',
    DATA_BLOCK_ENCODING => 'FAST_DIFF',
    BLOCKCACHE => true,
    BLOCKSIZE => 65536,
-   TTL => '7776000',            -- 90-day TTL, tags regenerated daily
    IN_MEMORY => false}
 
--- Pre-split: 4 regions for user_tag
--- RowKey = \x01 + reversed(user_id)
--- Spreads write load across regions by user_id distribution
-split 'crowd:user_tag', ['\x02', '\x04', '\x06', '\x08']
+split 'dim:restaurant', ['r_00005236', 'r_00010472', 'r_00015708']
 
-describe 'crowd:user_tag'
+describe 'dim:restaurant'
 
 -- ===========================================================================
--- 4. Create als_rec table
---    Stores per-user ALS Top-N restaurant recommendations.
---    RowKey:  \x02<user_id_rev>
---             (\x02 salt byte to distinguish from user_tag table which uses \x01)
---    Column Family: rec
---      rec:restaurant_ids    → JSON array of top 50 restaurant IDs
---      rec:scores            → JSON array of corresponding predicted scores
---      rec:data_sources      → JSON array of data source labels (behavior|crowd_aug|mixed)
---      rec:gen_date          → generation date (yyyyMMdd)
---      rec:model_version     → model version string
---      rec:num_recs          → number of recommendations stored
+-- 4. dim:item —— 菜品属性
+--    RowKey:  item_id（形如 dish_00000065）
+--      cf:restaurant_id / cf:item_name / cf:category / cf:cuisine
+--      cf:price / cf:original_price / cf:is_signature / cf:is_available / cf:sales_count
+--    规模：418,975 条（manifest.json），4 区 ⇒ 每区 ~104,700。
 -- ===========================================================================
-create 'crowd:als_rec',
-  {NAME => 'rec',
+create 'dim:item',
+  {NAME => 'cf',
    VERSIONS => 1,
    COMPRESSION => 'SNAPPY',
    BLOOMFILTER => 'ROW',
    DATA_BLOCK_ENCODING => 'FAST_DIFF',
    BLOCKCACHE => true,
    BLOCKSIZE => 65536,
-   TTL => '604800',             -- 7-day TTL, regenerated daily
    IN_MEMORY => false}
 
--- Pre-split: 4 regions for uniform user_id distribution
--- RowKey = \x02 + reversed(user_id)
--- Split points cover the key space
--- Region 0: [\x02, \x03)
--- Region 1: [\x03, \x05)
--- Region 2: [\x05, \x07)
--- Region 3: [\x07, \x09)
--- Region 4: [\x09,  )
-split 'crowd:als_rec', ['\x03', '\x05', '\x07', '\x09']
+split 'dim:item', ['dish_00104744', 'dish_00209488', 'dish_00314232']
 
-describe 'crowd:als_rec'
+describe 'dim:item'
 
 -- ===========================================================================
--- 5. Verify all tables
+-- 5. 总检查
 -- ===========================================================================
-list_namespace_tables 'crowd'
+list_namespace_tables 'dim'
 status 'detailed'
+
+-- 抽查一条：确认维表灌进去了（DimToHBaseJob 跑完之后）
+-- get 'dim:user', 'u_000000000001'
+-- count 'dim:user'   -- 应等于 1,000,000

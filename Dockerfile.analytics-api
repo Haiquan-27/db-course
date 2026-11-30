@@ -1,0 +1,28 @@
+# Stage 1: Maven build
+FROM maven:3.9-eclipse-temurin-17 AS builder
+WORKDIR /app
+# 配置南大 Maven 镜像源
+RUN mkdir -p /root/.m2 && \
+    cat > /root/.m2/settings.xml <<'EOF'
+<settings xmlns="http://maven.apache.org/SETTINGS/1.2.0"
+          xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+          xsi:schemaLocation="http://maven.apache.org/SETTINGS/1.2.0 https://maven.apache.org/xsd/settings-1.2.0.xsd">
+  <mirrors>
+    <mirror>
+      <id>nexus</id>
+      <mirrorOf>*</mirrorOf>
+      <name>NJU Mirror</name>
+      <url>http://mirrors.bbt.sspu.edu.cn/repository/maven-public</url>
+    </mirror>
+  </mirrors>
+</settings>
+EOF
+COPY . .
+RUN mvn clean package -pl db-course-analytics -am -DskipTests -B
+
+# Stage 2: Runtime
+FROM eclipse-temurin:17-jre-alpine
+WORKDIR /app
+COPY --from=builder /app/db-course-analytics/target/db-course-analytics-1.0.0.jar app.jar
+EXPOSE 8081
+ENTRYPOINT ["java", "-jar", "app.jar"]

@@ -1,8 +1,14 @@
 # =============================================================================
-# docker-compose.yml — db-course Crowd Packet System
+# docker-compose.yml — db-course 用户行为分析平台（本地开发栈）
 #
-# 12 middleware services for the crowd packet advertising platform.
-# All services are containerized for development and teaching environments.
+# 这是**本地跑**的那套（真集群用 deploy/helm/db-course）。两份的差异只在存储基座：
+#   本地  → hdfs://namenode:9000（下面这两个容器）
+#   集群  → s3a://db-course/warehouse（集群里**没有** HDFS，见 values.yaml 注释）
+# 上层（Hive 外表 / Spark warehouse 路径）是同一个 hadoop FileSystem 接口，
+# 所以换的只是 core-site.xml。
+#
+# 组件：MySQL / Redis / ZooKeeper / Kafka / HDFS(NN+DN) / Hive Metastore / HBase / Flume
+# Neo4j 与 MongoDB 已随人群包/广告业务删除。
 #
 # Usage:
 #   docker compose up -d
@@ -34,10 +40,6 @@ volumes:
     driver: local
   hbase-data:
     driver: local
-  neo4j-data:
-    driver: local
-  mongodb-data:
-    driver: local
   flume-checkpoint:
     driver: local
   flume-data:
@@ -51,9 +53,9 @@ volumes:
 services:
 
   # ---------------------------------------------------------------------------
-  # 1. MySQL 8.0 — Business database
-  #    Stores users, restaurants, menus, orders, advertising campaigns,
-  #    and ID-Mapping tables. Also serves as Hive Metastore backend.
+  # 1. MySQL 8.0 — ADS 汇总层 + 实时层
+  #    Spark 批处理把预聚合指标写这里，analytics-api 读它（前面一层 Redis 缓存）⇒ 毫秒。
+  #    同时兼作 Hive Metastore 的库。
   # ---------------------------------------------------------------------------
   mysql:
     image: mysql:8.0
@@ -66,14 +68,15 @@ services:
       - mysql-data:/var/lib/mysql
     environment:
       MYSQL_ROOT_PASSWORD: root
-      MYSQL_DATABASE: db_course
-      MYSQL_USER: dbuser
-      MYSQL_PASSWORD: dbpass
+      MYSQL_DATABASE: db_course_analytics
+      MYSQL_USER: dbcourse
+      MYSQL_PASSWORD: dbcourse
       TZ: Asia/Shanghai
     command: >
       --character-set-server=utf8mb4
       --collation-server=utf8mb4_unicode_ci
-      --default-time-zone=+8:00
+      # 数据集全程 UTC：这里跟着 UTC，否则所有带时间的指标整体偏 8 小时
+      --default-time-zone=+00:00
       --max_connections=500
       --innodb_buffer_pool_size=2G
       --binlog_format=row
@@ -85,9 +88,8 @@ services:
       start_period: 60s
 
   # ---------------------------------------------------------------------------
-  # 2. Redis 7.2 — Cache and real-time counters
-  #    Used for session cache, hot restaurant cache, real-time event counters
-  #    (HyperLogLog + Sorted Set), crowd export cache, ad frequency control.
+  # 2. Redis 7.2 — 缓存 + 实时计数
+  #    压在 ADS 前面做缓存（热点聚合结果 key + TTL）；Flink 侧用 HyperLogLog 数在线设备。
   # ---------------------------------------------------------------------------
   redis:
     image: redis:7.2-alpine
@@ -282,10 +284,10 @@ services:
         condition: service_started
 
   # ---------------------------------------------------------------------------
-  # 8. HBase (dajobe 2.5.5) — Crowd packet storage
-  #    Primary storage for crowd packet results.
-  #    Column family: cf, with snappy compression and row bloom filters.
-  #    Namespace: crowd, Tables: crowd_packet, user_tag
+  # 8. HBase (dajobe 2.5.5) — 维表 id-mapping
+  #    Flink 处理每条行为事件时，用 user_id / restaurant_id / item_id 来这里点查属性，
+  #    盖章到事件上（DimEnrichmentFunction）。rowkey 就是业务 id，所以是纯点查。
+  #    Namespace: dim, Tables: dim:user, dim:restaurant, dim:item
   # ---------------------------------------------------------------------------
   hbase:
     image: dajobe/hbase:2.5.5
@@ -325,76 +327,9 @@ services:
         condition: service_healthy
 
   # ---------------------------------------------------------------------------
-  # 9. Neo4j 5.14 — Graph database for relationship expansion
-  #    Stores User-Restaurant-Cuisine-Taste-Scene graph for crowd expansion
-  #    via CO_VISIT and CO_TASTE relationships.
-  # ---------------------------------------------------------------------------
-  neo4j:
-    image: neo4j:5.14
-    container_name: db-course-neo4j
-    hostname: neo4j
-    restart: unless-stopped
-    ports:
-      - "7474:7474"
-      - "7687:7687"
-    volumes:
-      - neo4j-data:/data
-      - neo4j-data:/logs
-      - neo4j-data:/import
-    environment:
-      NEO4J_AUTH: neo4j/password
-      NEO4J_PLUGINS: '["apoc", "graph-data-science"]'
-      NEO4J_dbms_memory_heap_initial__size: "2G"
-      NEO4J_dbms_memory_heap_max__size: "8G"
-      NEO4J_dbms_memory_pagecache_size: "2G"
-      NEO4J_dbms_connector_bolt_listen__address: "0.0.0.0:7687"
-      NEO4J_dbms_connector_http_listen__address: "0.0.0.0:7474"
-      NEO4J_dbms_security_procedures_unrestricted: "apoc.*,gds.*"
-      NEO4J_dbms_security_procedures_allowlist: "apoc.*,gds.*"
-      NEO4J_dbms_tx__log_rotation_retention__policy: "7 days"
-      NEO4J_dbms_logs_query_enabled: true
-      NEO4J_dbms_logs_query_threshold: "1000 ms"
-    healthcheck:
-      test: cypher-shell -u neo4j -p password "RETURN 1"
-      interval: 15s
-      timeout: 10s
-      retries: 5
-      start_period: 60s
-
-  # ---------------------------------------------------------------------------
-  # 10. MongoDB 7.0 — Ad creative & behavior snapshot store
-  #     Stores ad creatives as nested documents and user behavior snapshots
-  #     with TTL-based auto-expiry (90 days).
-  # ---------------------------------------------------------------------------
-  mongodb:
-    image: mongo:7.0
-    container_name: db-course-mongodb
-    hostname: mongodb
-    restart: unless-stopped
-    ports:
-      - "27017:27017"
-    volumes:
-      - mongodb-data:/data/db
-      - ./mongodb-init.js:/docker-entrypoint-initdb.d/mongodb-init.js:ro
-    environment:
-      MONGO_INITDB_ROOT_USERNAME: admin
-      MONGO_INITDB_ROOT_PASSWORD: password
-      MONGO_INITDB_DATABASE: crowd_packet
-    command: >
-      mongod
-      --wiredTigerCacheSizeGB 2
-      --maxConns 1000
-    healthcheck:
-      test: echo 'db.runCommand("ping").ok' | mongosh mongodb://admin:password@localhost:27017/admin --quiet
-      interval: 10s
-      timeout: 5s
-      retries: 5
-      start_period: 30s
-
-  # ---------------------------------------------------------------------------
-  # 11. Flume — Log collector
-  #     Agent a1: spooldir source monitors /var/log/db-course/track/,
-  #     file channel with 1M capacity, Kafka Sink to topic track-raw.
+  # 9. Flume — 日志采集
+  #    Agent a1: TAILDIR source 盯回放器写出的日志文件，file channel 缓冲，
+  #    Kafka Sink 投到 track-raw。
   # ---------------------------------------------------------------------------
   flume:
     image: flume:1.11.0
@@ -407,6 +342,7 @@ services:
       - ./flume-track.conf:/opt/flume/conf/flume-track.conf:ro
       - flume-checkpoint:/var/lib/flume/checkpoint
       - flume-data:/var/lib/flume/data
+      # 回放器与 Flume 共用的落盘目录（生产是 emptyDir，见 helm templates/app/replayer.yaml）
       - flume-logs:/var/log/db-course/track
     environment:
       FLUME_AGENT_NAME: a1

@@ -9,16 +9,16 @@
     <version>1.0.0</version>
     <packaging>pom</packaging>
 
-    <name>DB Course - Crowd Packet System</name>
-    <description>Multi-module Maven project for crowd packet analysis and advertising platform</description>
+    <name>DB Course - User Behaviour Analytics Platform</name>
+    <description>Hadoop-family data warehouse over the public dining-user-behavior dataset:
+        replay/Flume -> Kafka -> Flink (+HBase id-mapping) -> Hive -> Spark ODS/DWD/DWS/ADS
+        -> MySQL + Redis (fast path) and Spark Thrift Server (per-user point queries)</description>
 
     <modules>
         <module>db-course-common</module>
-        <module>db-course-dining</module>
-        <module>db-course-crowd</module>
+        <module>db-course-analytics</module>
         <module>db-course-spark</module>
         <module>db-course-flink</module>
-        <module>db-course-neo4j</module>
     </modules>
 
     <properties>
@@ -45,8 +45,6 @@
         <!-- Data store driver versions -->
         <mysql-connector.version>8.1.0</mysql-connector.version>
         <jedis.version>4.4.6</jedis.version>
-        <neo4j-driver.version>5.14.0</neo4j-driver.version>
-        <mongodb-driver.version>4.11.1</mongodb-driver.version>
 
         <!-- Messaging -->
         <kafka.version>3.6.0</kafka.version>
@@ -88,12 +86,7 @@
             </dependency>
             <dependency>
                 <groupId>com.db.course</groupId>
-                <artifactId>db-course-dining</artifactId>
-                <version>${project.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>com.db.course</groupId>
-                <artifactId>db-course-crowd</artifactId>
+                <artifactId>db-course-analytics</artifactId>
                 <version>${project.version}</version>
             </dependency>
 
@@ -128,20 +121,6 @@
                 <groupId>org.apache.hbase</groupId>
                 <artifactId>hbase-client</artifactId>
                 <version>${hbase.version}</version>
-            </dependency>
-
-            <!-- ====== Neo4j ====== -->
-            <dependency>
-                <groupId>org.neo4j.driver</groupId>
-                <artifactId>neo4j-java-driver</artifactId>
-                <version>${neo4j-driver.version}</version>
-            </dependency>
-
-            <!-- ====== MongoDB ====== -->
-            <dependency>
-                <groupId>org.mongodb</groupId>
-                <artifactId>mongodb-driver-sync</artifactId>
-                <version>${mongodb-driver.version}</version>
             </dependency>
 
             <!-- ====== Spark ====== -->

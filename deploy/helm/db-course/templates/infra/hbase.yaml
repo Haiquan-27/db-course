@@ -65,7 +65,7 @@ data:
         <name>zookeeper.znode.parent</name>
         <value>{{ .Values.hbase.znodeParent }}</value>
       </property>
-      <!-- 应用（crowd-api 等）从 ZK 里读到 master 的地址；standalone 模式下
+      <!-- 应用（analytics-api 等）从 ZK 里读到 master 的地址；standalone 模式下
            regionserver 与 master 同 JVM，不要显式设置 regionserver.hostname
            （HBase 2.6 会报 “regionserver.hostname 与
            regionserver.hostname.disable.master.reversedns 互斥” 而启动失败）。 -->
