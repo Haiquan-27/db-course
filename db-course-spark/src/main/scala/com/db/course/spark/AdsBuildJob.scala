@@ -575,6 +575,17 @@ object AdsBuildJob {
       (p, v)
     }
 
+    // 每个 branch 都必须保证 dim_key 非 NULL —— MySQL 侧 ads_leaderboard.dim_key 是
+    // NOT NULL 且在主键里，一行 NULL 会让**整张表**的 JDBC 批插入失败：
+    //   java.sql.BatchUpdateException: Column 'dim_key' cannot be null
+    // （2026-11-30 实测：ads-to-mysql 的 9 张表里这一张整表同步失败，其余正常。）
+    //
+    // 来源是身份缺失，不是 SQL 写错：dwd_order.user_id 在设备下单、id-map 又没补回时
+    // 保持 NULL（见 DwdBuildJob.buildOrder）。这类订单**无法归到人**，把它们汇总成一个
+    // "匿名" 条目会把几百万互不相关的用户凑成一个假的"大R"，所以正确做法是从按人的
+    // 榜单里**排除**，而不是 coalesce 成占位符 —— 这和 city_gmv 用 '未知' 不同：
+    // 城市缺失仍是一笔真实交易的地理归属，用户缺失则根本不知道是谁。
+    // 同理，restaurant_id / item_id 为空的订单行也进不了各自的实体榜。
     val branch = (sql: String) => sql
     val boardSqls = pms.flatMap { case (p, pm) => Seq(
       branch(s"""
@@ -584,7 +595,7 @@ object AdsBuildJob {
         FROM ${c.dwdT("dwd_order")} o
         JOIN $pm m ON o.dt = m.day_dt
         LEFT JOIN ${c.dwdT("dwd_user")} u ON o.user_id = u.user_id
-        WHERE o.is_paid
+        WHERE o.is_paid AND NULLIF(o.user_id, '') IS NOT NULL
         GROUP BY m.pstart, o.user_id, u.nickname
       """),
       branch(s"""
@@ -594,6 +605,7 @@ object AdsBuildJob {
         FROM ${c.dwdT("dwd_order")} o
         JOIN $pm m ON o.dt = m.day_dt
         LEFT JOIN ${c.dwdT("dwd_user")} u ON o.user_id = u.user_id
+        WHERE NULLIF(o.user_id, '') IS NOT NULL
         GROUP BY m.pstart, o.user_id, u.nickname
       """),
       branch(s"""
@@ -603,7 +615,7 @@ object AdsBuildJob {
         FROM ${c.dwdT("dwd_order")} o
         JOIN $pm m ON o.dt = m.day_dt
         LEFT JOIN ${c.dwdT("dwd_restaurant")} r ON o.restaurant_id = r.restaurant_id
-        WHERE o.is_paid
+        WHERE o.is_paid AND NULLIF(o.restaurant_id, '') IS NOT NULL
         GROUP BY m.pstart, o.restaurant_id, r.restaurant_name
       """),
       branch(s"""
@@ -624,6 +636,7 @@ object AdsBuildJob {
         FROM ${c.dwdT("dwd_order_item")} i
         JOIN $pm m ON i.dt = m.day_dt
         LEFT JOIN ${c.dwdT("dwd_menu_item")} mi ON i.item_id = mi.item_id
+        WHERE NULLIF(i.item_id, '') IS NOT NULL
         GROUP BY m.pstart, i.item_id, mi.item_name
       """))
     }
