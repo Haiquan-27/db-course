@@ -355,6 +355,26 @@ replayer-image:
         --destination=${REGISTRY}/dataset-replayer:latest
   rules: *package-rules
 
+# ---------- flume 镜像 (回放器的采集 sidecar: TAILDIR → Kafka) ----------
+# 87 MB 的 Flume 发行包不进仓库，Dockerfile 里用独立的 curl 阶段从国内 Apache 镜像
+# 拉取并校验 sha512（见 docker/flume/Dockerfile）。
+# tag 固定 1.11.0（不是 $CI_COMMIT_SHORT_SHA）：values.yaml 的 image.flume 直接引用
+# 这个版本 tag，运行时工具镜像按版本而非按提交走。
+flume-image:
+  stage: package
+  image:
+    name: $KANIKO_IMAGE
+    entrypoint: [""]
+  extends: .kaniko_harbor_auth
+  script:
+    - /kaniko/executor
+        --skip-tls-verify
+        --context=${CI_PROJECT_DIR}/docker/flume
+        --dockerfile=Dockerfile
+        --destination=${REGISTRY}/flume:${CI_COMMIT_TAG:-$CI_COMMIT_SHORT_SHA}
+        --destination=${REGISTRY}/flume:1.11.0
+  rules: *package-rules
+
 # ---------- kaggle-uploader 镜像 (离线数据集 → Kaggle) ----------
 # 集群里没有 kaggle CLI，上传又要从集群内发起（见 Dockerfile.ci.kaggle-uploader）。
 kaggle-uploader-image:

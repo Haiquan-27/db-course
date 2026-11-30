@@ -222,14 +222,82 @@ kubectl logs -n advisor-bbt -l app=flink-submit --tail=100
     `dim:*` 维表（盖属性列）。**表不存在时每条事件都走空查** —— 不报错，只是 `user_id_mapped`
     全空、富化列全是 null。所以顺序是：`id-map`、`dim-to-hbase` 先跑完，再 `kubectl apply` 这个 Job。
 
-### 6.3 实时腿的两个开关
+### 6.3 实时腿上线：一个不能换的顺序
 
-实时腿要真正出数据，除了提交 Flink 作业，还要打开回放器（它默认是关的）：
+链路是 `回放器写日志 → Flume TAILDIR → Kafka track-raw → Flink → Parquet / MySQL / Redis`。
+**每一步都有一种"不报错的失败"**（空查、空分区、auto-create 的 1 分区、冻结的水位线），
+所以顺序固定，最后一段是验收 —— 只看 pod `Running` 等于没验。
+
+**1. 前置（缺了不会报错，只是结果为空）**
 
 ```bash
-# 在 profiles/app.yaml 里把 app.replayer.enabled 设为 true，再 upgrade；
-# 它的 args 由 values.yaml 的 app.replayer.{speed,dtFrom,dtTo,loop} 控制。
+bash scripts/jobs/run-stage.sh id-map        --dt-from today-30 --dt-to today-1
+bash scripts/jobs/run-stage.sh dim-to-hbase  --dt-from today-30 --dt-to today-1
 ```
+
+这两条建的是 HBase 的 `dim:id_map` 与 `dim:user|restaurant|item`。缺 `dim:id_map`，
+`user_id_mapped` 永远为空；缺维表，富化列全是 `null` —— 作业照样 RUNNING。
+
+Kafka 的两个 topic 由 chart 的 hook `db-course-kafka-topics-init` 在 `helm upgrade` 时建好
+（`track-raw` 16 分区 / `track-clean` 8 分区）。确认一次，**分区数必须是 16**：
+
+```bash
+kubectl exec -n advisor-bbt kafka-0 -- \
+  kafka-topics --bootstrap-server localhost:9092 --describe --topic track-raw | head -1
+```
+
+**2. 先提交 Flink，再喂数据**
+
+作业用 `--start-position group-offsets`：topic 里已经有数据时，它从**末尾**开始消费，
+前面那批就不进 ODS 了。所以顺序是 Flink 先就位、回放器后开。
+
+```bash
+kubectl apply -f deploy/k8s/flink/flink-track-etl.yaml
+kubectl logs -n advisor-bbt -l app=flink-submit --tail=100
+```
+
+**3. 打开回放器（默认是关的）**
+
+```bash
+helm upgrade --install db-course deploy/helm/db-course -n advisor-bbt \
+  -f deploy/helm/db-course/profiles/infra.yaml \
+  -f deploy/helm/db-course/profiles/app.yaml \
+  --set app.replayer.enabled=true \
+  --set app.replayer.dtFrom=2026-11-25 --set app.replayer.dtTo=2026-11-25
+```
+
+`--set` 只是这一次生效；要长期开着，就在 `profiles/app.yaml` 里把 `app.replayer.enabled`
+改成 `true` 并写死 `dtFrom/dtTo`。参数含义见 `values.yaml` 的 `app.replayer`：
+`speed` 是回放倍速（`3600x` = 一秒回放一小时），`tables` 默认 `events,orders`，
+`loop` 打开后放完再从头来。
+
+**4. 验收（四个 sink 都要有东西）**
+
+```bash
+# (a) Flume 真的在采：日志里应有 TAILDIR 的 filegroups 与 KafkaSink 配置回显，
+#     之后是逐文件的 "Taildir source completed" / sink 批次。
+kubectl logs -n advisor-bbt deploy/dataset-replayer -c flume --tail=80
+
+# (b) Kafka 在进数据（这是最快的一条：有消息就说明回放器+Flume 通了）
+kubectl exec -n advisor-bbt kafka-0 -- \
+  kafka-console-consumer --bootstrap-server localhost:9092 \
+  --topic track-raw --max-messages 3 --timeout-ms 20000
+
+# (c) Flink 落 MySQL 的实时表（处理时间窗口，5 分钟滚一次）
+kubectl exec -n advisor-bbt mysql-0 -c mysql -- mysql -uroot -proot db_course_analytics -e \
+  "select dt,event_name,cnt,updated_at from t_rt_event_stats_daily order by updated_at desc limit 10;"
+
+# (d) Redis 的在线设备 HLL（key = track:online:<dt>:<hour>，UTC）
+kubectl exec -n advisor-bbt redis-0 -- \
+  sh -c 'for k in $(redis-cli --scan --pattern "track:online:*" | head -3); do echo "$k $(redis-cli pfcount $k)"; done'
+```
+
+Parquet 那一路（`ods.track_stream`）要几分钟才滚出一个文件 —— 它由 Flink 的
+`FileSystem` sink 按 checkpoint 间隔写，别拿它当第一验收点。
+
+**关掉回放器**：`--set app.replayer.enabled=false` 再 upgrade（`strategy: Recreate`，
+旧 pod 先退）。Flume 的 TAILDIR 位点在 pod 内的 emptyDir 里，pod 重建时日志也一起没了，
+不会重复投递。
 
 ---
 
@@ -281,6 +349,8 @@ mkdocs serve     # 本地预览（源码在 docs/，配置 mkdocs.yml）
 |---|---|---|
 | 富化列全是 null，但不报错 | Flink 提交时 HBase `dim:*` 表还不存在，id-mapping 走空查 | 先 `run-stage.sh dim-to-hbase`，再提交 Flink |
 | `user_id_mapped` 全空、`identity_mapped` 一直为 0 | `dim:id_map` 没建好（`id-map` stage 没跑过，或窗口没覆盖这批设备） | 先 `run-stage.sh id-map`；Flink 日志里会打印三张表的表名，确认 `dim:id_map` 在查 |
+| `track-raw` 只有 1 个分区，链路能通但吞吐上不去 | broker 的 auto-create 先于 hook 建了 topic（默认 1 分区）；`--if-not-exists` 不会改已有分区 | `kafka-topics --describe --topic track-raw`；用 `--alter --partitions 16` 补（只能增不能减） |
+| 回放器 pod `ImagePullBackOff`，容器名 `flume` | `sspu/flume:1.11.0` 没构建/没推 | CI 的 `flume-image` job 是否绿；harbor 里 `sspu/flume` 的 tag 是否等于 `values.image.flume` |
 | 作业报 `schema drift` / 列数不符 | `dws_user_daily`（12 列）或 `ods.track_stream`（29 列）没按新 DDL 重建 | 按 §6.1 的 warning 先 DROP / ALTER，再重跑 |
 | 数字不对但接口不报错 | stage 顺序错，读到了上一次的旧分区 | 间隔一天以上重跑某层，要**从它往上把受影响的 `dt` 一起重跑**（只补 DWS 不补 DWD，DWS 会拿旧分区算新结果） |
 | ODS 对账"行数对不上" | 数据集本身约 0.3% 事件重复上报（同一 `event_id` 两次） | ODS 行数必须等于 manifest 的 `tables.<t>.rows`；**去重是 DWD 层的事** |

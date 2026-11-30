@@ -186,12 +186,30 @@ kubectl exec -n advisor-bbt <某个挂了 s3 的 pod> -- sh -c \
 
 ## 8. 消息队列 topic
 
-| topic | 分区 | 用途 |
-|---|---|---|
-| `track-raw` | 16 | 回放器落盘 → Flume 采集上来的原始埋点 |
+| topic | 分区 | RF | retention | 用途 |
+|---|---|---|---|---|
+| `track-raw` | 16 | 1 | 7 天 / 100 GB | 回放器落盘 → Flume 采集上来的原始埋点 |
+| `track-clean` | 8 | 1 | 3 天 / 50 GB | Flink 清洗 + HBase 富化后的事件 |
 
-建 topic 的脚本是 `config/kafka-setup.sh`（本地 docker-compose 用），
-集群里由 chart 的 kafka StatefulSet 负责。
+两套入口，参数逐项一致：
+
+- **集群**：chart 的 hook Job `db-course-kafka-topics-init`
+  （`templates/hooks/kafka-topics-init.yaml`，`helm upgrade` 时随 post-upgrade 跑，
+  `--if-not-exists` 让重复执行成为 no-op）。
+- **本地 docker-compose**：`config/kafka-setup.sh`（那边 `KAFKA_AUTO_CREATE_TOPICS_ENABLE=false`，
+  topic 必须手建）。
+
+为什么必须显式建：不建的话 broker 的 auto-create 会用**默认 1 分区**把 topic 造出来，
+Flume 照样发、Flink 照样 RUNNING，只是并行度被静默压到 1 —— 没有报错，只有吞吐不对。
+hook 与 auto-create 抢跑过一次的 topic，`--if-not-exists` 不会修改已有分区数，
+要补只能 `--alter`（分区数只能增不能减）：
+
+```bash
+kubectl exec -n advisor-bbt kafka-0 -- \
+  kafka-topics --bootstrap-server localhost:9092 --alter --topic track-raw --partitions 16
+kubectl exec -n advisor-bbt kafka-0 -- \
+  kafka-topics --bootstrap-server localhost:9092 --describe --topic track-raw | head -1
+```
 
 ## 9. 数据集
 
@@ -215,7 +233,7 @@ kubectl exec -n advisor-bbt <某个挂了 s3 的 pod> -- sh -c \
 | `analytics-api` | 分析 API（Spring Boot） |
 | `analytics-frontend` | 分析前端（nginx + Vue 构建产物） |
 | `dataset-replayer` | 数据集回放器 |
-| `flume` | 回放器的采集 sidecar |
+| `flume:1.11.0` | 回放器的采集 sidecar（TAILDIR → Kafka）。按**版本** tag，不跟 `$CI_COMMIT_SHORT_SHA`；由 CI 的 `flume-image` job 从 `docker/flume/Dockerfile` 构建，87 MB 发行包在构建时从国内 Apache 镜像拉并校验 sha512 |
 | `apache/spark:3.5.0` | 容器底座。Spark Thrift Server 真的就跑这个（3.5.0）；批作业 pod 只是拿它当底座，**跑起来的 Spark 是 3.5.9**（init 容器从 S3 解发行包，见上一节） |
 | `flink-hadoop:1.13.6-p3` | Flink session 集群（chart 的 `image.flink` 只是个未使用的占位，真正生效的是 `deploy/k8s/flink/*.yaml` 里写死的这个 tag） |
 | `apache/hive:3.1.3` | 建表 hook（自带 hadoop-aws，能读 s3a） |

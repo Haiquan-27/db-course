@@ -148,7 +148,14 @@ placeholders; the container's start command `sed`s them from Secret `db-course-s
 real credentials into a template.
 
 **Table creation is a Helm hook**, not a script — `helm upgrade` re-runs `db-course-storage-init`,
-`-hive-init`, `-hbase-init`, `-mysql-init` (all `CREATE … IF NOT EXISTS`, so re-running is harmless).
+`-hive-init`, `-hbase-init`, `-mysql-init`, `-kafka-topics-init` (all `CREATE … IF NOT EXISTS` /
+`--if-not-exists`, so re-running is harmless). The Kafka one matters: with no explicit creation the
+broker's auto-create makes `track-raw` with **1 partition** instead of 16 — everything still runs,
+just silently at parallelism 1.
+
+**The flume sidecar image is `sspu/flume:1.11.0`, built by CI (`flume-image` job) from
+`docker/flume/`.** The 87 MB tarball is not in the repo; the Dockerfile fetches it from a domestic
+Apache mirror and verifies the published sha512.
 
 **Spark job pods are generated, not hand-written.** `run-stage.sh` renders
 `deploy/k8s/spark/spark-stage-job.yaml.tmpl`; per-stage differences (class, args, resources, whether

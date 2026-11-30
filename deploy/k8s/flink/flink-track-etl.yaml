@@ -68,16 +68,17 @@ spec:
           volumeMounts:
             - name: app
               mountPath: /app
-        # 2/2: 建 clean topic（作业的 Kafka sink 目标；broker 没开自动建 topic）
-        # 只是兜底：正常路径下 kafka-setup.sh 已经用 8 分区建好了，
-        # 这里的 --if-not-exists 会直接跳过，所以这个 1 不代表主题的真实分区数。
+        # 2/2: 建 clean topic —— **只是兜底**。正常路径是 chart 的 hook
+        # db-course-kafka-topics-init（helm upgrade 时建 track-raw 16 / track-clean 8，
+        # 带 retention 与压缩参数）；那边先建过的话这里 --if-not-exists 直接跳过。
+        # 参数保持与 hook 一致：兜底也不该产出 1 分区的 topic。
         - name: ensure-sink-topic
           image: confluentinc/cp-kafka:7.5.0
           command:
             - bash
             - -c
             - /usr/bin/kafka-topics --bootstrap-server kafka-svc:9092 --create
-              --if-not-exists --topic track-clean --partitions 1 --replication-factor 1
+              --if-not-exists --topic track-clean --partitions 8 --replication-factor 1
       containers:
         - name: flink-submit
           image: harbor.bbt.sspu.edu.cn/sspu/flink-hadoop:1.13.6-p3

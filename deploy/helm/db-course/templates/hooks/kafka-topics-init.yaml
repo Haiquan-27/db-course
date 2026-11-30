@@ -1,0 +1,61 @@
+{{- if .Values.infra.kafka.enabled }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "db-course.release" . }}-kafka-topics-init
+  namespace: {{ include "db-course.namespace" . }}
+  annotations:
+    "helm.sh/hook": post-install,post-upgrade
+    "helm.sh/hook-weight": "2"
+    "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: 3
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: kafka-topics-init
+          # 与 infra/kafka.yaml 同一个镜像 —— 镜像里就带 kafka-topics，不用另拉工具镜像
+          # （cp-kafka 在 Docker Hub，走集群代理可拉）。
+          image: confluentinc/cp-kafka:7.5.0
+          command: ["/bin/bash", "-c"]
+          args:
+            - |
+              set -e
+              BOOT="kafka-svc:9092"
+              echo "Waiting for Kafka at ${BOOT} ..."
+              for i in $(seq 1 90); do
+                /usr/bin/kafka-topics --bootstrap-server "${BOOT}" --list >/dev/null 2>&1 && break
+                sleep 5
+              done
+              /usr/bin/kafka-topics --bootstrap-server "${BOOT}" --list >/dev/null
+
+              # 两个 topic，与 config/kafka-setup.sh 的参数逐项一致（那个脚本是本地
+              # docker-compose 用的）。--if-not-exists 让重复 upgrade 成为 no-op，
+              # 也不会改动已存在 topic 的分区数。
+              #
+              #   track-raw   16 分区：Flume 从回放器日志采上来的原始埋点
+              #   track-clean  8 分区：Flink 清洗 + HBase 富化后的事件
+              #
+              # 为什么必须显式建：不建的话 broker 的 auto-create 会用默认 1 分区把
+              # topic 造出来 —— Flink 照样 RUNNING，只是消费/写入的并行度被静默限制成 1。
+              /usr/bin/kafka-topics --bootstrap-server "${BOOT}" \
+                --create --if-not-exists --topic track-raw \
+                --partitions 16 --replication-factor 1 \
+                --config cleanup.policy=delete \
+                --config retention.ms=604800000 \
+                --config retention.bytes=107374182400 \
+                --config compression.type=producer
+
+              /usr/bin/kafka-topics --bootstrap-server "${BOOT}" \
+                --create --if-not-exists --topic track-clean \
+                --partitions 8 --replication-factor 1 \
+                --config cleanup.policy=delete \
+                --config retention.ms=259200000 \
+                --config retention.bytes=53687091200 \
+                --config compression.type=snappy
+
+              /usr/bin/kafka-topics --bootstrap-server "${BOOT}" --describe --topic track-raw | head -1
+              /usr/bin/kafka-topics --bootstrap-server "${BOOT}" --describe --topic track-clean | head -1
+              echo "Kafka topics ensured (bootstrap ${BOOT})"
+{{- end }}
