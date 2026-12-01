@@ -205,6 +205,14 @@ flowchart LR
 > 只是所有富化列都是 `null` —— 作业显示 RUNNING、数据也在流，但 `user_city` 全空。
 > 这是最难查的一类故障，所以排查清单里专门有一条。
 
+> **MySQL 那两个 sink 是 best-effort + 定时 flush。** 窗口是**处理时间** 5 分钟（不这么做
+> 水位线会被空闲分区冻住，见 `TrackEventEtlJob` 的注释），而两站表是
+> `ON DUPLICATE KEY UPDATE cnt = cnt + VALUES(cnt)` 的**累加**语义 —— 重放窗口会偏多、
+> flush 失败会丢这一批，准数只认批处理那侧的 `ads_*`。落库节奏既看批大小（100 行）
+> 也看时间（每 30 秒），因为统计窗口的 key 只有 `dt × event_name`（回放固定一天时
+> 一个窗口只产出十几行），只按批大小攒要 40 分钟才可见 —— 看板上表现为"实时面板
+> 冻住"，而链路其实是通的。
+
 提交方式是把它交给常驻的 session 集群：
 
 ```bash
