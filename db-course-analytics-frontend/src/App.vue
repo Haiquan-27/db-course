@@ -125,7 +125,14 @@
             <el-icon><Monitor /></el-icon>
             <span>监控</span>
           </a>
-          <div class="header-time">{{ currentTime }}</div>
+          <!--
+            时钟必须写明是**浏览器本地时间**。分区与图表横轴按 UTC 切（每个页面的脚注
+            都在提醒这件事），而顶栏这个数字默认是本地时区 —— 差 8 小时。不标出来的话，
+            会有人拿它去对"数据截至"那个分区日期，把 T+1 算成 T+2 或者反过来。
+          -->
+          <el-tooltip placement="bottom" :content="clockTip">
+            <div class="header-time">{{ currentTime }}<span class="header-tz">本地</span></div>
+          </el-tooltip>
         </div>
       </el-header>
 
@@ -177,6 +184,20 @@ const windowTip = computed(() => {
 
 /** Grafana 只在部署时配了才显示链接 —— 写死一个打不开的地址比不显示更糟。 */
 const grafanaUrl = import.meta.env.VITE_GRAFANA_URL || ''
+
+/** 浏览器所在时区（形如 UTC+8）。 */
+const tzLabel = computed(() => {
+  const off = -Math.round(new Date().getTimezoneOffset() / 60)
+  return `UTC${off >= 0 ? '+' : ''}${off}`
+})
+
+const clockTip = computed(() => {
+  const off = -Math.round(new Date().getTimezoneOffset() / 60)
+  const gap = off === 0
+    ? '本地时区就是 UTC，读数可以直接与图表横轴对齐。'
+    : `本地比 UTC 快 ${off} 小时，换算到分区口径要减掉这个差值。`
+  return `浏览器本地时间（${tzLabel.value}）。数据分区与图表横轴按 UTC 切 —— ${gap}`
+})
 
 function updateTime() {
   currentTime.value = new Date().toLocaleString('zh-CN', {
@@ -342,6 +363,11 @@ body {
   font-size: 13px;
   color: #909399;
   font-variant-numeric: tabular-nums;
+}
+.header-tz {
+  margin-left: 4px;
+  font-size: 11px;
+  color: #C0C4CC;
 }
 
 .app-main {
