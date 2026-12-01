@@ -48,9 +48,12 @@
           <template #footer>
             <div class="footnote">
               事件名比事件分析页少，不是漏数：这里只统计<b>走 Kafka 的</b>事件 ——
-              数据集原生的 10 类，加上回放器补投的 <code>order</code>。
+              数据集原生的 10 类，加上回放器补投的 <code>order</code>（共 11 类）。
               <code>login</code> 是 DWD 批处理派生出来的，根本不进实时链路，
               所以这条图里永远不会出现它（要看 12 类事件全集去事件分析页）。
+              另外实时链路是<b>逐条消费</b>的，画的是 Flink 已经处理完的那部分：
+              回放器的投递速度高于作业的处理速度，积压没排完之前，排在每天回放末尾的
+              <code>order</code> 会比其它事件晚很多才出现。
             </div>
           </template>
         </ChartPanel>
