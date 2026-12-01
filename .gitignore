@@ -57,3 +57,6 @@ Thumbs.db
 # 2026-11-26：它本来是未跟踪的，被 `git add -A` 顺手扫进了 a7d957c —— 这行防的是
 # 同一件事再发生，不是"现在不想提交"。
 /AGENTS.md
+
+# 本地验收截图（chrome-devtools 只能往工作区里写文件，别入库）。
+.tmp-screens/
