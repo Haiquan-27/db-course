@@ -77,8 +77,8 @@
             <div>
               <div class="path-title">右侧两个面板</div>
               <div class="path-desc">
-                回放器 → Flume → Kafka → Flink 边到边写 MySQL/Redis，
-                不经过 Spark 批处理；在线设备曲线每 30 秒自动刷新。
+                回放器 → Flume → Kafka → Flink 实时写入 MySQL/Redis；
+                在线设备曲线每 30 秒自动刷新。
               </div>
             </div>
           </div>
@@ -105,7 +105,7 @@ import StatCard from '../../components/StatCard.vue'
 import { getOnlineDevices, getOverview, getOverviewHome } from '../../api/analytics'
 import { useAnalyticsStore } from '../../stores/analytics'
 import { CATEGORY_AXIS, GRID, TOOLTIP, VALUE_AXIS, barSeries, compactAxisLabel, dataRange, emptyOption, lineSeries } from '../../utils/charts'
-import { compactNumber, deltaPercent, money } from '../../utils/format'
+import { compactNumber, deltaPercent, moneyCompact } from '../../utils/format'
 
 const store = useAnalyticsStore()
 
@@ -196,7 +196,8 @@ const cards = computed(() => {
     {
       label: 'GMV',
       value: r.gmv,
-      formatter: 'money',
+      // 指标卡用压缩金额（¥1203.96万），原值在趋势/明细里仍可核对。
+      formatter: moneyCompact,
       change: changeOf('gmv'),
       color: '#8E44AD',
       icon: 'Money',
@@ -205,7 +206,7 @@ const cards = computed(() => {
     {
       label: '客单价 AOV',
       value: r.aov,
-      formatter: 'money',
+      formatter: moneyCompact,
       change: changeOf('aov'),
       color: '#00BCD4',
       icon: 'PriceTag',

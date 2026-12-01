@@ -30,8 +30,8 @@
             <div class="footnote">
               越亮 = 点击数越多。<code>dt</code> 锚定区间内最新一天（点击分布是快照不是趋势）。
               点格子可在右侧明细里定位；点右侧某一行，格子上会标出选中框。
-              这张图与其它页面的数据来源不同：它由 <b>Flink 边到边</b>聚合写入 MySQL 的
-              <code>t_click_grid</code>，不经过 Spark 批处理。
+              数据来自 Spark 预聚合的 <code>ads_click_grid</code>（MySQL），
+              坐标已按视口归一化并分桶。
             </div>
           </template>
         </ChartPanel>

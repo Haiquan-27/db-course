@@ -166,9 +166,13 @@ const range = computed({
 const windowTip = computed(() => {
   const w = store.window
   if (!w) return ''
+  // 用户改过区间之后要显示他选的区间，而不是服务端默认窗口 —— 否则标签
+  // 说"数据截至 X"、提示却说另一个窗口，两个日期对不上。
+  const from = store.from || w.from
+  const to = store.to || w.to
   const through = store.dataThrough
-  const behind = through && w.to > through ? `（窗口结束日 ${w.to} 还没有分区）` : ''
-  return `查询窗口：${w.from} ~ ${w.to}（${w.days} 天）${behind}。最新有数据的一天：${through || w.to}。分区按 UTC 切，整体时效 T+1。`
+  const behind = through && to > through ? `（窗口结束日 ${to} 还没有分区）` : ''
+  return `查询窗口：${from} ~ ${to}${behind}。最新有数据的一天：${through || to}。分区按 UTC 切，整体时效 T+1。`
 })
 
 /** Grafana 只在部署时配了才显示链接 —— 写死一个打不开的地址比不显示更糟。 */

@@ -7,8 +7,9 @@
           <el-option v-for="n in store.eventNames" :key="n" :label="n" :value="n" />
         </el-select>
         <span class="filter-hint">
-          选"全部事件"时只给总量（PV / 会话数）—— <b>去重用户数不能跨事件相加</b>，
-          同一个用户会同时出现在多个事件里。要看 UV 就选单个事件。
+          选"全部事件"时只有 <b>PV</b> 可以跨事件相加 —— <b>去重用户数和会话数都不能</b>：
+          同一个用户 / 同一次会话会同时出现在多个事件里。总趋势里的会话数取
+          <code>ads_overview_daily</code> 的平台级去重值。要看单个事件的 UV 就选那个事件。
         </span>
       </div>
     </el-card>
@@ -134,8 +135,9 @@ const store = useAnalyticsStore()
 
 const eventName = ref('')
 const rows = ref([])
-/** 窗口内最新一天的平台指标（ads_overview_daily 的一行），给顶部 KPI 卡用。 */
-const latest = ref(null)
+/** 窗口内每天的平台指标（ads_overview_daily），KPI 卡取最后一行，会话数趋势取整列。 */
+const overviewRows = ref([])
+const latest = computed(() => overviewRows.value.at(-1) || null)
 /**
  * 截至最新一天的**累计**注册用户数（ads_funnel_daily 第 1 步）。
  * 为什么不显示"当日新增注册"：数据集的注册集中在 2026-09 之前，9 月之后
@@ -294,14 +296,18 @@ const trendOption = computed(() => {
     }
   }
 
-  // 全部事件：PV 和会话数可以相加，UV 不行（跨事件去重后不是"用户数"）。
+  // 全部事件：PV 可以相加（每个事件都是一次发生）；UV / 会话不行 —— 同一次会话会触发
+  // 多个事件，逐事件去重后相加得到的是 (事件, 会话) 对数，比真实会话数大。
+  // 会话数改用 ads_overview_daily 里平台级去重的值；某天没取到就给 null，让曲线留缺口，
+  // 而不是跌到 0 假装"那天没人来"。
   const pv = byDate.value.map(([, rs]) => rs.reduce((s, r) => s + Number(r.pv || 0), 0))
-  const sessions = byDate.value.map(([, rs]) => rs.reduce((s, r) => s + Number(r.sessions || 0), 0))
+  const sessionByDt = new Map(overviewRows.value.map((r) => [String(r.dt), Number(r.sessions || 0)]))
+  const sessions = byDate.value.map(([dt]) => (sessionByDt.has(String(dt)) ? sessionByDt.get(String(dt)) : null))
   const range = dataRange([...pv, ...sessions])
   return {
     tooltip: TOOLTIP,
     legend: {
-      data: ['PV 合计', '会话数合计'],
+      data: ['PV 合计', '会话数（平台去重）'],
       bottom: 0,
       icon: 'circle',
       itemWidth: 8,
@@ -313,7 +319,7 @@ const trendOption = computed(() => {
     yAxis: { ...VALUE_AXIS, min: range[0], max: range[1], axisLabel: { ...VALUE_AXIS.axisLabel, formatter: compactAxisLabel } },
     series: [
       lineSeries('PV 合计', pv, 0, { area: true }),
-      lineSeries('会话数合计', sessions, 1)
+      lineSeries('会话数（平台去重）', sessions, 1)
     ]
   }
 })
@@ -368,8 +374,8 @@ async function load() {
   // KPI 卡和趋势图一起拉：两次请求互不依赖，串行会把页面白屏时间翻倍。
   // KPI 失败只是少一排卡片（latest 置空即整排不渲染），不该让趋势图也报错。
   const kpiPromise = getOverview(params)
-    .then((res) => { latest.value = (res.data || []).at(-1) || null })
-    .catch(() => { latest.value = null })
+    .then((res) => { overviewRows.value = res.data || [] })
+    .catch(() => { overviewRows.value = [] })
 
   // 累计注册用户 = 漏斗第 1 步。窗口口径取库里最小的那个（通常是 1 天），
   // 因为第 1 步本身就是"register_dt <= dt"的累计值，和归因窗口无关。

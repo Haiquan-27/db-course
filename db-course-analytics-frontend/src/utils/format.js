@@ -31,6 +31,23 @@ export function money(v) {
 }
 
 /**
+ * 指标卡里的金额：¥ 保留两位，但上万后压缩成"万 / 亿"。
+ *
+ * 日 GMV 是 ¥12,039,588.76 —— 14 个字符。26px 字号下一行要 ~210px，
+ * 六张卡的栅格里只剩 ~165px，右边会被省略号吃掉（"¥12,039,5…"）。
+ * 表里/明细里仍用 money() 原样展示，压缩只用于指标卡。
+ */
+export function moneyCompact(v) {
+  if (v === null || v === undefined || v === '') return '-'
+  const n = Number(v)
+  if (!Number.isFinite(n)) return '-'
+  const abs = Math.abs(n)
+  if (abs >= 1e8) return '¥' + (n / 1e8).toFixed(2) + '亿'
+  if (abs >= 1e4) return '¥' + (n / 1e4).toFixed(2) + '万'
+  return '¥' + n.toFixed(2)
+}
+
+/**
  * 比率 → 百分比。
  *
  * ADS 里的 *_rate 列存的都是 0~1 的小数（不是 0~100），所以这里乘 100。
