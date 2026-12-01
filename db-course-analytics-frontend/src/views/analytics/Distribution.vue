@@ -41,16 +41,20 @@
           :loading="loading"
           :error="error"
           :height="340"
+          @chart-click="onBarClick"
+          @chart-hover="onBarHover"
         />
       </el-col>
       <el-col :md="24" :lg="10">
         <ChartPanel
           title="各区间占比"
-          subtitle="同一个窗口口径，占比之和为 100%"
+          subtitle="点扇区可在下方明细里定位该区间"
           :option="pieOption"
           :loading="loading"
           :error="error"
           :height="340"
+          @chart-click="onBarClick"
+          @chart-hover="onBarHover"
         />
       </el-col>
     </el-row>
@@ -63,25 +67,42 @@
         </div>
       </template>
       <el-alert v-if="error" type="error" :closable="false" show-icon :title="error" />
-      <el-table v-else :data="rows" size="small" stripe>
-        <el-table-column prop="bucketOrder" label="#" width="60" align="center" />
-        <el-table-column prop="bucket" label="区间" min-width="140" />
-        <el-table-column label="用户数" width="140" align="right">
-          <template #default="{ row }">{{ plainNumber(row.users) }}</template>
-        </el-table-column>
-        <el-table-column label="占比" width="120" align="right">
-          <template #default="{ row }">{{ percent(row.ratio) }}</template>
-        </el-table-column>
-        <el-table-column label="占比条" min-width="180">
-          <template #default="{ row }">
-            <el-progress
-              :percentage="Math.min(100, Number(row.ratio || 0) * 100)"
-              :show-text="false"
-              :stroke-width="10"
-            />
-          </template>
-        </el-table-column>
-      </el-table>
+      <template v-else>
+        <div v-if="focusRow" class="focus-strip">
+          <span class="focus-title">{{ focusRow.bucket }}</span>
+          <span class="focus-metric">用户数 <b>{{ plainNumber(focusRow.users) }}</b></span>
+          <span class="focus-metric">占比 <b>{{ percent(focusRow.ratio) }}</b></span>
+          <span class="focus-metric">区间序号 <b>{{ focusRow.bucketOrder }}</b></span>
+          <el-button size="small" type="primary" link @click="clearFocus">清除选中</el-button>
+        </div>
+        <el-table
+          :data="sorted"
+          size="small"
+          stripe
+          :row-class-name="bucketRowClass"
+          @row-click="onBucketRowClick"
+          @cell-mouse-enter="(row) => (hoverBucket = row.bucket)"
+          @cell-mouse-leave="() => (hoverBucket = '')"
+        >
+          <el-table-column prop="bucketOrder" label="#" width="60" align="center" sortable />
+          <el-table-column prop="bucket" label="区间" min-width="140" sortable />
+          <el-table-column prop="users" label="用户数" width="140" align="right" sortable>
+            <template #default="{ row }">{{ plainNumber(row.users) }}</template>
+          </el-table-column>
+          <el-table-column prop="ratio" label="占比" width="120" align="right" sortable>
+            <template #default="{ row }">{{ percent(row.ratio) }}</template>
+          </el-table-column>
+          <el-table-column label="占比条" min-width="180">
+            <template #default="{ row }">
+              <el-progress
+                :percentage="Math.min(100, Number(row.ratio || 0) * 100)"
+                :show-text="false"
+                :stroke-width="10"
+              />
+            </template>
+          </el-table-column>
+        </el-table>
+      </template>
 
       <div class="footnote">
         <b>排序用 bucket_order，不能用 bucket 字符串</b> —— "8" 按字典序小于 "4"，
@@ -132,6 +153,36 @@ const snapshotDt = computed(() => (rows.value.length ? rows.value[0].dt : ''))
 /** 后端已经按 bucket_order 排好；这里再排一次是防御性的，不依赖响应顺序。 */
 const sorted = computed(() => [...rows.value].sort((a, b) => Number(a.bucketOrder) - Number(b.bucketOrder)))
 
+/** 明细交互：柱/扇区与表格行双向高亮。 */
+const activeBucket = ref('')
+const hoverBucket = ref('')
+
+const focusRow = computed(() => sorted.value.find((r) => r.bucket === activeBucket.value) || null)
+
+function onBarClick(p) {
+  const r = sorted.value[p?.dataIndex]
+  if (r) activeBucket.value = r.bucket
+}
+
+function onBarHover(p) {
+  const r = p ? sorted.value[p.dataIndex] : null
+  hoverBucket.value = r ? r.bucket : ''
+}
+
+function onBucketRowClick(row) {
+  activeBucket.value = row.bucket
+}
+
+function clearFocus() {
+  activeBucket.value = ''
+}
+
+function bucketRowClass({ row }) {
+  if (activeBucket.value && row.bucket === activeBucket.value) return 'is-focused'
+  if (hoverBucket.value && row.bucket === hoverBucket.value) return 'is-linked'
+  return ''
+}
+
 const barOption = computed(() => {
   if (!sorted.value.length) return emptyOption()
   return {
@@ -151,7 +202,25 @@ const barOption = computed(() => {
       axisLabel: { ...CATEGORY_AXIS.axisLabel, interval: 0, rotate: sorted.value.length > 8 ? 30 : 0 }
     },
     yAxis: { ...VALUE_AXIS, axisLabel: { ...VALUE_AXIS.axisLabel, formatter: compactAxisLabel } },
-    series: [barSeries('用户数', sorted.value.map((r) => Number(r.users || 0)), 0)]
+    series: [
+      {
+        ...barSeries('用户数', [], 0),
+        // 选中某个区间后其余淡出 —— 柱条之间差得不多，靠边框粗细看不出焦点。
+        data: sorted.value.map((r) => {
+          const active = activeBucket.value && r.bucket === activeBucket.value
+          const faded = activeBucket.value && !active
+          return {
+            value: Number(r.users || 0),
+            itemStyle: {
+              color: faded ? hexToRgba(PALETTE[0], 0.35) : PALETTE[0],
+              borderColor: active ? '#F56C6C' : 'transparent',
+              borderWidth: active ? 2 : 0,
+              borderRadius: [4, 4, 0, 0]
+            }
+          }
+        })
+      }
+    ]
   }
 })
 
@@ -175,11 +244,20 @@ const pieOption = computed(() => {
         avoidLabelOverlap: true,
         itemStyle: { borderColor: '#fff', borderWidth: 2 },
         label: { show: false },
-        data: sorted.value.map((r, i) => ({
-          name: r.bucket,
-          value: Number(r.users || 0),
-          itemStyle: { color: hexToRgba(PALETTE[i % PALETTE.length], 0.92) }
-        }))
+        data: sorted.value.map((r, i) => {
+          const active = activeBucket.value && r.bucket === activeBucket.value
+          const faded = activeBucket.value && !active
+          const base = PALETTE[i % PALETTE.length]
+          return {
+            name: r.bucket,
+            value: Number(r.users || 0),
+            itemStyle: {
+              color: hexToRgba(base, faded ? 0.35 : 0.92),
+              borderColor: active ? '#F56C6C' : '#fff',
+              borderWidth: active ? 3 : 2
+            }
+          }
+        })
       }
     ]
   }
@@ -205,6 +283,8 @@ async function load() {
       window: windowDays.value
     })
     rows.value = res.data || []
+    activeBucket.value = ''
+    hoverBucket.value = ''
     error.value = ''
   } catch (e) {
     error.value = e?.message || '分布数据加载失败'
@@ -245,5 +325,21 @@ watch(() => store.windowParams, load, { deep: true })
 .table-card { border-radius: 10px; border: 1px solid #EBEEF5; }
 .panel-head { display: flex; align-items: center; justify-content: space-between; }
 .panel-title { font-size: 15px; font-weight: 600; color: #303133; }
+.focus-strip {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 16px;
+  padding: 8px 12px;
+  margin-bottom: 10px;
+  background: #F0F7FF;
+  border-radius: 6px;
+  font-size: 12px;
+  color: #606266;
+}
+.focus-title { font-weight: 600; color: #303133; }
+.focus-metric b { color: #409EFF; }
+:deep(.el-table .is-focused) td { background: #ECF5FF !important; }
+:deep(.el-table .is-linked) td { background: #F5F7FA !important; }
 .footnote { margin-top: 12px; font-size: 12px; line-height: 1.8; color: #909399; }
 </style>

@@ -46,6 +46,29 @@ export function compactAxisLabel(v) {
   return String(n)
 }
 
+/**
+ * 折线图纵轴的"贴合数据"区间，不从 0 开始。
+ *
+ * 日趋势指标的量级很大（DAU 三十几万、PV 一百九十万），如果轴从 0 起，
+ * 一周内的波动会被压成贴着顶边的一条直线 —— 看图的人只能读到"很大"，
+ * 读不到"涨了还是跌了"。这里按数据自身区间上下各留 padding，让变化可见。
+ *
+ * 负数不出现（业务指标都是计数/金额），所以下限钳在 0；全 0 或只有单个值时
+ * 给一个不塌陷的区间（ECharts 在 min===max 时会把轴画成一条线）。
+ */
+export function dataRange(values, padding = 0.08) {
+  const nums = values.map(Number).filter((n) => Number.isFinite(n))
+  if (!nums.length) return [0, 1]
+  const min = Math.min(...nums)
+  const max = Math.max(...nums)
+  if (min === max) {
+    const pad = Math.max(1, Math.abs(min) * 0.1)
+    return [Math.max(0, min - pad), max + pad]
+  }
+  const span = max - min
+  return [Math.max(0, min - span * padding), max + span * padding]
+}
+
 /** 折线 serie。area=true 时加渐变面积（只在最需要强调的那条上开）。 */
 export function lineSeries(name, data, index = 0, { area = false, yAxisIndex = 0, smooth = true } = {}) {
   const color = PALETTE[index % PALETTE.length]

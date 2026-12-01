@@ -39,11 +39,13 @@
       <el-col :md="24" :lg="8">
         <ChartPanel
           :title="eventName ? '人均事件数与会话数' : '事件量分布'"
-          :subtitle="eventName ? '每活跃用户平均触发几次' : '窗口内各事件 PV 合计'"
+          :subtitle="eventName ? '每活跃用户平均触发几次' : '点柱子可下钻到单个事件'"
           :option="sideOption"
           :loading="loading"
           :error="error"
           :height="330"
+          @chart-click="onSideChartClick"
+          @chart-hover="onSideChartHover"
         />
       </el-col>
     </el-row>
@@ -52,29 +54,69 @@
       <template #header>
         <div class="panel-head">
           <span class="panel-title">明细</span>
-          <el-tag size="small" type="info" effect="plain">{{ rows.length }} 行 · 按 dt 升序</el-tag>
+          <div class="head-tools">
+            <el-input
+              v-model="detailKeyword"
+              size="small"
+              clearable
+              placeholder="按事件名筛选"
+              class="w200"
+            />
+            <el-tag size="small" type="info" effect="plain">
+              {{ detailRows.length }} / {{ rows.length }} 行 · 点行聚焦，点右侧柱子下钻
+            </el-tag>
+          </div>
         </div>
       </template>
       <el-alert v-if="error" type="error" :closable="false" show-icon :title="error" />
-      <el-table v-else :data="rows" size="small" max-height="380" stripe>
-        <el-table-column prop="dt" label="日期" width="110" fixed />
-        <el-table-column prop="eventName" label="事件" min-width="140" />
-        <el-table-column label="PV" width="120" align="right">
-          <template #default="{ row }">{{ plainNumber(row.pv) }}</template>
-        </el-table-column>
-        <el-table-column label="UV（去重用户）" width="140" align="right">
-          <template #default="{ row }">{{ plainNumber(row.uv) }}</template>
-        </el-table-column>
-        <el-table-column label="设备数" width="120" align="right">
-          <template #default="{ row }">{{ plainNumber(row.deviceUv) }}</template>
-        </el-table-column>
-        <el-table-column label="会话数" width="110" align="right">
-          <template #default="{ row }">{{ plainNumber(row.sessions) }}</template>
-        </el-table-column>
-        <el-table-column label="人均事件数" width="110" align="right">
-          <template #default="{ row }">{{ plainNumber(row.eventsPerUser, 2) }}</template>
-        </el-table-column>
-      </el-table>
+      <template v-else>
+        <div v-if="focusRow" class="focus-strip">
+          <span class="focus-title">{{ focusRow.dt }} · {{ focusRow.eventName }}</span>
+          <span class="focus-metric">PV <b>{{ plainNumber(focusRow.pv) }}</b></span>
+          <span class="focus-metric">UV <b>{{ plainNumber(focusRow.uv) }}</b></span>
+          <span class="focus-metric">设备 <b>{{ plainNumber(focusRow.deviceUv) }}</b></span>
+          <span class="focus-metric">会话 <b>{{ plainNumber(focusRow.sessions) }}</b></span>
+          <span class="focus-metric">人均 <b>{{ plainNumber(focusRow.eventsPerUser, 2) }}</b></span>
+          <el-button
+            v-if="!eventName && focusRow.eventName"
+            size="small"
+            type="primary"
+            link
+            @click="drillToEvent(focusRow.eventName)"
+          >
+            只看「{{ focusRow.eventName }}」→
+          </el-button>
+        </div>
+        <el-table
+          ref="detailTable"
+          :data="detailRows"
+          size="small"
+          max-height="380"
+          stripe
+          :row-class-name="detailRowClass"
+          @row-click="onDetailRowClick"
+          @cell-mouse-enter="(row) => (hoverEvent = row.eventName)"
+          @cell-mouse-leave="clearHoverEvent"
+        >
+          <el-table-column prop="dt" label="日期" width="110" sortable />
+          <el-table-column prop="eventName" label="事件" min-width="140" sortable />
+          <el-table-column prop="pv" label="PV" width="120" align="right" sortable>
+            <template #default="{ row }">{{ plainNumber(row.pv) }}</template>
+          </el-table-column>
+          <el-table-column prop="uv" label="UV（去重用户）" width="140" align="right" sortable>
+            <template #default="{ row }">{{ plainNumber(row.uv) }}</template>
+          </el-table-column>
+          <el-table-column prop="deviceUv" label="设备数" width="120" align="right" sortable>
+            <template #default="{ row }">{{ plainNumber(row.deviceUv) }}</template>
+          </el-table-column>
+          <el-table-column prop="sessions" label="会话数" width="110" align="right" sortable>
+            <template #default="{ row }">{{ plainNumber(row.sessions) }}</template>
+          </el-table-column>
+          <el-table-column prop="eventsPerUser" label="人均事件数" width="110" align="right" sortable>
+            <template #default="{ row }">{{ plainNumber(row.eventsPerUser, 2) }}</template>
+          </el-table-column>
+        </el-table>
+      </template>
     </el-card>
   </div>
 </template>
@@ -85,7 +127,7 @@ import ChartPanel from '../../components/ChartPanel.vue'
 import StatCard from '../../components/StatCard.vue'
 import { getEventDaily, getOverview } from '../../api/analytics'
 import { useAnalyticsStore } from '../../stores/analytics'
-import { CATEGORY_AXIS, GRID, TOOLTIP, VALUE_AXIS, barSeries, compactAxisLabel, emptyOption, lineSeries } from '../../utils/charts'
+import { CATEGORY_AXIS, GRID, TOOLTIP, VALUE_AXIS, barSeries, compactAxisLabel, dataRange, emptyOption, lineSeries } from '../../utils/charts'
 import { compactNumber, plainNumber } from '../../utils/format'
 
 const store = useAnalyticsStore()
@@ -96,6 +138,12 @@ const rows = ref([])
 const latest = ref(null)
 const loading = ref(false)
 const error = ref('')
+
+/** 明细区的交互状态：关键字筛选、当前聚焦行、图表 hover 联动的事件名。 */
+const detailKeyword = ref('')
+const focusKey = ref('')
+const focusRow = ref(null)
+const hoverEvent = ref('')
 
 /**
  * 四张卡都是"单日去重用户数"。
@@ -157,6 +205,56 @@ const byEvent = computed(() => {
   return [...m.entries()].map(([name, pv]) => ({ name, pv })).sort((a, b) => b.pv - a.pv)
 })
 
+/** 明细表的筛选结果：关键字只作用于事件名，日期列仍交给表头排序。 */
+const detailRows = computed(() => {
+  const k = detailKeyword.value.trim().toLowerCase()
+  if (!k) return rows.value
+  return rows.value.filter((r) => String(r.eventName || '').toLowerCase().includes(k))
+})
+
+function rowKeyOf(row) {
+  return `${row.dt}|${row.eventName}`
+}
+
+function onDetailRowClick(row) {
+  focusKey.value = rowKeyOf(row)
+  focusRow.value = row
+}
+
+/** 图表 hover → 明细表里同一事件的所有行着色（不改数据，只做视觉联动）。 */
+function onSideChartHover(p) {
+  if (eventName.value || !p) {
+    hoverEvent.value = ''
+    return
+  }
+  const top = byEvent.value.slice(0, 10).reverse()
+  hoverEvent.value = top[p.dataIndex]?.name || ''
+}
+
+function clearHoverEvent() {
+  hoverEvent.value = ''
+}
+
+/** 点右侧"事件量分布"的柱子 = 下钻到那个事件（和顶部下拉是同一个筛选）。 */
+function onSideChartClick(p) {
+  if (eventName.value || !p) return
+  const top = byEvent.value.slice(0, 10).reverse()
+  const item = top[p.dataIndex]
+  if (item) drillToEvent(item.name)
+}
+
+function drillToEvent(name) {
+  eventName.value = name
+  hoverEvent.value = ''
+  load()
+}
+
+function detailRowClass({ row }) {
+  if (rowKeyOf(row) === focusKey.value) return 'is-focused'
+  if (hoverEvent.value && row.eventName === hoverEvent.value) return 'is-linked'
+  return ''
+}
+
 const trendOption = computed(() => {
   if (!rows.value.length) return emptyOption()
   const dates = byDate.value.map(([dt]) => dt)
@@ -165,6 +263,9 @@ const trendOption = computed(() => {
     const pv = byDate.value.map(([, rs]) => Number(rs[0]?.pv || 0))
     const uv = byDate.value.map(([, rs]) => Number(rs[0]?.uv || 0))
     const devices = byDate.value.map(([, rs]) => Number(rs[0]?.deviceUv || 0))
+    // 三条线共用一根轴，量级差一个数量级；区间贴合数据而不是从 0 起，
+    // 否则 UV / 设备数会被 PV 压成贴底的一条平线。
+    const range = dataRange([...pv, ...uv, ...devices])
     return {
       tooltip: TOOLTIP,
       legend: {
@@ -177,7 +278,7 @@ const trendOption = computed(() => {
       },
       grid: GRID,
       xAxis: { ...CATEGORY_AXIS, data: dates },
-      yAxis: { ...VALUE_AXIS, axisLabel: { ...VALUE_AXIS.axisLabel, formatter: compactAxisLabel } },
+      yAxis: { ...VALUE_AXIS, min: range[0], max: range[1], axisLabel: { ...VALUE_AXIS.axisLabel, formatter: compactAxisLabel } },
       series: [
         lineSeries('PV', pv, 0, { area: true }),
         lineSeries('UV（去重用户）', uv, 1),
@@ -189,6 +290,7 @@ const trendOption = computed(() => {
   // 全部事件：PV 和会话数可以相加，UV 不行（跨事件去重后不是"用户数"）。
   const pv = byDate.value.map(([, rs]) => rs.reduce((s, r) => s + Number(r.pv || 0), 0))
   const sessions = byDate.value.map(([, rs]) => rs.reduce((s, r) => s + Number(r.sessions || 0), 0))
+  const range = dataRange([...pv, ...sessions])
   return {
     tooltip: TOOLTIP,
     legend: {
@@ -201,7 +303,7 @@ const trendOption = computed(() => {
     },
     grid: GRID,
     xAxis: { ...CATEGORY_AXIS, data: dates },
-    yAxis: { ...VALUE_AXIS, axisLabel: { ...VALUE_AXIS.axisLabel, formatter: compactAxisLabel } },
+    yAxis: { ...VALUE_AXIS, min: range[0], max: range[1], axisLabel: { ...VALUE_AXIS.axisLabel, formatter: compactAxisLabel } },
     series: [
       lineSeries('PV 合计', pv, 0, { area: true }),
       lineSeries('会话数合计', sessions, 1)
@@ -267,6 +369,10 @@ async function load() {
     if (eventName.value) p.eventName = eventName.value
     const res = await getEventDaily(p)
     rows.value = res.data || []
+    // 换了窗口/事件之后旧的光标行已经不在数据里了，清掉而不是让它指向一个幽灵。
+    focusKey.value = ''
+    focusRow.value = null
+    hoverEvent.value = ''
     error.value = ''
   } catch (e) {
     error.value = e?.message || '事件数据加载失败'
@@ -294,8 +400,26 @@ watch(() => store.windowParams, load, { deep: true })
 .filter-label { font-size: 13px; color: #606266; font-weight: 500; }
 .filter-hint { font-size: 12px; color: #909399; line-height: 1.6; }
 .w220 { width: 220px; }
+.w200 { width: 200px; }
 .mt16 { margin-top: 16px; }
+.head-tools { display: flex; align-items: center; gap: 10px; }
 .table-card { border-radius: 10px; border: 1px solid #EBEEF5; }
 .panel-head { display: flex; align-items: center; justify-content: space-between; }
 .panel-title { font-size: 15px; font-weight: 600; color: #303133; }
+.focus-strip {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 16px;
+  padding: 8px 12px;
+  margin-bottom: 10px;
+  background: #F0F7FF;
+  border-radius: 6px;
+  font-size: 12px;
+  color: #606266;
+}
+.focus-title { font-weight: 600; color: #303133; }
+.focus-metric b { color: #409EFF; }
+:deep(.el-table .is-focused) td { background: #ECF5FF !important; }
+:deep(.el-table .is-linked) td { background: #F5F7FA !important; }
 </style>

@@ -206,14 +206,14 @@ CREATE TABLE IF NOT EXISTS t_rt_event_stats_hourly (
   PRIMARY KEY (dt, hour_of_day, event_name)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='实时：逐小时事件计数（Flink 5min 滚动）';
 
--- 实时在线设备数（Redis HyperLogLog 的去重基数，按分钟落一次盘）
+-- 实时在线设备数（Flink 分钟窗口内精确去重，每个事件分钟落一行）
 CREATE TABLE IF NOT EXISTS t_rt_online_devices (
   dt          DATE        NOT NULL,
   minute_of_day INT       NOT NULL COMMENT '0-1439，UTC',
   online_uv   BIGINT      NOT NULL DEFAULT 0 COMMENT '该分钟窗口内去重设备数',
   updated_at  TIMESTAMP   NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (dt, minute_of_day)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='实时：在线设备数（Redis HLL 落地）';
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='实时：分钟级在线设备数';
 
 -- -----------------------------------------------------------------------------
 -- 10. 维表落 MySQL：ADS 作业 join 用

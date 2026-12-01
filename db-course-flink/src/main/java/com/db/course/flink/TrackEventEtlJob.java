@@ -23,11 +23,13 @@ import java.util.Properties;
 /**
  * 实时腿的 Flink 作业（Flink 1.13.6 / JDK 8）。
  *
- * 链路：Kafka track-raw → 解析 → HBase id-mapping 富化 → 四个出口
+ * 链路：Kafka track-raw → 解析 → HBase id-mapping 富化 → 六个出口
  *   1. Kafka track-clean —— 富化后的 JSON，给下游消费者
  *   2. s3a Parquet（ods.track_stream）—— 实时腿的落库，DWD 会和批腿 union 去重
- *   3. Redis 计数器 —— 秒级在线量
- *   4. MySQL 实时看板 —— t_rt_event_stats_daily / t_rt_event_stats_hourly
+ *   3. Redis 计数器 —— 小时级在线量（HyperLogLog）
+ *   4. MySQL 实时日统计 —— t_rt_event_stats_daily
+ *   5. MySQL 实时小时统计 —— t_rt_event_stats_hourly
+ *   6. MySQL 分钟级在线设备 —— t_rt_online_devices（窗口内精确去重）
  *
  * 存储基座是 S3A 不是 HDFS：集群的外部 HDFS 已下线，所有 warehouse 路径都是
  * s3a://<bucket>/warehouse/...（见 deploy/helm/db-course/values.yaml 的 storage 一节）。
@@ -202,6 +204,30 @@ public class TrackEventEtlJob {
                 .addSink(new MysqlStatsSink(mysqlUrl, mysqlUser, mysqlPassword, MysqlStatsSink.Granularity.HOURLY))
                 .name("MySQL Realtime Hourly Stats")
                 .uid("mysql-rt-hourly");
+
+        // === Sink 6: MySQL 分钟级在线设备数（t_rt_online_devices）===
+        //
+        // 与上面两张统计表一样用处理时间窗口（水位线冻结的原因见上）：key 是
+        // (dt, 事件时间的分钟)，窗口长度 1 分钟。窗口里把 deviceId 装进集合再计数，
+        // 得到的是**精确去重**，不是 Redis HLL 的估计值；Redis 的小时级 HLL 保留不动。
+        //
+        // 注意 key 用的是事件时间里的 dt/minute，不是窗口的墙钟时间 —— 回放器以
+        // 60x 加速（模拟 1 分钟 ≈ 墙钟 1 秒），但边界仍会漂移；用墙钟切会让同一
+        // 事件分钟的设备被拆进两个窗口。窗口只决定"什么时候落盘"，不决定"是哪一分钟"。
+        DataStream<TrackDeviceRecord> deviceStream = cleaned
+                .flatMap(new TrackEventToDeviceMapper())
+                .name("To Device-Minute")
+                .uid("to-device-minute");
+
+        deviceStream
+                .keyBy(r -> r.getDt() + "|" + r.getMinuteOfDay())
+                .window(TumblingProcessingTimeWindows.of(Time.minutes(1)))
+                .process(new MinuteOnlineWindowFunction())
+                .name("Minute Online Distinct")
+                .uid("minute-online-distinct")
+                .addSink(new MysqlOnlineDevicesSink(mysqlUrl, mysqlUser, mysqlPassword))
+                .name("MySQL Realtime Online Devices")
+                .uid("mysql-rt-online");
 
         env.execute("Track Event ETL Job (Flink 1.13)");
     }

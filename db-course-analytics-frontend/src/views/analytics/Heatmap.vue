@@ -23,10 +23,13 @@
           :loading="loading"
           :error="error"
           :height="440"
+          @chart-click="onCellClick"
+          @chart-hover="onCellHover"
         >
           <template #footer>
             <div class="footnote">
               越亮 = 点击数越多。<code>dt</code> 锚定区间内最新一天（点击分布是快照不是趋势）。
+              点格子可在右侧明细里定位；点右侧某一行，格子上会标出选中框。
               这张图与其它页面的数据来源不同：它由 <b>Flink 边到边</b>聚合写入 MySQL 的
               <code>t_click_grid</code>，不经过 Spark 批处理。
             </div>
@@ -38,22 +41,41 @@
           <template #header>
             <div class="panel-head">
               <span class="panel-title">点击数 Top 格子</span>
-              <el-tag size="small" type="info" effect="plain">{{ rows.length }} 格</el-tag>
+              <el-tag size="small" type="info" effect="plain">{{ topCells.length }} / {{ rows.length }} 格</el-tag>
             </div>
           </template>
           <el-alert v-if="error" type="error" :closable="false" show-icon :title="error" />
-          <el-table v-else :data="topCells" size="small" stripe max-height="400">
-            <el-table-column label="位置 (x, y)" min-width="110">
-              <template #default="{ row }">({{ row.gridX }}, {{ row.gridY }})</template>
-            </el-table-column>
-            <el-table-column prop="placement" label="区域" min-width="120" show-overflow-tooltip />
-            <el-table-column label="点击数" width="100" align="right">
-              <template #default="{ row }">{{ plainNumber(row.clicks) }}</template>
-            </el-table-column>
-            <el-table-column label="去重用户" width="110" align="right">
-              <template #default="{ row }">{{ plainNumber(row.users) }}</template>
-            </el-table-column>
-          </el-table>
+          <template v-else>
+            <div v-if="focusCell" class="focus-strip">
+              <span class="focus-title">格子 ({{ focusCell.gridX }}, {{ focusCell.gridY }})</span>
+              <span v-if="focusCell.placement" class="focus-metric">{{ focusCell.placement }}</span>
+              <span class="focus-metric">点击 <b>{{ plainNumber(focusCell.clicks) }}</b></span>
+              <span class="focus-metric">去重用户 <b>{{ plainNumber(focusCell.users) }}</b></span>
+              <el-button size="small" type="primary" link @click="clearFocus">清除</el-button>
+            </div>
+            <el-table
+              ref="heatTable"
+              :data="topCells"
+              size="small"
+              stripe
+              max-height="400"
+              :row-class-name="cellRowClass"
+              @row-click="onCellRowClick"
+              @cell-mouse-enter="(row) => (hoverCell = row)"
+              @cell-mouse-leave="() => (hoverCell = null)"
+            >
+              <el-table-column label="位置 (x, y)" min-width="110">
+                <template #default="{ row }">({{ row.gridX }}, {{ row.gridY }})</template>
+              </el-table-column>
+              <el-table-column prop="placement" label="区域" min-width="120" show-overflow-tooltip sortable />
+              <el-table-column prop="clicks" label="点击数" width="100" align="right" sortable>
+                <template #default="{ row }">{{ plainNumber(row.clicks) }}</template>
+              </el-table-column>
+              <el-table-column prop="users" label="去重用户" width="110" align="right" sortable>
+                <template #default="{ row }">{{ plainNumber(row.users) }}</template>
+              </el-table-column>
+            </el-table>
+          </template>
         </el-card>
       </el-col>
     </el-row>
@@ -61,7 +83,7 @@
 </template>
 
 <script setup>
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { Refresh } from '@element-plus/icons-vue'
 import ChartPanel from '../../components/ChartPanel.vue'
 import { getHeatmap, getPlacements } from '../../api/analytics'
@@ -76,6 +98,77 @@ const placements = ref([])
 const rows = ref([])
 const loading = ref(false)
 const error = ref('')
+
+/** 明细交互：图表格子与 Top 表格行双向定位。 */
+const activeCell = ref(null)
+const hoverCell = ref(null)
+const heatTable = ref(null)
+
+const focusCell = computed(() => {
+  if (!activeCell.value) return null
+  const a = activeCell.value
+  return rows.value.find(
+    (r) => Number(r.gridX) === Number(a.x) && Number(r.gridY) === Number(a.y)
+  ) || null
+})
+
+function cellKey(row) {
+  return `${row.gridX}|${row.gridY}`
+}
+
+function isActiveCell(x, y) {
+  const a = activeCell.value
+  return !!a && Number(a.x) === Number(x) && Number(a.y) === Number(y)
+}
+
+function isMarkedCell(x, y) {
+  if (isActiveCell(x, y)) return true
+  const h = hoverCell.value
+  return !!h && Number(h.gridX) === Number(x) && Number(h.gridY) === Number(y)
+}
+
+function onCellClick(p) {
+  const v = p?.value
+  if (!Array.isArray(v) || v.length < 2) return
+  setActiveCell(Number(v[0]), Number(v[1]))
+}
+
+function onCellHover(p) {
+  const v = p?.value
+  if (!Array.isArray(v) || v.length < 2) {
+    hoverCell.value = null
+    return
+  }
+  const x = Number(v[0])
+  const y = Number(v[1])
+  hoverCell.value = rows.value.find((r) => Number(r.gridX) === x && Number(r.gridY) === y) || null
+}
+
+function setActiveCell(x, y) {
+  activeCell.value = { x, y }
+  const idx = topCells.value.findIndex(
+    (r) => Number(r.gridX) === x && Number(r.gridY) === y
+  )
+  if (idx >= 0) {
+    nextTick(() => heatTable.value?.scrollTo({ top: Math.max(0, idx * 36) }))
+  }
+}
+
+function onCellRowClick(row) {
+  activeCell.value = { x: Number(row.gridX), y: Number(row.gridY) }
+}
+
+function clearFocus() {
+  activeCell.value = null
+}
+
+function cellRowClass({ row }) {
+  const a = activeCell.value
+  if (a && Number(row.gridX) === a.x && Number(row.gridY) === a.y) return 'is-focused'
+  const h = hoverCell.value
+  if (h && Number(row.gridX) === Number(h.gridX) && Number(row.gridY) === Number(h.gridY)) return 'is-linked'
+  return ''
+}
 
 const snapshotDt = computed(() => (rows.value.length ? rows.value[0].dt : ''))
 
@@ -99,8 +192,28 @@ const topCells = computed(() =>
 const heatmapOption = computed(() => {
   if (!rows.value.length) return emptyOption('当前区间没有点击数据')
   const n = gridSize.value || 1
-  const data = rows.value.map((r) => [Number(r.gridX), Number(r.gridY), Number(r.clicks || 0)])
-  const maxClicks = Math.max(1, ...data.map((d) => d[2]))
+  const data = rows.value.map((r) => {
+    const x = Number(r.gridX)
+    const y = Number(r.gridY)
+    const clicks = Number(r.clicks || 0)
+    return {
+      value: [x, y, clicks],
+      // 选中/悬停的格子画框并标出数字 —— 热力色阶本身分不出"稍亮一点"
+      // 的相邻格，靠 visualMap 的对比度找不到你刚才点的是哪一格。
+      itemStyle: isMarkedCell(x, y)
+        ? {
+            borderColor: isActiveCell(x, y) ? '#F56C6C' : '#409EFF',
+            borderWidth: 2,
+            shadowBlur: 4,
+            shadowColor: 'rgba(0,0,0,0.25)'
+          }
+        : undefined,
+      label: isMarkedCell(x, y)
+        ? { show: true, formatter: () => compactNumber(clicks), color: '#303133', fontSize: 10, position: 'inside' }
+        : { show: false }
+    }
+  })
+  const maxClicks = Math.max(1, ...data.map((d) => d.value[2]))
   return {
     tooltip: {
       ...TOOLTIP,
@@ -174,6 +287,8 @@ async function load() {
     ])
     rows.value = heat.data || []
     placements.value = place.data || []
+    activeCell.value = null
+    hoverCell.value = null
     error.value = ''
   } catch (e) {
     error.value = e?.message || '热力数据加载失败'
@@ -201,6 +316,22 @@ watch(() => store.windowParams, load, { deep: true })
 .table-card { border-radius: 10px; border: 1px solid #EBEEF5; }
 .panel-head { display: flex; align-items: center; justify-content: space-between; }
 .panel-title { font-size: 15px; font-weight: 600; color: #303133; }
+.focus-strip {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 8px 10px;
+  margin-bottom: 10px;
+  background: #F0F7FF;
+  border-radius: 6px;
+  font-size: 12px;
+  color: #606266;
+}
+.focus-title { font-weight: 600; color: #303133; }
+.focus-metric b { color: #409EFF; }
+:deep(.el-table .is-focused) td { background: #ECF5FF !important; }
+:deep(.el-table .is-linked) td { background: #F5F7FA !important; }
 .footnote { font-size: 12px; line-height: 1.8; color: #909399; }
 .footnote code {
   background: #f5f7fa;

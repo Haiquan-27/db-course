@@ -35,7 +35,7 @@
       <el-col :md="24" :lg="16">
         <ChartPanel
           title="分钟级在线设备数"
-          subtitle="Flink → Redis HyperLogLog → MySQL，页面刷新即时可见"
+          subtitle="Flink 按分钟精确去重 → MySQL，页面刷新即时可见"
           :option="onlineOption"
           :loading="loadingOnline"
           :error="errorOnline"
@@ -43,7 +43,8 @@
         >
           <template #footer>
             <div class="footnote">
-              这是 HLL 的估计值（标准误差约 0.81%），看形状不看精确值；单位是<b>设备</b>不是人。
+              这是 Flink 在每个分钟窗口里对 <code>device_id</code> 精确去重后的结果
+              （不是 Redis HLL 的估计值）；单位是<b>设备</b>不是人。
               它与上面那条 T+1 的曲线并排：一条是"截至昨日"，一条是"此刻"。
             </div>
           </template>
@@ -96,7 +97,7 @@ import ChartPanel from '../../components/ChartPanel.vue'
 import StatCard from '../../components/StatCard.vue'
 import { getOnlineDevices, getOverview, getOverviewHome } from '../../api/analytics'
 import { useAnalyticsStore } from '../../stores/analytics'
-import { CATEGORY_AXIS, GRID, TOOLTIP, VALUE_AXIS, barSeries, compactAxisLabel, emptyOption, lineSeries } from '../../utils/charts'
+import { CATEGORY_AXIS, GRID, TOOLTIP, VALUE_AXIS, barSeries, compactAxisLabel, dataRange, emptyOption, lineSeries } from '../../utils/charts'
 import { compactNumber, deltaPercent, money } from '../../utils/format'
 
 const store = useAnalyticsStore()
@@ -202,6 +203,10 @@ const cards = computed(() => {
 const trendOption = computed(() => {
   if (!trend.value.length) return emptyOption()
   const x = trend.value.map((d) => d.dt)
+  // 两条线量级差 5 倍（DAU 三十几万 / PV 一百九十万），各自贴合自己的数据区间；
+  // 从 0 起画会把一周的波动压成两条贴顶的直线（见 dataRange 的注释）。
+  const dauRange = dataRange(trend.value.map((d) => d.dau))
+  const pvRange = dataRange(trend.value.map((d) => d.pv))
   return {
     tooltip: TOOLTIP,
     legend: {
@@ -215,8 +220,8 @@ const trendOption = computed(() => {
     grid: { ...GRID, top: 20, right: 62 },
     xAxis: { ...CATEGORY_AXIS, data: x },
     yAxis: [
-      { ...VALUE_AXIS, name: '活跃用户', nameTextStyle: { color: '#909399', fontSize: 11 }, axisLabel: { ...VALUE_AXIS.axisLabel, formatter: compactAxisLabel } },
-      { ...VALUE_AXIS, name: 'PV', nameTextStyle: { color: '#909399', fontSize: 11 }, splitLine: { show: false }, axisLabel: { ...VALUE_AXIS.axisLabel, formatter: compactAxisLabel } }
+      { ...VALUE_AXIS, name: '活跃用户', min: dauRange[0], max: dauRange[1], nameTextStyle: { color: '#909399', fontSize: 11 }, axisLabel: { ...VALUE_AXIS.axisLabel, formatter: compactAxisLabel } },
+      { ...VALUE_AXIS, name: 'PV', min: pvRange[0], max: pvRange[1], nameTextStyle: { color: '#909399', fontSize: 11 }, splitLine: { show: false }, axisLabel: { ...VALUE_AXIS.axisLabel, formatter: compactAxisLabel } }
     ],
     series: [
       lineSeries('活跃用户数', trend.value.map((d) => d.dau), 0, { area: true }),

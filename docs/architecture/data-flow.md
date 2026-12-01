@@ -196,8 +196,10 @@ flowchart LR
    用 `restaurant_id` 取餐厅属性（菜系），**盖章到每条事件上**。
    这就是"用户属性和用户行为的 id-mapping"：原始事件里只有 `user_id`，
    富化之后每条事件才自带"这个用户是哪个城市的"。
-2. **三个 sink 分流** —— Parquet 写 `ods.track_stream`（实时 ODS）、窗口聚合写 MySQL 实时表、
-   HyperLogLog 计数写 Redis（在线设备数）。
+2. **四个 sink 分流** —— Parquet 写 `ods.track_stream`（实时 ODS）、窗口聚合写 MySQL 实时表
+   （`t_rt_event_stats_daily` / `t_rt_event_stats_hourly`）、按分钟去重写
+   `t_rt_online_devices`（分钟级在线设备数，窗口内精确去重）、HyperLogLog 计数写 Redis
+   （小时级在线量）。
 
 > **这个作业依赖 `dim-to-hbase` 已经跑过。** HBase 维表不存在时，富化查不到不会报错，
 > 只是所有富化列都是 `null` —— 作业显示 RUNNING、数据也在流，但 `user_city` 全空。

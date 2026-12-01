@@ -119,6 +119,7 @@
                   :label="c"
                   min-width="110"
                   show-overflow-tooltip
+                  sortable
                 />
               </el-table>
             </el-tab-pane>
@@ -131,6 +132,7 @@
                   :label="c"
                   min-width="120"
                   show-overflow-tooltip
+                  sortable
                 />
               </el-table>
             </el-tab-pane>
@@ -185,6 +187,7 @@
             :label="c"
             min-width="120"
             show-overflow-tooltip
+            sortable
           />
         </el-table>
         <div class="sql-meta">

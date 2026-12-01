@@ -35,6 +35,9 @@
         :option="chartOption"
         :style="{ height: height + 'px', width: '100%' }"
         autoresize
+        @click="onChartClick"
+        @mouseover="onChartHover"
+        @mouseout="onChartHover(null)"
       />
     </div>
 
@@ -68,6 +71,22 @@ const props = defineProps({
 })
 
 const chartOption = computed(() => props.option || emptyOption(props.emptyText))
+
+/**
+ * 图表交互事件原样抛给页面：click 用来做"点一下 → 联动/下钻"，
+ * hover 用来做"指到这里 → 明细表里对应的那一行亮起来"。
+ * VChart 把 ECharts 事件绑在组件上（onClick → click），这里只是改名转发，
+ * 让页面不必知道底层是 vue-echarts。
+ */
+const emit = defineEmits(['chart-click', 'chart-hover'])
+
+function onChartClick(params) {
+  emit('chart-click', params)
+}
+
+function onChartHover(params) {
+  emit('chart-hover', params)
+}
 </script>
 
 <style scoped>

@@ -45,7 +45,10 @@
           :option="barOption"
           :loading="loading"
           :error="error"
+          :note="chartNote"
           :height="380"
+          @chart-click="onBarClick"
+          @chart-hover="onBarHover"
         />
       </el-col>
       <el-col :md="24" :lg="10">
@@ -53,17 +56,39 @@
           <template #header>
             <div class="panel-head">
               <span class="panel-title">榜单明细</span>
-              <el-tag size="small" type="info" effect="plain">{{ rows.length }} 项</el-tag>
+              <div class="head-tools">
+                <el-input
+                  v-model="keyword"
+                  size="small"
+                  clearable
+                  placeholder="搜索维度项"
+                  class="w160"
+                />
+                <el-tag size="small" type="info" effect="plain">
+                  {{ displayRows.length }} / {{ rows.length }} 项
+                </el-tag>
+              </div>
             </div>
           </template>
           <el-alert v-if="error" type="error" :closable="false" show-icon :title="error" />
-          <el-table v-else :data="rows" size="small" stripe max-height="380">
-            <el-table-column label="名次" width="72" align="center">
+          <el-table
+            v-else
+            ref="lbTable"
+            :data="displayRows"
+            size="small"
+            stripe
+            max-height="380"
+            :row-class-name="rowClass"
+            @row-click="onRowClick"
+            @cell-mouse-enter="(row) => (hoverRank = Number(row.rank))"
+            @cell-mouse-leave="() => (hoverRank = null)"
+          >
+            <el-table-column label="名次" width="72" align="center" prop="rank" sortable>
               <template #default="{ row }">
                 <span class="rank-badge" :class="rankClass(row.rank)">{{ row.rank }}</span>
               </template>
             </el-table-column>
-            <el-table-column label="变化" width="86" align="center">
+            <el-table-column label="变化" width="86" align="center" prop="rankDelta" sortable>
               <template #default="{ row }">
                 <span class="delta" :class="deltaClass(row)">
                   <el-icon v-if="row.rankDelta > 0"><Top /></el-icon>
@@ -72,14 +97,23 @@
                 </span>
               </template>
             </el-table-column>
-            <el-table-column prop="dimName" label="维度项" min-width="150" show-overflow-tooltip />
-            <el-table-column label="指标值" width="140" align="right">
+            <el-table-column prop="dimName" label="维度项" min-width="150" show-overflow-tooltip sortable />
+            <el-table-column prop="metricValue" label="指标值" width="140" align="right" sortable>
               <template #default="{ row }">
                 {{ plainNumber(row.metricValue, metricDigits) }}
                 <span class="unit">{{ row.metricUnit || boardMeta?.metricUnit || '' }}</span>
               </template>
             </el-table-column>
           </el-table>
+          <div v-if="focusRow" class="focus-strip">
+            <span class="focus-title">#{{ focusRow.rank }} {{ focusRow.dimName }}</span>
+            <span class="focus-metric">
+              {{ plainNumber(focusRow.metricValue, metricDigits) }}
+              {{ focusRow.metricUnit || boardMeta?.metricUnit || '' }}
+            </span>
+            <span class="focus-metric">名次变化 {{ rankDeltaText(focusRow.rankDelta) }}</span>
+            <el-button size="small" type="primary" link @click="clearFocus">清除</el-button>
+          </div>
         </el-card>
       </el-col>
     </el-row>
@@ -100,12 +134,12 @@
 </template>
 
 <script setup>
-import { computed, onMounted, ref } from 'vue'
+import { computed, nextTick, onMounted, ref } from 'vue'
 import { Bottom, Top } from '@element-plus/icons-vue'
 import ChartPanel from '../../components/ChartPanel.vue'
 import { getLeaderboard } from '../../api/analytics'
 import { useAnalyticsStore } from '../../stores/analytics'
-import { CATEGORY_AXIS, TOOLTIP, VALUE_AXIS, barSeries, compactAxisLabel, emptyOption } from '../../utils/charts'
+import { CATEGORY_AXIS, TOOLTIP, VALUE_AXIS, barSeries, compactAxisLabel, emptyOption, hexToRgba, PALETTE } from '../../utils/charts'
 import { plainNumber, rankDeltaText } from '../../utils/format'
 
 const store = useAnalyticsStore()
@@ -119,6 +153,22 @@ const rows = ref([])
 const dates = ref([])
 const loading = ref(false)
 const error = ref('')
+
+/** 明细交互：关键字筛选 + 图表/表格双向选中。 */
+const keyword = ref('')
+const activeRank = ref(null)
+const hoverRank = ref(null)
+const lbTable = ref(null)
+
+const displayRows = computed(() => {
+  const k = keyword.value.trim().toLowerCase()
+  if (!k) return rows.value
+  return rows.value.filter((r) => String(r.dimName || '').toLowerCase().includes(k))
+})
+
+const focusRow = computed(() =>
+  rows.value.find((r) => Number(r.rank) === Number(activeRank.value)) || null
+)
 
 const boardMeta = computed(() => (store.boards || []).find((b) => b.board === board.value) || null)
 const boardTitle = computed(() => boardMeta.value?.boardCn || board.value)
@@ -157,9 +207,21 @@ function deltaClass(row) {
   return 'is-flat'
 }
 
+/** 图上只画前 15（横向柱再多就读不清了），数组反向让第 1 名在最上面。 */
+const chartTop = computed(() =>
+  displayRows.value.slice(0, Math.min(15, displayRows.value.length)).reverse()
+)
+
+const chartNote = computed(() => {
+  const r = focusRow.value
+  if (!r || Number(r.rank) <= 15) return ''
+  if (!displayRows.value.some((x) => Number(x.rank) === Number(r.rank))) return ''
+  return `已选中 #${r.rank} ${r.dimName}，它不在前 15 名的柱图里，明细已定位到该行。`
+})
+
 const barOption = computed(() => {
-  if (!rows.value.length) return emptyOption()
-  const top = rows.value.slice(0, Math.min(15, rows.value.length)).reverse()
+  if (!displayRows.value.length) return emptyOption()
+  const top = chartTop.value
   const unit = boardMeta.value?.metricUnit || ''
   return {
     tooltip: {
@@ -179,9 +241,60 @@ const barOption = computed(() => {
       axisTick: { show: false },
       axisLabel: { color: '#606266', fontSize: 11 }
     },
-    series: [barSeries(boardTitle.value, top.map((r) => Number(r.metricValue || 0)), 0, { horizontal: true })]
+    series: [
+      {
+        ...barSeries(boardTitle.value, [], 0, { horizontal: true }),
+        // 选中一行之后其余柱淡出：Top15 相邻名次的值常常只差几个百分点。
+        data: top.map((r) => {
+          const active = activeRank.value !== null && Number(r.rank) === Number(activeRank.value)
+          const faded = activeRank.value !== null && !active
+          return {
+            value: Number(r.metricValue || 0),
+            itemStyle: {
+              color: faded ? hexToRgba(PALETTE[0], 0.3) : PALETTE[0],
+              borderColor: active ? '#F56C6C' : 'transparent',
+              borderWidth: active ? 2 : 0,
+              borderRadius: [0, 4, 4, 0]
+            }
+          }
+        })
+      }
+    ]
   }
 })
+
+function onBarClick(p) {
+  const r = chartTop.value[p?.dataIndex]
+  if (!r) return
+  activeRank.value = Number(r.rank)
+  scrollToRank(r.rank)
+}
+
+function onBarHover(p) {
+  const r = p ? chartTop.value[p.dataIndex] : null
+  hoverRank.value = r ? Number(r.rank) : null
+}
+
+function onRowClick(row) {
+  activeRank.value = Number(row.rank)
+}
+
+function clearFocus() {
+  activeRank.value = null
+}
+
+function rowClass({ row }) {
+  if (activeRank.value !== null && Number(row.rank) === Number(activeRank.value)) return 'is-focused'
+  if (hoverRank.value !== null && Number(row.rank) === Number(hoverRank.value)) return 'is-linked'
+  return ''
+}
+
+/** 图只画前 15，表格里有 Top100；点柱子要能把表格滚到那一行。 */
+function scrollToRank(rank) {
+  const idx = displayRows.value.findIndex((r) => Number(r.rank) === Number(rank))
+  if (idx < 0) return
+  nextTick(() => lbTable.value?.scrollTo({ top: Math.max(0, idx * 36) }))
+}
 
 async function load() {
   loading.value = true
@@ -194,6 +307,9 @@ async function load() {
     dates.value = data.dates || []
     // 服务端解析出来的期次回显到选择器上：不传 dt 时前端并不知道用了哪一期。
     dt.value = data.dt || ''
+    keyword.value = ''
+    activeRank.value = null
+    hoverRank.value = null
     error.value = ''
   } catch (e) {
     error.value = e?.message || '榜单加载失败'
@@ -230,10 +346,28 @@ onMounted(async () => {
 .filter-hint { margin-top: 10px; font-size: 12px; color: #909399; line-height: 1.6; }
 .w110 { width: 110px; }
 .w120 { width: 120px; }
+.w160 { width: 160px; }
 .w180 { width: 180px; }
 .w260 { width: 260px; }
 .opt-sub { float: right; color: #C0C4CC; font-size: 11px; margin-left: 12px; }
 .mt16 { margin-top: 16px; }
+.head-tools { display: flex; align-items: center; gap: 8px; }
+.focus-strip {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 14px;
+  margin-top: 10px;
+  padding: 8px 10px;
+  background: #F0F7FF;
+  border-radius: 6px;
+  font-size: 12px;
+  color: #606266;
+}
+.focus-title { font-weight: 600; color: #303133; }
+.focus-metric b { color: #409EFF; }
+:deep(.el-table .is-focused) td { background: #ECF5FF !important; }
+:deep(.el-table .is-linked) td { background: #F5F7FA !important; }
 .table-card { border-radius: 10px; border: 1px solid #EBEEF5; }
 .panel-head { display: flex; align-items: center; justify-content: space-between; }
 .panel-title { font-size: 15px; font-weight: 600; color: #303133; }

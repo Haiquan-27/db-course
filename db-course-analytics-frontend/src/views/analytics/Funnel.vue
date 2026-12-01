@@ -22,7 +22,16 @@
           :loading="loading"
           :error="error"
           :height="360"
-        />
+          @chart-click="onFunnelClick"
+          @chart-hover="onFunnelHover"
+        >
+          <template #extra>
+            <el-tag v-if="focusStepRow" size="small" type="primary" effect="plain">
+              已选中第 {{ focusStepRow.stepNo }} 步 · {{ focusStepRow.stepName }}
+              <span class="tag-clear" @click="clearFocus">×</span>
+            </el-tag>
+          </template>
+        </ChartPanel>
       </el-col>
       <el-col :md="24" :lg="10">
         <ChartPanel
@@ -47,19 +56,37 @@
       </template>
       <el-alert v-if="error" type="error" :closable="false" show-icon :title="error" />
       <template v-else>
-        <el-table :data="stepRows" size="small" stripe>
-          <el-table-column prop="stepNo" label="步骤" width="70" align="center" />
-          <el-table-column prop="stepName" label="步骤名称" min-width="120" />
-          <el-table-column label="用户数" width="140" align="right">
+        <div v-if="focusStepRow" class="focus-strip">
+          <span class="focus-title">第 {{ focusStepRow.stepNo }} 步 · {{ focusStepRow.stepName }}</span>
+          <span class="focus-metric">用户数 <b>{{ plainNumber(focusStepRow.users) }}</b></span>
+          <span class="focus-metric">较上一步转化 <b>{{ percent(focusStepRow.stepRate) }}</b></span>
+          <span class="focus-metric">整体转化 <b>{{ percent(focusStepRow.overallRate) }}</b></span>
+          <span class="focus-metric focus-loss">
+            本步流失 <b>{{ focusStepRow.lost === null ? '-' : plainNumber(focusStepRow.lost) }}</b>
+          </span>
+          <el-button size="small" type="primary" link @click="clearFocus">清除选中</el-button>
+        </div>
+        <el-table
+          :data="stepRows"
+          size="small"
+          stripe
+          :row-class-name="stepRowClass"
+          @row-click="onStepRowClick"
+          @cell-mouse-enter="(row) => (hoverStep = Number(row.stepNo))"
+          @cell-mouse-leave="() => (hoverStep = null)"
+        >
+          <el-table-column prop="stepNo" label="步骤" width="70" align="center" sortable />
+          <el-table-column prop="stepName" label="步骤名称" min-width="120" sortable />
+          <el-table-column prop="users" label="用户数" width="140" align="right" sortable>
             <template #default="{ row }">{{ plainNumber(row.users) }}</template>
           </el-table-column>
-          <el-table-column label="单步转化率" width="130" align="right">
+          <el-table-column prop="stepRate" label="单步转化率" width="130" align="right" sortable>
             <template #default="{ row }">{{ percent(row.stepRate) }}</template>
           </el-table-column>
-          <el-table-column label="整体转化率" width="130" align="right">
+          <el-table-column prop="overallRate" label="整体转化率" width="130" align="right" sortable>
             <template #default="{ row }">{{ percent(row.overallRate) }}</template>
           </el-table-column>
-          <el-table-column label="本步流失" width="140" align="right">
+          <el-table-column prop="lost" label="本步流失" width="140" align="right" sortable>
             <template #default="{ row }">
               <span :class="{ 'lost-strong': row.lost > 0 }">
                 {{ row.lost === null ? '-' : plainNumber(row.lost) }}
@@ -85,7 +112,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import ChartPanel from '../../components/ChartPanel.vue'
 import { getFunnel, getFunnelWindows } from '../../api/analytics'
 import { useAnalyticsStore } from '../../stores/analytics'
-import { CATEGORY_AXIS, GRID, PALETTE, TOOLTIP, VALUE_AXIS, compactAxisLabel, emptyOption, lineSeries } from '../../utils/charts'
+import { CATEGORY_AXIS, GRID, PALETTE, TOOLTIP, VALUE_AXIS, compactAxisLabel, dataRange, emptyOption, hexToRgba, lineSeries } from '../../utils/charts'
 import { compactNumber, percent, plainNumber } from '../../utils/format'
 
 const store = useAnalyticsStore()
@@ -112,6 +139,39 @@ const stepRows = computed(() => {
     return { ...s, lost: prev === null ? null : Math.max(0, prev - cur) }
   })
 })
+
+/** 明细交互：选中某一步（点漏斗或点表格行），另一处跟着高亮。 */
+const focusStep = ref(null)
+const hoverStep = ref(null)
+
+const focusStepRow = computed(() =>
+  stepRows.value.find((s) => Number(s.stepNo) === Number(focusStep.value)) || null
+)
+
+function onFunnelClick(p) {
+  const steps = snapshot.value?.steps || []
+  const s = steps[p?.dataIndex]
+  if (s) focusStep.value = Number(s.stepNo)
+}
+
+function onFunnelHover(p) {
+  const steps = snapshot.value?.steps || []
+  hoverStep.value = p ? Number(steps[p.dataIndex]?.stepNo) : null
+}
+
+function onStepRowClick(row) {
+  focusStep.value = Number(row.stepNo)
+}
+
+function clearFocus() {
+  focusStep.value = null
+}
+
+function stepRowClass({ row }) {
+  if (focusStep.value !== null && Number(row.stepNo) === Number(focusStep.value)) return 'is-focused'
+  if (hoverStep.value !== null && Number(row.stepNo) === Number(hoverStep.value)) return 'is-linked'
+  return ''
+}
 
 const funnelOption = computed(() => {
   const steps = snapshot.value?.steps || []
@@ -147,11 +207,20 @@ const funnelOption = computed(() => {
         },
         itemStyle: { borderWidth: 0 },
         emphasis: { label: { fontSize: 13, fontWeight: 'bold' } },
-        data: steps.map((s, i) => ({
-          name: `${s.stepNo}. ${s.stepName}`,
-          value: Number(s.users || 0),
-          itemStyle: { color: PALETTE[i % PALETTE.length] }
-        }))
+        data: steps.map((s, i) => {
+          const selected = focusStep.value !== null && Number(s.stepNo) === Number(focusStep.value)
+          const faded = focusStep.value !== null && !selected
+          return {
+            name: `${s.stepNo}. ${s.stepName}`,
+            value: Number(s.users || 0),
+            // 选中一步时其余淡出：漏斗本来就窄，靠加粗很难看出"点的是哪一层"。
+            itemStyle: {
+              color: faded ? hexToRgba(PALETTE[i % PALETTE.length], 0.32) : PALETTE[i % PALETTE.length],
+              borderWidth: selected ? 2 : 0,
+              borderColor: '#fff'
+            }
+          }
+        })
       }
     ]
   }
@@ -171,12 +240,16 @@ const trendOption = computed(() => {
     const last = [...rs].sort((a, b) => a.stepNo - b.stepNo).at(-1)
     return Number(last?.overallRate || 0)
   })
+  // 转化率通常在一个很窄的区间里波动（比如 18%~22%），轴从 0 起就只剩一条平线。
+  const range = dataRange(overall)
   return {
     tooltip: { ...TOOLTIP, valueFormatter: (v) => percent(v) },
     grid: { ...GRID, top: 20 },
     xAxis: { ...CATEGORY_AXIS, data: dates },
     yAxis: {
       ...VALUE_AXIS,
+      min: range[0],
+      max: Math.min(1, range[1]),
       axisLabel: { ...VALUE_AXIS.axisLabel, formatter: (v) => (Number(v) * 100).toFixed(1) + '%' }
     },
     series: [lineSeries('整体转化率', overall, 3, { area: true })]
@@ -188,6 +261,9 @@ async function load() {
   try {
     const res = await getFunnel({ ...store.windowParams, window: windowDays.value })
     rows.value = res.data || []
+    // 窗口一变，步骤口径也变；旧的选中步骤保留下来会指向另一批数字。
+    focusStep.value = null
+    hoverStep.value = null
     error.value = ''
   } catch (e) {
     error.value = e?.message || '漏斗数据加载失败'
@@ -223,6 +299,29 @@ watch(() => store.windowParams, load, { deep: true })
 .panel-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .panel-title { font-size: 15px; font-weight: 600; color: #303133; }
 .lost-strong { color: #F56C6C; font-weight: 600; }
+.tag-clear {
+  margin-left: 4px;
+  cursor: pointer;
+  font-weight: 700;
+  color: #909399;
+}
+.focus-strip {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 16px;
+  padding: 8px 12px;
+  margin-bottom: 10px;
+  background: #F0F7FF;
+  border-radius: 6px;
+  font-size: 12px;
+  color: #606266;
+}
+.focus-title { font-weight: 600; color: #303133; }
+.focus-metric b { color: #409EFF; }
+.focus-loss b { color: #F56C6C; }
+:deep(.el-table .is-focused) td { background: #ECF5FF !important; }
+:deep(.el-table .is-linked) td { background: #F5F7FA !important; }
 .footnote {
   margin-top: 12px;
   font-size: 12px;
