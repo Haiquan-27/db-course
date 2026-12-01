@@ -79,14 +79,29 @@ public class AdsQueryService {
      * 首页指标卡：最新一天的 T+1 数据 + 实时层当前的状态。
      *
      * <p>两块数据放在一个响应里，页面上并排显示"截至昨日"和"此刻"两个口径。
+     *
+     * <p><b>刻意不走 Redis 缓存</b>（与其它查询不同）：实时块是页面上唯一"每 30 秒
+     * 都该变"的数字。整块缓存 5 分钟（ADS_CACHE_TTL 默认值）会让前端轮询每次拿到
+     * 同一份快照 —— 面板看起来"不刷新"，而链路其实是通的。这里只有
+     * 一行 overview + 三张小表，代价可以忽略；T+1 的 latest 也一并现取，
+     * 它一天只变一次，不存在热点。
      */
     public Map<String, Object> home() {
-        return timed("home", "latest", T_MAP, () -> {
+        Timer.Sample sample = metrics.startQueryTimer();
+        boolean ok = false;
+        try {
             Map<String, Object> out = new LinkedHashMap<>();
             out.put("latest", mapper.selectLatestOverview());
             out.put("realtime", realtimeBlock());
+            ok = true;
             return out;
-        });
+        } finally {
+            long nanos = metrics.stopQueryTimer(sample, "mysql", "home");
+            if (!ok) {
+                metrics.recordError("home");
+            }
+            log.debug("mysql[home] {} ms{}", nanos / 1_000_000L, ok ? "" : " (失败)");
+        }
     }
 
     /**
