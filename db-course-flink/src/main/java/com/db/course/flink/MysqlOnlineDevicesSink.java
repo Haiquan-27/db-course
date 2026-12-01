@@ -11,6 +11,8 @@ import java.sql.PreparedStatement;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Timer;
+import java.util.TimerTask;
 
 /**
  * 分钟级在线设备数落 MySQL —— t_rt_online_devices。
@@ -36,6 +38,11 @@ public class MysqlOnlineDevicesSink extends RichSinkFunction<MinuteOnlineResult>
     private static final int BATCH_SIZE = 100;
     private static final int MAX_RETRIES = 3;
     private static final long RETRY_DELAY_MS = 500;
+    /**
+     * 定时兜底 flush 的间隔，理由与 {@link MysqlStatsSink} 相同：invoke 只在窗口关闭时
+     * 成批到来，低峰期（事件少、key 少）攒不满 100 行，曲线会停在上一批。
+     */
+    private static final long MAX_FLUSH_DELAY_MS = 30_000L;
     private static final Logger LOG = LoggerFactory.getLogger(MysqlOnlineDevicesSink.class);
 
     private static final String SQL_UPSERT =
@@ -49,6 +56,7 @@ public class MysqlOnlineDevicesSink extends RichSinkFunction<MinuteOnlineResult>
     private transient Connection connection;
     private transient PreparedStatement stmt;
     private transient List<MinuteOnlineResult> batch;
+    private transient Timer flushTimer;
 
     public MysqlOnlineDevicesSink(String jdbcUrl, String username, String password) {
         this.jdbcUrl = jdbcUrl;
@@ -60,6 +68,17 @@ public class MysqlOnlineDevicesSink extends RichSinkFunction<MinuteOnlineResult>
     public void open(Configuration parameters) throws Exception {
         Class.forName("com.mysql.cj.jdbc.Driver");
         reconnect();
+        flushTimer = new Timer("mysql-online-flush", true);
+        flushTimer.scheduleAtFixedRate(new TimerTask() {
+            @Override
+            public void run() {
+                synchronized (MysqlOnlineDevicesSink.this) {
+                    if (batch != null && !batch.isEmpty()) {
+                        flushBestEffort();
+                    }
+                }
+            }
+        }, MAX_FLUSH_DELAY_MS, MAX_FLUSH_DELAY_MS);
     }
 
     private void reconnect() throws Exception {
@@ -79,19 +98,25 @@ public class MysqlOnlineDevicesSink extends RichSinkFunction<MinuteOnlineResult>
         if (result == null || result.getDt() == null || result.getMinuteOfDay() < 0) {
             return;
         }
-        batch.add(result);
-        if (batch.size() >= BATCH_SIZE) {
-            try {
-                flushWithRetry();
-            } catch (Exception e) {
-                LOG.error("MySQL online-devices sink flush failed after retries; "
-                                + "dropping batch of {} rows to avoid job failover: {}",
-                        batch.size(), e.toString());
-                try { connection.rollback(); } catch (SQLException ignored) {}
-                batch.clear();
-                try { reconnect(); } catch (Exception rc) {
-                    LOG.warn("online-devices sink reconnect after failure also failed", rc);
-                }
+        synchronized (this) {
+            batch.add(result);
+            if (batch.size() >= BATCH_SIZE) {
+                flushBestEffort();
+            }
+        }
+    }
+
+    private void flushBestEffort() {
+        try {
+            flushWithRetry();
+        } catch (Exception e) {
+            LOG.error("MySQL online-devices sink flush failed after retries; "
+                            + "dropping batch of {} rows to avoid job failover: {}",
+                    batch.size(), e.toString());
+            try { connection.rollback(); } catch (SQLException ignored) {}
+            batch.clear();
+            try { reconnect(); } catch (Exception rc) {
+                LOG.warn("online-devices sink reconnect after failure also failed", rc);
             }
         }
     }
@@ -141,12 +166,17 @@ public class MysqlOnlineDevicesSink extends RichSinkFunction<MinuteOnlineResult>
 
     @Override
     public void close() throws Exception {
-        try {
-            flushWithRetry();
-        } catch (Exception e) {
-            LOG.warn("Failed to flush online devices on close", e);
+        synchronized (this) {
+            if (flushTimer != null) {
+                flushTimer.cancel();
+            }
+            try {
+                flushWithRetry();
+            } catch (Exception e) {
+                LOG.warn("Failed to flush online devices on close", e);
+            }
+            if (stmt != null) stmt.close();
+            if (connection != null) connection.close();
         }
-        if (stmt != null) stmt.close();
-        if (connection != null) connection.close();
     }
 }

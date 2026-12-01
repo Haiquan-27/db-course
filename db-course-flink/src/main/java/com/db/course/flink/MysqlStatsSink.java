@@ -11,6 +11,8 @@ import java.sql.PreparedStatement;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Timer;
+import java.util.TimerTask;
 
 /**
  * 实时统计落 MySQL —— t_rt_event_stats_daily / t_rt_event_stats_hourly。
@@ -38,6 +40,15 @@ public class MysqlStatsSink extends RichSinkFunction<StatsWindowResult> {
     private static final int BATCH_SIZE = 100;
     private static final int MAX_RETRIES = 3;
     private static final long RETRY_DELAY_MS = 500;
+    /**
+     * 定时兜底 flush 的间隔。
+     *
+     * <p>只靠 BATCH_SIZE 攒批在这里是错的：统计窗口的 key 是 {@code dt|event_name}，
+     * 回放固定一天时一个 5 分钟窗口只产出十几个结果行，攒满 100 行要 ~40 分钟 ——
+     * 实时面板会有 40 分钟"一动不动"，看起来像链路断了。定时器把"多久可见"
+     * 从批大小里解耦出来，最多延迟这么久就落库一次。
+     */
+    private static final long MAX_FLUSH_DELAY_MS = 30_000L;
     private static final Logger LOG = LoggerFactory.getLogger(MysqlStatsSink.class);
 
     /** 统计粒度：daily 写 t_rt_event_stats_daily，hourly 写 t_rt_event_stats_hourly。 */
@@ -59,6 +70,7 @@ public class MysqlStatsSink extends RichSinkFunction<StatsWindowResult> {
     private transient Connection connection;
     private transient PreparedStatement stmt;
     private transient List<StatsWindowResult> batch;
+    private transient Timer flushTimer;
 
     public MysqlStatsSink(String jdbcUrl, String username, String password) {
         this(jdbcUrl, username, password, Granularity.DAILY);
@@ -75,6 +87,19 @@ public class MysqlStatsSink extends RichSinkFunction<StatsWindowResult> {
     public void open(Configuration parameters) throws Exception {
         Class.forName("com.mysql.cj.jdbc.Driver");
         reconnect();
+        // 守护线程定时器：invoke 只会在窗口关闭时成批到来，间隔可达 5 分钟，
+        // 光靠 invoke 里的判断无法做到"30 秒内可见"，所以把 flush 挪到一个定时线程。
+        flushTimer = new Timer("mysql-stats-flush", true);
+        flushTimer.scheduleAtFixedRate(new TimerTask() {
+            @Override
+            public void run() {
+                synchronized (MysqlStatsSink.this) {
+                    if (batch != null && !batch.isEmpty()) {
+                        flushBestEffort();
+                    }
+                }
+            }
+        }, MAX_FLUSH_DELAY_MS, MAX_FLUSH_DELAY_MS);
     }
 
     private void reconnect() throws Exception {
@@ -94,21 +119,29 @@ public class MysqlStatsSink extends RichSinkFunction<StatsWindowResult> {
         if (result == null || result.getEventName() == null || result.getEventName().isEmpty()) {
             return;
         }
-        batch.add(result);
-        if (batch.size() >= BATCH_SIZE) {
-            try {
-                flushWithRetry();
-            } catch (Exception e) {
-                // Best-effort sink: a MySQL failure (deadlock under high parallelism, connection drop)
-                // must NOT fail the whole ETL job. Drop this batch, try to reconnect, keep streaming.
-                // A sink exception otherwise triggers a full-pipeline failover restart — see tutorial 03.
-                LOG.error("MySQL stats sink flush failed after retries; dropping batch of {} rows to avoid job failover: {}",
-                        batch.size(), e.toString());
-                try { connection.rollback(); } catch (SQLException ignored) {}
-                batch.clear();
-                try { reconnect(); } catch (Exception rc) {
-                    LOG.warn("stats sink reconnect after failure also failed", rc);
-                }
+        // 与定时 flush 互斥：batch/connection 两个线程共用，不加锁会并发 addBatch。
+        synchronized (this) {
+            batch.add(result);
+            if (batch.size() >= BATCH_SIZE) {
+                flushBestEffort();
+            }
+        }
+    }
+
+    /**
+     * Best-effort sink：一次 MySQL 失败（死锁、断连）**不能**让整个 ETL 作业 failover。
+     * 丢掉这一批、重连、继续消费；丢的数是"偏少"的那一半偏差，见类注释。
+     */
+    private void flushBestEffort() {
+        try {
+            flushWithRetry();
+        } catch (Exception e) {
+            LOG.error("MySQL stats sink flush failed after retries; dropping batch of {} rows to avoid job failover: {}",
+                    batch.size(), e.toString());
+            try { connection.rollback(); } catch (SQLException ignored) {}
+            batch.clear();
+            try { reconnect(); } catch (Exception rc) {
+                LOG.warn("stats sink reconnect after failure also failed", rc);
             }
         }
     }
@@ -163,12 +196,17 @@ public class MysqlStatsSink extends RichSinkFunction<StatsWindowResult> {
 
     @Override
     public void close() throws Exception {
-        try {
-            flushWithRetry();
-        } catch (Exception e) {
-            LOG.warn("Failed to flush stats on close", e);
+        synchronized (this) {
+            if (flushTimer != null) {
+                flushTimer.cancel();
+            }
+            try {
+                flushWithRetry();
+            } catch (Exception e) {
+                LOG.warn("Failed to flush stats on close", e);
+            }
+            if (stmt != null) stmt.close();
+            if (connection != null) connection.close();
         }
-        if (stmt != null) stmt.close();
-        if (connection != null) connection.close();
     }
 }
