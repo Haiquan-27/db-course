@@ -34,6 +34,14 @@
       </div>
       <div class="filter-hint">
         {{ periodHint }}
+        <!--
+          顶栏那个日期区间是全局的，但排行榜的接口按 board/period/dt 取"期次"，
+          根本没有 from/to 参数（见 LeaderboardController）。不说明的话，用户改了
+          顶栏区间、这页纹丝不动，会以为页面坏了。
+        -->
+        <span class="hint-window">
+          本页取的是<b>期次</b>（周榜一期=一周），不读顶栏的查询窗口 —— 改顶栏区间不会影响这里。
+        </span>
       </div>
     </el-card>
 
@@ -340,6 +348,8 @@ onMounted(async () => {
 .filter-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .filter-label { font-size: 13px; color: #606266; font-weight: 500; }
 .filter-hint { margin-top: 10px; font-size: 12px; color: #909399; line-height: 1.6; }
+.hint-window { display: block; margin-top: 2px; color: #C0C4CC; }
+.hint-window b { color: #909399; }
 .w110 { width: 110px; }
 .w120 { width: 120px; }
 .w160 { width: 160px; }
