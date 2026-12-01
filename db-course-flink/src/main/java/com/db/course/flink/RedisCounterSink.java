@@ -5,6 +5,7 @@ import org.apache.flink.streaming.api.functions.sink.RichSinkFunction;
 import redis.clients.jedis.JedisPool;
 import redis.clients.jedis.JedisPoolConfig;
 import redis.clients.jedis.Jedis;
+import redis.clients.jedis.Pipeline;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -15,6 +16,12 @@ import java.util.Map;
  * - ZINCRBY per event-type counter per day, using hour as member
  * - PFADD HyperLogLog for online device estimation per hour
  * - Sets TTL expiry on each key (tracked with TTL-based eviction to avoid unbounded growth).
+ *
+ * 三个计数器走**一次 pipeline 往返**（见 {@link #invoke}）。这一点不是微优化：整条链
+ * source → Filter → HBase id-mapping → 各 sink 共用**一个线程**（作业并行度为 1），
+ * 所以每个事件在 Redis 上花掉的每个往返都是纯粹的阻塞时间，直接决定作业吞吐。
+ * 实测（2026-12-01）：三条命令各自往返时端到端约 336 事件/秒，线程 dump 6/6 都停在
+ * Jedis 的 socket read 上，而 Redis 自身只忙到 696 ops/s —— 瓶颈是往返次数，不是 Redis。
  */
 public class RedisCounterSink extends RichSinkFunction<TrackEventCounter> {
 
@@ -71,29 +78,41 @@ public class RedisCounterSink extends RichSinkFunction<TrackEventCounter> {
         String typeKey = "track:counter:" + counter.getEventType() + ":" + dt;
         String onlineKey = "track:online:" + dt + hour;
 
-        try (Jedis jedis = jedisPool.getResource()) {
+        try (Jedis jedis = jedisPool.getResource();
+             Pipeline pipe = jedis.pipelined()) {
+            // 三条命令排进同一个 pipeline，最后 sync() 一次收发 —— 往返由 3 次降到 1 次。
+            // 语义不变：三条都是自增/去重型（INCR / ZINCRBY / PFADD），彼此无依赖，
+            // 回执值本来就没有用到。Jedis 4.4 的 Pipeline.close() 只做 sync()，
+            // 且 Pipeline(Jedis) 的 closeConnection=false，不会关掉池里的连接。
+
             // Total event counter (simple INCR)
-            jedis.incr(totalKey);
-            ensureExpiry(jedis, totalKey, TOTAL_COUNTER_TTL);
+            pipe.incr(totalKey);
+            enqueueExpiry(pipe, totalKey, TOTAL_COUNTER_TTL);
 
             // Per event-type hourly counter (Sorted Set)
-            jedis.zincrby(typeKey, 1, hour);
-            ensureExpiry(jedis, typeKey, TYPE_COUNTER_TTL);
+            pipe.zincrby(typeKey, 1, hour);
+            enqueueExpiry(pipe, typeKey, TYPE_COUNTER_TTL);
 
             // Online device HLL
             if (counter.getDeviceId() != null) {
-                jedis.pfadd(onlineKey, counter.getDeviceId());
-                ensureExpiry(jedis, onlineKey, ONLINE_HLL_TTL);
+                pipe.pfadd(onlineKey, counter.getDeviceId());
+                enqueueExpiry(pipe, onlineKey, ONLINE_HLL_TTL);
             }
+
+            pipe.sync();
         }
     }
 
-    private void ensureExpiry(Jedis jedis, String key, int ttl) {
+    /**
+     * 只做"这个 key 要不要续期"的判断（读进程内的 {@code expiryTracker}，不发 I/O），
+     * 需要时把 EXPIRE 排进**同一个** pipeline —— 所以续期不再额外占一次往返。
+     */
+    private void enqueueExpiry(Pipeline pipe, String key, int ttl) {
         long now = System.currentTimeMillis();
         Long lastSet = expiryTracker.get(key);
         if (lastSet == null || (now - lastSet) > EXPIRY_TRACKER_TTL_MS) {
             expiryTracker.put(key, now);
-            jedis.expire(key, ttl);
+            pipe.expire(key, ttl);
         }
     }
 
