@@ -9,10 +9,12 @@ import java.math.BigDecimal;
 import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.sql.Connection;
+import java.sql.Date;
 import java.sql.DriverManager;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.ResultSetMetaData;
+import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -247,14 +249,14 @@ public class SparkQueryService {
                 + "order_cnt, pay_cnt, refund_cnt, total_amount, "
                 + "session_cnt, total_duration_ms, active_hour, active_meal, device_type, city "
                 + "FROM dws.dws_user_daily WHERE user_id = ? AND dt >= ? ORDER BY dt DESC",
-                new Object[]{userId, java.sql.Date.valueOf(from)}, "user_daily");
+                new Object[]{userId, from}, "user_daily");
 
         SqlQueryResult orders = execute(
                 "SELECT order_id, restaurant_id, city, status, item_count, actual_amount, "
                 + "payment_method, create_time, pay_time "
                 + "FROM dwd.dwd_order WHERE user_id = ? AND dt >= ? AND is_paid = true "
                 + "ORDER BY create_time DESC LIMIT " + Math.max(1, Math.min(recentOrders, maxRows)),
-                new Object[]{userId, java.sql.Date.valueOf(from)}, "user_orders");
+                new Object[]{userId, from}, "user_orders");
 
         long elapsedMs = (System.nanoTime() - start) / 1_000_000L;
         Map<String, Object> out = new LinkedHashMap<>();
@@ -369,7 +371,7 @@ public class SparkQueryService {
              PreparedStatement ps = conn.prepareStatement(sql)) {
             if (params != null) {
                 for (int i = 0; i < params.length; i++) {
-                    ps.setObject(i + 1, params[i]);
+                    bind(ps, i + 1, params[i]);
                 }
             }
             // 两道截断一起用：setMaxRows 在客户端生效，拦住"结果集本身就有千万行"
@@ -388,6 +390,40 @@ public class SparkQueryService {
             throw new IllegalStateException("Spark 查询失败: " + e.getMessage(), e);
         } finally {
             permits.release();
+        }
+    }
+
+    /**
+     * 绑定一个查询参数。
+     *
+     * <p>不能拿 {@code setObject} 一把梭。Hive 驱动的
+     * {@code HivePreparedStatement.setObject}（hive-jdbc 3.1.3）只认 String、六个数字
+     * 包装类、Boolean、Character、Timestamp、BigDecimal —— <b>没有
+     * {@code java.sql.Date} 这一支</b>，传进去不会退化成字符串，而是直接抛
+     * "Can't infer the SQL type to use for an instance of java.sql.Date"。
+     *
+     * <p>这个异常特别容易查错方向：它读起来像服务端的类型推断问题，实际是
+     * <b>客户端驱动在发请求之前</b>抛的 —— 所以 STS 日志里干干净净，Spark 版本也没
+     * 问题，症状只是"点查 503、而 SQL 控制台同一条 SQL 正常"（控制台的 SQL 没有
+     * 占位符，压根不走这条绑定路径）。
+     *
+     * <p>日期一律按 ISO 字符串传。理由不是"绕过限制"而是语义本来就相等：上面那些
+     * 分支里，凡非数字的最终都调 {@code setString}，即参数到服务端时**永远是字符串**，
+     * 传 {@code "2026-09-03"} 与"驱动支持的 Date"在线路上是同一串字节。而与
+     * {@code dt} 这类分区列比较时，Spark 自己按列的类型（STRING 或 DATE）去转型，
+     * 效果和手写 {@code dt >= '2026-09-03'} 完全一样 —— SQL 控制台里能直接写日期
+     * 字面量，走的就是同一条路。
+     */
+    private static void bind(PreparedStatement ps, int index, Object value) throws SQLException {
+        if (value instanceof LocalDate d) {
+            ps.setString(index, d.toString());
+        } else if (value instanceof LocalDateTime dt) {
+            // ISO 的 'T' 分隔符不是 Hive 认识的时间字面量形状，换成空格。
+            ps.setString(index, dt.toString().replace('T', ' '));
+        } else if (value instanceof Date d) {
+            ps.setString(index, d.toLocalDate().toString());
+        } else {
+            ps.setObject(index, value);
         }
     }
 
