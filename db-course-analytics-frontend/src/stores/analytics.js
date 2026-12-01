@@ -43,7 +43,10 @@ export const useAnalyticsStore = defineStore('analytics', () => {
   const dataThrough = computed(() => meta.value?.dataThrough || '')
   const cacheStatus = computed(() => meta.value?.cache || null)
 
-  /** 查询参数：只在用户显式改过之后才带日期，否则让服务端用它的默认窗口。 */
+  /**
+   * 查询参数：默认就带着服务端窗口（loadMeta 会把它贴到 from/to 上，见上面的注释），
+   * 用户手改日期之后带的就是用户的值。
+   */
   const windowParams = computed(() => {
     const p = {}
     if (from.value) p.from = from.value

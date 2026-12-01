@@ -183,6 +183,18 @@ function dayBefore(dt) {
   return d.toISOString().slice(0, 10)
 }
 
+/**
+ * 环比标签要带真实日期，不能写死"较昨日"。
+ *
+ * 数据是 T+1 且回放/批处理可能滞后，顶栏"数据截至"经常不是昨天（今天 12-01，
+ * 最新分区是 11-25）—— 此时"较昨日"会让人以为在跟 11-30 比，而实际比的是 11-24。
+ * changeOf 只在 previous.dt 恰好是 latest.dt 的前一天时才给值，所以这里拿它当标签
+ * 一定和数字对得上（没有变化率时整行不渲染，标签也不会露出来）。
+ */
+const compareLabel = computed(() =>
+  previous.value?.dt ? `较 ${String(previous.value.dt).slice(5)}` : '较前一日'
+)
+
 const cards = computed(() => {
   const r = latest.value
   if (!r) return []
@@ -224,8 +236,7 @@ const cards = computed(() => {
       formatter: moneyCompact,
       change: changeOf('gmv'),
       color: '#8E44AD',
-      icon: 'Money',
-      compareLabel: '较前一日'
+      icon: 'Money'
     },
     {
       label: '客单价 AOV',
@@ -233,10 +244,11 @@ const cards = computed(() => {
       formatter: moneyCompact,
       change: changeOf('aov'),
       color: '#00BCD4',
-      icon: 'PriceTag',
-      compareLabel: '较前一日'
+      icon: 'PriceTag'
     }
-  ]
+    // 六张卡的环比都是"最新一天 vs 它的前一天"，标签共用同一个（不要有的写"较昨日"、
+    // 有的写"较前一日"：同一件事两种说法，读的人会以为两个口径不一样）。
+  ].map((c) => ({ compareLabel: compareLabel.value, ...c }))
 })
 
 const trendOption = computed(() => {
