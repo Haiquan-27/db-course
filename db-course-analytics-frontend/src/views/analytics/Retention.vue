@@ -1,5 +1,22 @@
 <template>
   <div class="page">
+    <!--
+      队列联动条：点右侧"队列规模"的柱子（或左侧曲线的线）选中一个队列。
+      25 个队列的柱子只有长短之分，光看柱子读不出"这个队列 d7 是多少"；
+      这里把它的采样日留存率排开，左图同时只强调这一条线。
+    -->
+    <div v-if="focusCohort" class="focus-strip">
+      <span class="focus-title">队列 {{ focusCohort.date }}</span>
+      <span class="focus-metric">规模 <b>{{ plainNumber(focusCohort.size) }}</b></span>
+      <span v-for="p in focusCohort.points" :key="p.dayN" class="focus-metric">
+        d{{ p.dayN }} <b>{{ percent(p.retentionRate) }}</b>
+      </span>
+      <el-tag v-if="!focusInTop" size="small" type="info" effect="plain">
+        不在规模前 6，已临时加入曲线
+      </el-tag>
+      <el-button size="small" type="primary" link @click="clearCohort">清除</el-button>
+    </div>
+
     <!-- ============ 留存矩阵 ============ -->
     <el-row :gutter="16">
       <el-col :md="24" :lg="14">
@@ -10,6 +27,8 @@
           :loading="loadingCohort"
           :error="errorCohort"
           :height="350"
+          @chart-click="onCurveClick"
+          @chart-hover="onCurveHover"
         >
           <template #extra>
             <el-select v-model="maxDayN" size="small" class="w130" @change="loadCohort">
@@ -28,11 +47,13 @@
       <el-col :md="24" :lg="10">
         <ChartPanel
           title="队列规模"
-          subtitle="每个队列日有多少用户（分母）"
+          subtitle="每个队列日有多少用户（分母）· 点柱子选中队列"
           :option="sizeOption"
           :loading="loadingCohort"
           :error="errorCohort"
           :height="350"
+          @chart-click="onSizeClick"
+          @chart-hover="onSizeHover"
         />
       </el-col>
     </el-row>
@@ -211,7 +232,7 @@ import ChartPanel from '../../components/ChartPanel.vue'
 import { getRetentionCohort, getRetentionDays, getUserOverview, runSql } from '../../api/analytics'
 import { useAnalyticsStore } from '../../stores/analytics'
 import { CATEGORY_AXIS, GRID, PALETTE, TOOLTIP, VALUE_AXIS, barSeries, compactAxisLabel, emptyOption, lineSeries } from '../../utils/charts'
-import { duration, percent } from '../../utils/format'
+import { duration, percent, plainNumber } from '../../utils/format'
 
 const store = useAnalyticsStore()
 
@@ -254,13 +275,81 @@ const byCohort = computed(() => {
 })
 
 /** 曲线最多画 6 条队列：再多颜色分不出来，图例也会盖住图。按队列规模取前 6。 */
-const curveCohorts = computed(() =>
-  [...byCohort.value].sort((a, b) => b.size - a.size).slice(0, 6).sort((a, b) => String(a.date).localeCompare(String(b.date)))
+const topCohorts = computed(() =>
+  [...byCohort.value].sort((a, b) => b.size - a.size).slice(0, 6)
 )
+
+/**
+ * 选中的队列（cohortDate）。两张图靠它联动：规模图上高亮那根柱子，
+ * 曲线上加粗那一条、其余淡出。
+ */
+const activeCohort = ref('')
+const hoverCohort = ref('')
+
+const focusCohort = computed(() => byCohort.value.find((c) => c.date === activeCohort.value) || null)
+const focusInTop = computed(() => topCohorts.value.some((c) => c.date === activeCohort.value))
+
+/**
+ * 实际画进曲线的队列 = 规模前 6 ∪ 选中的那个。
+ * 选中的队列可能不在前 6（25 个队列里挑了一个小的），把它排除在外的话
+ * "点了柱子左图却没反应"，联动就是断的。
+ *
+ * colorIndex 按"在规模前 6 里的位次"固定，不按数组下标：否则选中一个队列
+ * 会让它后面的线整体挪一位、换色，看着像数据变了。
+ */
+const curveCohorts = computed(() => {
+  const top = topCohorts.value
+  const list = [...top]
+  const sel = focusCohort.value
+  if (sel && !list.some((c) => c.date === sel.date)) list.push(sel)
+  return list
+    .map((c) => {
+      const idx = top.findIndex((t) => t.date === c.date)
+      return { ...c, colorIndex: idx >= 0 ? idx : PALETTE.length - 1 }
+    })
+    .sort((a, b) => String(a.date).localeCompare(String(b.date)))
+})
+
+function isActiveCohort(date) {
+  return activeCohort.value === date
+}
+
+function isLinkedCohort(date) {
+  if (activeCohort.value) return activeCohort.value === date
+  return hoverCohort.value === date
+}
+
+function selectCohort(date) {
+  activeCohort.value = activeCohort.value === date ? '' : date
+}
+
+function clearCohort() {
+  activeCohort.value = ''
+  hoverCohort.value = ''
+}
+
+function onCurveClick(p) {
+  const name = p?.seriesName
+  if (name) selectCohort(String(name))
+}
+
+function onCurveHover(p) {
+  hoverCohort.value = p?.seriesName ? String(p.seriesName) : ''
+}
+
+function onSizeClick(p) {
+  const date = p?.name
+  if (date) selectCohort(String(date))
+}
+
+function onSizeHover(p) {
+  hoverCohort.value = p?.name ? String(p.name) : ''
+}
 
 const curveOption = computed(() => {
   if (!curveCohorts.value.length) return emptyOption()
   const maxDay = Math.max(...curveCohorts.value.map((c) => c.points.at(-1)?.dayN || 0))
+  const dimmed = !!(activeCohort.value || hoverCohort.value)
   return {
     tooltip: { ...TOOLTIP, valueFormatter: (v) => percent(v) },
     legend: {
@@ -279,14 +368,24 @@ const curveOption = computed(() => {
     },
     yAxis: {
       ...VALUE_AXIS,
+      min: 0,
+      max: 1,
       axisLabel: { ...VALUE_AXIS.axisLabel, formatter: (v) => (Number(v) * 100).toFixed(0) + '%' }
     },
-    series: curveCohorts.value.map((c, i) => {
+    series: curveCohorts.value.map((c) => {
       const arr = new Array(maxDay + 1).fill(null)
       for (const p of c.points) arr[Number(p.dayN)] = Number(p.retentionRate)
       // 采样日之间是 null（没采那个点），不是"留存为 0"；不 connectNulls 的话
       // 曲线只剩 d0→d1 一小段，后面 d3/d7/d14 全部断开看不见。
-      return lineSeries(String(c.date), arr, i, { smooth: false, connectNulls: true })
+      const s = lineSeries(String(c.date), arr, c.colorIndex, { smooth: false, connectNulls: true })
+      // 6 条线叠在一起时分不出哪条是哪条：选中的加粗 + 画点，其余淡出。
+      const linked = isLinkedCohort(c.date)
+      const faded = dimmed && !linked
+      s.lineStyle = { ...s.lineStyle, width: isActiveCohort(c.date) ? 3.5 : 2, opacity: faded ? 0.18 : 1 }
+      s.itemStyle = { ...s.itemStyle, opacity: faded ? 0.18 : 1 }
+      s.symbol = isActiveCohort(c.date) ? 'circle' : 'none'
+      s.symbolSize = 7
+      return s
     })
   }
 })
@@ -294,6 +393,8 @@ const curveOption = computed(() => {
 const sizeOption = computed(() => {
   if (!byCohort.value.length) return emptyOption()
   const list = [...byCohort.value].sort((a, b) => String(a.date).localeCompare(String(b.date)))
+  const dimmed = !!(activeCohort.value || hoverCohort.value)
+  const bar = barSeries('队列规模', [], 4, { horizontal: true })
   return {
     tooltip: { ...TOOLTIP, trigger: 'item' },
     grid: { left: 8, right: 50, top: 10, bottom: 8, containLabel: true },
@@ -305,7 +406,25 @@ const sizeOption = computed(() => {
       axisTick: { show: false },
       axisLabel: { color: '#909399', fontSize: 11 }
     },
-    series: [barSeries('队列规模', list.map((c) => c.size), 4, { horizontal: true })]
+    series: [
+      {
+        ...bar,
+        // 每根柱子的颜色由"是否选中"决定，所以 data 里逐项给 itemStyle，
+        // 而不是整条 series 一个颜色。
+        data: list.map((c) => {
+          const linked = isLinkedCohort(c.date)
+          const faded = dimmed && !linked
+          return {
+            value: c.size,
+            itemStyle: {
+              color: isActiveCohort(c.date) ? '#F56C6C' : '#8E44AD',
+              borderRadius: [0, 4, 4, 0],
+              opacity: faded ? 0.25 : 1
+            }
+          }
+        })
+      }
+    ]
   }
 })
 
@@ -323,6 +442,10 @@ async function loadCohort() {
   try {
     const res = await getRetentionCohort({ ...store.windowParams, maxDayN: maxDayN.value })
     cohorts.value = res.data || []
+    // 换窗口/换天数后原来选中的队列可能已经不在数据里，留着会显示一个
+    // 指向空气的联动条（focusCohort 为 null，条子自己消失，但状态还留着）。
+    activeCohort.value = ''
+    hoverCohort.value = ''
     errorCohort.value = ''
   } catch (e) {
     errorCohort.value = e?.message || '留存数据加载失败'
@@ -402,6 +525,21 @@ watch(() => store.windowParams, loadCohort, { deep: true })
 .head-left { display: flex; align-items: center; gap: 10px; }
 .panel-title { font-size: 15px; font-weight: 600; color: #303133; }
 .path-tag { letter-spacing: 0.5px; }
+
+.focus-strip {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 8px 12px;
+  margin-bottom: 16px;
+  background: #F0F7FF;
+  border-radius: 8px;
+  font-size: 12px;
+  color: #606266;
+}
+.focus-title { font-weight: 600; color: #303133; }
+.focus-metric b { color: #409EFF; }
 
 .slow-card { border-radius: 10px; border: 1px solid #EBEEF5; }
 .slow-note {
