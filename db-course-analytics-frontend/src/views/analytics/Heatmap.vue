@@ -261,6 +261,20 @@ const heatmapOption = computed(() => {
     }
   })
   const maxClicks = Math.max(1, ...data.map((d) => d.value[2]))
+  /**
+   * 色带的下界取**实际最小值**，不是 0。
+   *
+   * 这与"数值轴必须从 0 起"是两回事，别混：轴的截断会骗人，是因为读者看不到被截掉
+   * 的那一段有多长；而 visualMap 会把上下界**明明白白写在图例两端**，读者一眼能看到
+   * 色带覆盖 179~256 而不是 0~256。
+   *
+   * 为什么必须这么做：选"全部"投放位时，同格会把 home_banner（均值 ~206）和
+   * home_recommend（均值 ~16）**相加**，于是所有格子都挤在 200 上下 ±15。下界钉 0
+   * 的话，这些值只用掉色带最顶上那 20%，而浅蓝→深蓝的色带在深端几乎分不出层次 ——
+   * 400 个格子会糊成一片均匀的中蓝，图上读不出任何热点（这正是之前那个
+   * "整张图一片浅蓝"的另一半原因：改对了 dimension，但色带下界还钉在 0）。
+   */
+  const minClicks = Math.min(maxClicks, ...data.map((d) => d.value[2]))
   return {
     tooltip: {
       ...TOOLTIP,
@@ -305,7 +319,9 @@ const heatmapOption = computed(() => {
       // （格子横坐标）来决定颜色 —— 所有格子都落在色带同一端，整张图一个颜色。
       dimension: 2,
       seriesIndex: 0,
-      min: 0,
+      // 下界取数据最小值（见上面的 minClicks）；图例两端会把真实上下界写出来，
+      // 所以这不是"截断"，是把色带用在有信息的那一段上。
+      min: minClicks,
       max: maxClicks,
       calculable: true,
       orient: 'horizontal',
