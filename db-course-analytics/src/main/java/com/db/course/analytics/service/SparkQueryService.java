@@ -6,6 +6,8 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
+import java.net.InetSocketAddress;
+import java.net.Socket;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.PreparedStatement;
@@ -93,6 +95,16 @@ public class SparkQueryService {
     /** user_id 的形状：数据集里是 {@code u_} + 12 位数字，但这里只做"安全字符"校验。 */
     private static final Pattern SAFE_ID = Pattern.compile("[A-Za-z0-9_.:-]{1,64}");
 
+    /** 从 JDBC URL 里取 host:port，用于可达性探测。 */
+    private static final Pattern JDBC_HOST_PORT =
+            Pattern.compile("^jdbc:(?:hive2|spark)://([^/:;]+)(?::(\\d+))?");
+
+    /** 探测结果的缓存时间：30 秒内不重复建 TCP —— meta 会被每个页面刷新时调用。 */
+    private static final long PROBE_TTL_MS = 30_000L;
+
+    private volatile boolean probeResult;
+    private volatile long probeAtMs = -PROBE_TTL_MS;
+
     public SparkQueryService(@Value("${analytics.spark.jdbc-url:}") String jdbcUrl,
                              @Value("${analytics.spark.user:}") String user,
                              @Value("${analytics.spark.password:}") String password,
@@ -124,6 +136,53 @@ public class SparkQueryService {
      */
     public boolean isConfigured() {
         return !jdbcUrl.isBlank();
+    }
+
+    /**
+     * Spark 路径<b>现在</b>是否可用：配置了 URL，并且 JDBC 目标端口真的能连上。
+     *
+     * <p>为什么不能只看 {@link #isConfigured()}：默认的 {@code application-prod.yml}
+     * 带着 {@code analytics.spark.jdbc-url}（指向 {@code spark-thrift-svc:10000}），
+     * 但 profile 里 sparkThrift 是关闭的 —— 只看配置会给出 "sparkConfigured=true"，
+     * 前端于是渲染点查面板，用户点下去等 60 秒超时。这里做一次短超时的 TCP 探测，
+     * 结果缓存 30 秒（meta 是页面级调用，不缓存等于每次开页面都建一次连接）。
+     *
+     * <p>只探测端口不建 JDBC 会话：在 Hive/Spark 驱动上 openSession 是真正的作业，
+     * 比 TCP connect 贵三个数量级。端口通 = 服务起来了；端口不通 = 一定不可用。
+     */
+    public boolean isAvailable() {
+        if (!isConfigured()) {
+            return false;
+        }
+        long now = System.currentTimeMillis();
+        if (now - probeAtMs < PROBE_TTL_MS) {
+            return probeResult;
+        }
+        probeResult = probeTcp();
+        probeAtMs = now;
+        return probeResult;
+    }
+
+    private boolean probeTcp() {
+        Matcher m = JDBC_HOST_PORT.matcher(jdbcUrl);
+        if (!m.find()) {
+            log.warn("无法从 Spark JDBC URL 解析 host:port，按不可用处理");
+            return false;
+        }
+        String host = m.group(1);
+        int port;
+        try {
+            port = m.group(2) == null ? 10000 : Integer.parseInt(m.group(2));
+        } catch (NumberFormatException e) {
+            return false;
+        }
+        try (Socket socket = new Socket()) {
+            socket.connect(new InetSocketAddress(host, port), 1500);
+            return true;
+        } catch (Exception e) {
+            log.debug("Spark Thrift {}:{} 不可达: {}", host, port, e.getMessage());
+            return false;
+        }
     }
 
     // =====================================================================

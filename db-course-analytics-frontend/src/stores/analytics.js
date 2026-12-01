@@ -32,7 +32,15 @@ export const useAnalyticsStore = defineStore('analytics', () => {
   const distributionWindows = computed(() => meta.value?.distributionWindows || [])
   const boards = computed(() => meta.value?.boards || [])
   const retentionDays = computed(() => meta.value?.retentionDays || [])
+  /**
+   * sparkConfigured 是"配了 JDBC URL"，sparkAvailable 是"现在真的连得上"。
+   * 两者分开：URL 配了但服务没起（或 Secret 没注入）时，只告诉用户"未配置"是错的 ——
+   * 页面应该按"不可达"解释，而不是让用户去翻配置。
+   */
   const sparkConfigured = computed(() => meta.value?.sparkConfigured === true)
+  const sparkAvailable = computed(() => meta.value?.sparkAvailable === true)
+  /** 最新一天有数据的 dt。顶栏的"数据截至"用它，不是窗口结束日。 */
+  const dataThrough = computed(() => meta.value?.dataThrough || '')
   const cacheStatus = computed(() => meta.value?.cache || null)
 
   /** 查询参数：只在用户显式改过之后才带日期，否则让服务端用它的默认窗口。 */
@@ -89,6 +97,8 @@ export const useAnalyticsStore = defineStore('analytics', () => {
     boards,
     retentionDays,
     sparkConfigured,
+    sparkAvailable,
+    dataThrough,
     cacheStatus,
     windowParams,
     loadMeta,

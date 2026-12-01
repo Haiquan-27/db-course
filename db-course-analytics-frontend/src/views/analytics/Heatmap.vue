@@ -250,6 +250,10 @@ const heatmapOption = computed(() => {
       nameTextStyle: { color: '#909399', fontSize: 11 }
     },
     visualMap: {
+      // 数据是 [x, y, clicks] 三元组。不写 dimension 时 visualMap 默认取第 0 维
+      // （格子横坐标）来决定颜色 —— 所有格子都落在色带同一端，整张图一个颜色。
+      dimension: 2,
+      seriesIndex: 0,
       min: 0,
       max: maxClicks,
       calculable: true,

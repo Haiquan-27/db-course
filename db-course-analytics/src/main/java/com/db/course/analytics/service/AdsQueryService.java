@@ -89,6 +89,19 @@ public class AdsQueryService {
         });
     }
 
+    /**
+     * 最新一天有数据的 dt，元数据接口用它回答"数据截至哪天"。
+     *
+     * <p>为什么不能直接用查询窗口的 {@code to}：窗口默认是"昨天为止"，但数据集
+     * 固定结束在 2026-11-25，集群时钟走到 12 月时，窗口结束日是一张还没有分区的
+     * 表 —— 顶栏会显示一个并不存在的日期。这里读的是 ADS 里真实存在的最后一行。
+     * 表为空时返回 null（前端回退到窗口结束日并显示"—"）。
+     */
+    public String dataThrough() {
+        OverviewDaily latest = mapper.selectLatestOverview();
+        return latest == null || latest.getDt() == null ? null : latest.getDt().toString();
+    }
+
     // =====================================================================
     // 事件分析
     // =====================================================================

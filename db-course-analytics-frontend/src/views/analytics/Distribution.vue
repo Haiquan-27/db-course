@@ -153,6 +153,17 @@ const snapshotDt = computed(() => (rows.value.length ? rows.value[0].dt : ''))
 /** 后端已经按 bucket_order 排好；这里再排一次是防御性的，不依赖响应顺序。 */
 const sorted = computed(() => [...rows.value].sort((a, b) => Number(a.bucketOrder) - Number(b.bucketOrder)))
 
+/**
+ * 画图用的行：去掉用户数为 0 的桶。
+ *
+ * 窗口是 30 天时，"30天以上"这个桶必然为 0（它的条件是 active_days > 30）。
+ * 留在柱图里就是一根没有高度、却占着一个刻度和一个图例项的柱子，看着像
+ * "这个区间没人" —— 其实是"这个窗口不可能有这个区间"。表格仍保留全量，
+ * 因为明细表的意义之一就是把 0 明确写出来。
+ * 图与表的 dataIndex 也因此必须基于 chartRows，否则点第一根柱子会选中错的桶。
+ */
+const chartRows = computed(() => sorted.value.filter((r) => Number(r.users || 0) > 0))
+
 /** 明细交互：柱/扇区与表格行双向高亮。 */
 const activeBucket = ref('')
 const hoverBucket = ref('')
@@ -160,12 +171,12 @@ const hoverBucket = ref('')
 const focusRow = computed(() => sorted.value.find((r) => r.bucket === activeBucket.value) || null)
 
 function onBarClick(p) {
-  const r = sorted.value[p?.dataIndex]
+  const r = chartRows.value[p?.dataIndex]
   if (r) activeBucket.value = r.bucket
 }
 
 function onBarHover(p) {
-  const r = p ? sorted.value[p.dataIndex] : null
+  const r = p ? chartRows.value[p.dataIndex] : null
   hoverBucket.value = r ? r.bucket : ''
 }
 
@@ -184,13 +195,13 @@ function bucketRowClass({ row }) {
 }
 
 const barOption = computed(() => {
-  if (!sorted.value.length) return emptyOption()
+  if (!chartRows.value.length) return emptyOption()
   return {
     tooltip: {
       ...TOOLTIP,
       formatter: (ps) => {
         const p = ps[0]
-        const r = sorted.value[p.dataIndex]
+        const r = chartRows.value[p.dataIndex]
         return `${r.bucket}<br/>用户数 ${compactNumber(r.users)}<br/>占比 ${percent(r.ratio)}`
       }
     },
@@ -198,15 +209,15 @@ const barOption = computed(() => {
     xAxis: {
       ...CATEGORY_AXIS,
       boundaryGap: true,
-      data: sorted.value.map((r) => r.bucket),
-      axisLabel: { ...CATEGORY_AXIS.axisLabel, interval: 0, rotate: sorted.value.length > 8 ? 30 : 0 }
+      data: chartRows.value.map((r) => r.bucket),
+      axisLabel: { ...CATEGORY_AXIS.axisLabel, interval: 0, rotate: chartRows.value.length > 8 ? 30 : 0 }
     },
     yAxis: { ...VALUE_AXIS, axisLabel: { ...VALUE_AXIS.axisLabel, formatter: compactAxisLabel } },
     series: [
       {
         ...barSeries('用户数', [], 0),
         // 选中某个区间后其余淡出 —— 柱条之间差得不多，靠边框粗细看不出焦点。
-        data: sorted.value.map((r) => {
+        data: chartRows.value.map((r) => {
           const active = activeBucket.value && r.bucket === activeBucket.value
           const faded = activeBucket.value && !active
           return {
@@ -225,7 +236,7 @@ const barOption = computed(() => {
 })
 
 const pieOption = computed(() => {
-  if (!sorted.value.length) return emptyOption()
+  if (!chartRows.value.length) return emptyOption()
   return {
     tooltip: { ...TOOLTIP, trigger: 'item', formatter: (p) => `${p.name}<br/>${p.value} (${p.percent}%)` },
     legend: {
@@ -244,7 +255,7 @@ const pieOption = computed(() => {
         avoidLabelOverlap: true,
         itemStyle: { borderColor: '#fff', borderWidth: 2 },
         label: { show: false },
-        data: sorted.value.map((r, i) => {
+        data: chartRows.value.map((r, i) => {
           const active = activeBucket.value && r.bucket === activeBucket.value
           const faded = activeBucket.value && !active
           const base = PALETTE[i % PALETTE.length]

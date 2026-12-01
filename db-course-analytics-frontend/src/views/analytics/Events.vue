@@ -125,7 +125,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import ChartPanel from '../../components/ChartPanel.vue'
 import StatCard from '../../components/StatCard.vue'
-import { getEventDaily, getOverview } from '../../api/analytics'
+import { getEventDaily, getFunnel, getOverview } from '../../api/analytics'
 import { useAnalyticsStore } from '../../stores/analytics'
 import { CATEGORY_AXIS, GRID, TOOLTIP, VALUE_AXIS, barSeries, compactAxisLabel, dataRange, emptyOption, lineSeries } from '../../utils/charts'
 import { compactNumber, plainNumber } from '../../utils/format'
@@ -136,6 +136,12 @@ const eventName = ref('')
 const rows = ref([])
 /** 窗口内最新一天的平台指标（ads_overview_daily 的一行），给顶部 KPI 卡用。 */
 const latest = ref(null)
+/**
+ * 截至最新一天的**累计**注册用户数（ads_funnel_daily 第 1 步）。
+ * 为什么不显示"当日新增注册"：数据集的注册集中在 2026-09 之前，9 月之后
+ * new_users 恒为 0 —— 一张写着 0 的卡会让整个页面看起来像没数据。
+ */
+const cumulativeRegistered = ref(null)
 const loading = ref(false)
 const error = ref('')
 
@@ -163,10 +169,11 @@ const cards = computed(() => {
       color: '#409EFF',
       icon: 'User'
     },
-    {
-      label: '注册用户数',
-      hint: 'users.register_time 落在当天的用户。',
-      value: r.newUsers,
+    // 漏斗接口失败时不渲染这张卡，而不是拿 newUsers 顶替 —— 0 和"没拿到"是两回事。
+    cumulativeRegistered.value === null ? null : {
+      label: '累计注册用户',
+      hint: '注册时间不晚于该日的去重用户（ads_funnel_daily 第 1 步）。数据集在 2026-09 之后没有新注册，所以"当日新增"会是 0，这里用累计口径。',
+      value: cumulativeRegistered.value,
       color: '#67C23A',
       icon: 'Plus'
     },
@@ -184,7 +191,7 @@ const cards = computed(() => {
       color: '#F56C6C',
       icon: 'Wallet'
     }
-  ]
+  ].filter(Boolean)
 })
 
 const byDate = computed(() => {
@@ -364,6 +371,21 @@ async function load() {
     .then((res) => { latest.value = (res.data || []).at(-1) || null })
     .catch(() => { latest.value = null })
 
+  // 累计注册用户 = 漏斗第 1 步。窗口口径取库里最小的那个（通常是 1 天），
+  // 因为第 1 步本身就是"register_dt <= dt"的累计值，和归因窗口无关。
+  const funnelPromise = getFunnel({ ...params, window: funnelWindowDays() })
+    .then((res) => {
+      const step1 = (res.data || []).filter((s) => Number(s.stepNo) === 1 && s.users !== null && s.users !== undefined)
+      if (!step1.length) {
+        cumulativeRegistered.value = null
+        return
+      }
+      const latestDt = step1.reduce((m, s) => (String(s.dt) > String(m.dt) ? s : m)).dt
+      const row = step1.find((s) => String(s.dt) === String(latestDt))
+      cumulativeRegistered.value = row ? Number(row.users) : null
+    })
+    .catch(() => { cumulativeRegistered.value = null })
+
   try {
     const p = { ...params }
     if (eventName.value) p.eventName = eventName.value
@@ -378,9 +400,15 @@ async function load() {
     error.value = e?.message || '事件数据加载失败'
     rows.value = []
   } finally {
-    await kpiPromise
+    await Promise.all([kpiPromise, funnelPromise])
     loading.value = false
   }
+}
+
+/** 库里最小的漏斗窗口（通常是 1），只用来取第 1 步的累计注册数。 */
+function funnelWindowDays() {
+  const list = (store.funnelWindows || []).map(Number).filter((n) => n >= 1)
+  return list.length ? Math.max(1, Math.min(...list)) : 1
 }
 
 onMounted(async () => {

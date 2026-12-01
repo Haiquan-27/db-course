@@ -38,7 +38,7 @@
     </el-row>
 
     <!-- ============ 单用户点查（Spark 现算） ============ -->
-    <el-card shadow="never" class="slow-card mt16">
+    <el-card shadow="never" class="slow-card mt16" v-loading="store.metaLoading">
       <template #header>
         <div class="panel-head">
           <div class="head-left">
@@ -51,16 +51,21 @@
         </div>
       </template>
 
+      <!--
+        用 sparkAvailable（真探 TCP）而不是 sparkConfigured（URL 非空）：
+        默认配置里 URL 是填着的，但 sparkThrift 在 profile 里是关闭的 ——
+        按"已配置"渲染面板，用户点下去只会等 60 秒超时。
+      -->
       <el-alert
-        v-if="!store.sparkConfigured"
+        v-if="store.meta && !store.sparkAvailable"
         type="warning"
         :closable="false"
         show-icon
-        title="Spark Thrift Server 未配置（SPARK_JDBC_URL 为空），这条路径不可用"
-        description="其余端点不受影响 —— 它们走的是 MySQL 预聚合表。"
+        title="Spark Thrift Server 当前不可达，单用户点查不可用"
+        description="上面两张队列留存图读 MySQL 预聚合表，不受影响；下方只读 SQL 控制台同样走 STS，当前也不显示。"
       />
 
-      <template v-else>
+      <template v-else-if="store.meta">
         <div class="filter-row">
           <el-input v-model="userId" placeholder="用户 ID，例如 U0000001" class="w220" clearable @keyup.enter="loadUser" />
           <span class="filter-label">近</span>
@@ -142,7 +147,8 @@
     </el-card>
 
     <!-- ============ 只读 SQL 控制台 ============ -->
-    <el-card shadow="never" class="sql-card mt16">
+    <!-- 走的是 STS；不可达时整张卡片不渲染，而不是给一个按了必超时的按钮。 -->
+    <el-card v-if="store.sparkAvailable" shadow="never" class="sql-card mt16">
       <template #header>
         <div class="panel-head">
           <div class="head-left">
@@ -278,7 +284,9 @@ const curveOption = computed(() => {
     series: curveCohorts.value.map((c, i) => {
       const arr = new Array(maxDay + 1).fill(null)
       for (const p of c.points) arr[Number(p.dayN)] = Number(p.retentionRate)
-      return lineSeries(String(c.date), arr, i, { smooth: false })
+      // 采样日之间是 null（没采那个点），不是"留存为 0"；不 connectNulls 的话
+      // 曲线只剩 d0→d1 一小段，后面 d3/d7/d14 全部断开看不见。
+      return lineSeries(String(c.date), arr, i, { smooth: false, connectNulls: true })
     })
   }
 })

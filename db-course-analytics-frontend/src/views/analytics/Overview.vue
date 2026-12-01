@@ -2,7 +2,12 @@
   <div class="page">
     <!-- 指标卡：值取"最新一天（T+1）"，环比取趋势数组里它的前一天 -->
     <el-row :gutter="16" class="card-row">
-      <el-col v-for="c in cards" :key="c.label" :xs="24" :sm="12" :md="8" :lg="4">
+      <!--
+        1440 宽的屏幕上内容区约 1200px。六张卡按 lg=4 排是一行，每张只剩 ~180px，
+        而值（"36.19万"）就要 ~100px，结果每张卡都被截成 "36.1…"。
+        lg 三张一行、xl 六张一行：常见笔记本/台式都读得全。
+      -->
+      <el-col v-for="c in cards" :key="c.label" :xs="24" :sm="12" :md="8" :lg="8" :xl="4">
         <StatCard v-bind="c" />
       </el-col>
     </el-row>
@@ -21,7 +26,7 @@
       <el-col :md="24" :lg="8">
         <ChartPanel
           title="实时事件量"
-          :subtitle="realtime?.available ? `实时层 dt=${realtime.dt}` : '实时层（Flink 直写）'"
+          :subtitle="realtime?.available ? `dt=${realtime.dt} · 回放累计` : '实时层（Flink 直写）'"
           :option="realtimeOption"
           :loading="loadingHome"
           :error="errorHome"
@@ -35,7 +40,7 @@
       <el-col :md="24" :lg="16">
         <ChartPanel
           title="分钟级在线设备数"
-          subtitle="Flink 按分钟精确去重 → MySQL，页面刷新即时可见"
+          subtitle="Flink 按分钟精确去重 → MySQL，每 30 秒自动刷新"
           :option="onlineOption"
           :loading="loadingOnline"
           :error="errorOnline"
@@ -46,6 +51,8 @@
               这是 Flink 在每个分钟窗口里对 <code>device_id</code> 精确去重后的结果
               （不是 Redis HLL 的估计值）；单位是<b>设备</b>不是人。
               它与上面那条 T+1 的曲线并排：一条是"截至昨日"，一条是"此刻"。
+              横轴是事件时间的分钟刻度（UTC，与数据分区口径一致）；浏览器在 UTC+8，
+              所以轴上 12:00 对应本地 20:00 —— 这条曲线只用来读形状，不当作本地钟点。
             </div>
           </template>
         </ChartPanel>
@@ -66,22 +73,22 @@
             </div>
           </div>
           <div class="path-item">
-            <el-tag size="small" type="warning" effect="plain">现算</el-tag>
+            <el-tag size="small" type="info" effect="plain">实时</el-tag>
             <div>
-              <div class="path-title">留存分析页的"单用户点查"</div>
+              <div class="path-title">右侧两个面板</div>
               <div class="path-desc">
-                没有预聚合，走 Spark SQL 对 Hive 现算，耗时随扫描量增长 ——
-                去留存页能看到实测耗时。
+                回放器 → Flume → Kafka → Flink 边到边写 MySQL/Redis，
+                不经过 Spark 批处理；在线设备曲线每 30 秒自动刷新。
               </div>
             </div>
           </div>
           <div class="path-item">
-            <el-tag size="small" type="info" effect="plain">实时</el-tag>
+            <el-tag size="small" type="warning" effect="plain">口径</el-tag>
             <div>
-              <div class="path-title">上面右侧两个面板</div>
+              <div class="path-title">日期与去重</div>
               <div class="path-desc">
-                回放器 → Flume → Kafka → Flink 边到边写 MySQL/Redis，
-                不经过 Spark 批处理。
+                分区按 UTC 切、整体时效 T+1；顶栏的"数据截至"是最新有数据的那一天，
+                不一定等于查询窗口的结束日。去重用户数不能跨事件/跨天相加。
               </div>
             </div>
           </div>
@@ -92,7 +99,7 @@
 </template>
 
 <script setup>
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import ChartPanel from '../../components/ChartPanel.vue'
 import StatCard from '../../components/StatCard.vue'
 import { getOnlineDevices, getOverview, getOverviewHome } from '../../api/analytics'
@@ -114,11 +121,18 @@ const errorHome = ref('')
 const errorOnline = ref('')
 
 const realtime = computed(() => home.value?.realtime || null)
-/** 实时层没数据不是错误，是一句提示 —— 见 ChartPanel 对 error/note 的区分。 */
+/**
+ * 实时层没数据不是错误，是一句提示 —— 见 ChartPanel 对 error/note 的区分。
+ *
+ * 有数据时也要说清口径：Flink 的计数是"每 5 分钟窗口的新增量累加"，回放器
+ * 重复回放同一日时会继续累加，所以这张图的数会大于该日的真实总量。
+ * 真实日总量看上面那条 T+1 趋势（或事件分析页），这里只回答"实时链路此刻收到了多少"。
+ */
 const realtimeNote = computed(() => {
   const r = realtime.value
   if (!r) return ''
-  return r.available ? '' : (r.note || '实时层还没有数据')
+  if (!r.available) return r.note || '实时层还没有数据'
+  return '实时计数按 (dt, 事件) 累加写入（至少一次语义）：回放器重复回放同一日时会大于该日真实总量，真实日总量以 T+1 预聚合为准。'
 })
 
 const latest = computed(() => trend.value.at(-1) || null)
@@ -253,11 +267,14 @@ const realtimeOption = computed(() => {
 const onlineOption = computed(() => {
   if (!online.value.length) return emptyOption('实时层还没有分钟级在线数据')
   const x = online.value.map((p) => minuteLabel(p.minuteOfDay))
+  // 在线设备数在几百的量级，从 0 起画会把波动压成一条平线；贴合数据区间才看得出
+  // "什么时候人最多、什么时候掉下去"。
+  const range = dataRange(online.value.map((p) => p.onlineUv))
   return {
     tooltip: TOOLTIP,
     grid: { ...GRID, top: 20 },
     xAxis: { ...CATEGORY_AXIS, data: x, axisLabel: { ...CATEGORY_AXIS.axisLabel, interval: Math.max(0, Math.floor(x.length / 12)) } },
-    yAxis: { ...VALUE_AXIS, axisLabel: { ...VALUE_AXIS.axisLabel, formatter: compactAxisLabel } },
+    yAxis: { ...VALUE_AXIS, min: range[0], max: range[1], axisLabel: { ...VALUE_AXIS.axisLabel, formatter: compactAxisLabel } },
     series: [lineSeries('在线设备数', online.value.map((p) => p.onlineUv), 3, { area: true })]
   }
 })
@@ -284,8 +301,12 @@ async function loadTrend() {
   }
 }
 
-async function loadHome() {
-  loadingHome.value = true
+/**
+ * silent=true 用于轮询：每 30 秒在图表上盖一层加载遮罩会一直闪，
+ * 数据本来是"悄悄换掉"的，视觉上也应该悄悄换。
+ */
+async function loadHome(silent = false) {
+  if (!silent) loadingHome.value = true
   try {
     const res = await getOverviewHome()
     home.value = res.data || null
@@ -293,12 +314,12 @@ async function loadHome() {
   } catch (e) {
     errorHome.value = e?.message || '首页数据加载失败'
   } finally {
-    loadingHome.value = false
+    if (!silent) loadingHome.value = false
   }
 }
 
-async function loadOnline() {
-  loadingOnline.value = true
+async function loadOnline(silent = false) {
+  if (!silent) loadingOnline.value = true
   try {
     const res = await getOnlineDevices()
     online.value = res.data || []
@@ -306,8 +327,25 @@ async function loadOnline() {
   } catch (e) {
     errorOnline.value = e?.message || '在线设备加载失败'
   } finally {
-    loadingOnline.value = false
+    if (!silent) loadingOnline.value = false
   }
+}
+
+/**
+ * 实时层每 30 秒自己刷新一次 —— "此刻"的数字不该等用户手动刷新页面。
+ * 页面切到后台时跳过（document.hidden），省一次请求，也避免回来时看到一串
+ * 排队中的请求。T+1 的 trend 不轮询：它的数据一天只变一次。
+ */
+let pollTimer = null
+const POLL_MS = 30000
+
+function startPolling() {
+  if (pollTimer) return
+  pollTimer = setInterval(() => {
+    if (document.hidden) return
+    loadHome(true)
+    loadOnline(true)
+  }, POLL_MS)
 }
 
 onMounted(async () => {
@@ -317,6 +355,14 @@ onMounted(async () => {
   loadTrend()
   loadHome()
   loadOnline()
+  startPolling()
+})
+
+onUnmounted(() => {
+  if (pollTimer) {
+    clearInterval(pollTimer)
+    pollTimer = null
+  }
 })
 
 watch(() => store.windowParams, loadTrend, { deep: true })

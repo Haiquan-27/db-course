@@ -42,6 +42,8 @@ public class MetaController {
 
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("window", Map.of("from", w.from(), "to", w.to(), "days", w.days()));
+        // 最新一天有数据的 dt：顶栏"数据截至"读它，而不是窗口的结束日。
+        out.put("dataThrough", adsQueryService.dataThrough());
         out.put("eventNames", adsQueryService.eventNames(w.from(), w.to()));
         out.put("funnelWindows", adsQueryService.funnelWindows());
         out.put("dimensions", adsQueryService.dimensions(null));
@@ -49,7 +51,9 @@ public class MetaController {
         out.put("boards", adsQueryService.boards());
         out.put("retentionDays", adsQueryService.retentionDays());
         // 这两项不是数据，是"这台机器现在能不能用"—— 前端据此决定要不要显示点查面板。
+        // configured 只代表 URL 非空；available 是真探了一次 TCP（结果缓存 30s）。
         out.put("sparkConfigured", sparkQueryService.isConfigured());
+        out.put("sparkAvailable", sparkQueryService.isAvailable());
         out.put("cache", cacheService.status());
         return ApiResponse.ok(out);
     }

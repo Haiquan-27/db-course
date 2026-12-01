@@ -36,13 +36,23 @@ export const VALUE_AXIS = {
   axisTick: { show: false }
 }
 
-/** 大数字轴标签：轴上写 1234567 没人读得出量级。 */
+/**
+ * 大数字轴标签：轴上写 1234567 没人读得出量级。
+ *
+ * 保留两位小数再裁掉尾零，而不是固定一位：指标量级在百万级时，轴刻度常是
+ * 1900000 / 1950000 / 2000000，一位小数会全部被四舍五入成 "190.0万"，轴上出现
+ * 三个一模一样的标签 —— 看起来像刻度重复，实际是格式化精度不够。
+ */
 export function compactAxisLabel(v) {
   const n = Number(v)
   if (!Number.isFinite(n)) return v
   const abs = Math.abs(n)
-  if (abs >= 1e8) return (n / 1e8).toFixed(1) + '亿'
-  if (abs >= 1e4) return (n / 1e4).toFixed(1) + '万'
+  const scaled = (base, unit) => {
+    const s = (n / base).toFixed(2).replace(/\.?0+$/, '')
+    return s + unit
+  }
+  if (abs >= 1e8) return scaled(1e8, '亿')
+  if (abs >= 1e4) return scaled(1e4, '万')
   return String(n)
 }
 
@@ -74,8 +84,14 @@ export function dataRange(values, padding = 0.08) {
   return [Math.max(0, min - span * padding), max + span * padding]
 }
 
-/** 折线 serie。area=true 时加渐变面积（只在最需要强调的那条上开）。 */
-export function lineSeries(name, data, index = 0, { area = false, yAxisIndex = 0, smooth = true } = {}) {
+/**
+ * 折线 serie。area=true 时加渐变面积（只在最需要强调的那条上开）。
+ *
+ * connectNulls 默认关：缺口通常代表"那天确实没有数据"，连起来会假装有。
+ * 但留存曲线是另一回事 —— 它只在 d0/d1/d3/d7… 这些采样日有值，中间的 null
+ * 是"没采这个点"而不是"留存为 0"，不连起来就只剩 d0→d1 一小段。
+ */
+export function lineSeries(name, data, index = 0, { area = false, yAxisIndex = 0, smooth = true, connectNulls = false } = {}) {
   const color = PALETTE[index % PALETTE.length]
   const s = {
     name,
@@ -83,6 +99,7 @@ export function lineSeries(name, data, index = 0, { area = false, yAxisIndex = 0
     smooth,
     symbol: 'none',
     yAxisIndex,
+    connectNulls,
     lineStyle: { width: 2, color },
     itemStyle: { color },
     data

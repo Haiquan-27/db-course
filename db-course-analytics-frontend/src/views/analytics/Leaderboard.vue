@@ -90,11 +90,8 @@
             </el-table-column>
             <el-table-column label="变化" width="86" align="center" prop="rankDelta" sortable>
               <template #default="{ row }">
-                <span class="delta" :class="deltaClass(row)">
-                  <el-icon v-if="row.rankDelta > 0"><Top /></el-icon>
-                  <el-icon v-else-if="row.rankDelta < 0"><Bottom /></el-icon>
-                  {{ rankDeltaText(row.rankDelta) }}
-                </span>
+                <!-- rankDeltaText 本身已经带 ↑/↓，再放一个图标会变成 "↑ ↑34"。 -->
+                <span class="delta" :class="deltaClass(row)">{{ rankDeltaText(row.rankDelta) }}</span>
               </template>
             </el-table-column>
             <el-table-column prop="dimName" label="维度项" min-width="150" show-overflow-tooltip sortable />
@@ -135,7 +132,6 @@
 
 <script setup>
 import { computed, nextTick, onMounted, ref } from 'vue'
-import { Bottom, Top } from '@element-plus/icons-vue'
 import ChartPanel from '../../components/ChartPanel.vue'
 import { getLeaderboard } from '../../api/analytics'
 import { useAnalyticsStore } from '../../stores/analytics'

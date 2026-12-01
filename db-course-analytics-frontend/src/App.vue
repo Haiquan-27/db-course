@@ -111,9 +111,14 @@
             :clearable="false"
             class="header-range"
           />
+          <!--
+            "数据截至"必须报**最新有数据的一天**（meta 里的 dataThrough），不是查询
+            窗口的结束日。默认窗口是"昨天为止"，二者通常一致；但一旦窗口结束日
+            落在还没有分区的那天，标签会显示一个并不存在的日期 —— 用户会以为数据丢了。
+          -->
           <el-tooltip v-if="store.window" placement="bottom" :content="windowTip">
             <el-tag size="small" type="info" effect="plain" class="data-asof">
-              数据截至 {{ store.window.to }}
+              数据截至 {{ store.dataThrough || store.window.to }}
             </el-tag>
           </el-tooltip>
           <a v-if="grafanaUrl" :href="grafanaUrl" target="_blank" rel="noopener" class="header-link">
@@ -161,7 +166,9 @@ const range = computed({
 const windowTip = computed(() => {
   const w = store.window
   if (!w) return ''
-  return `服务端默认窗口：${w.from} ~ ${w.to}（${w.days} 天）。数据按 UTC 切分区，整体时效 T+1。`
+  const through = store.dataThrough
+  const behind = through && w.to > through ? `（窗口结束日 ${w.to} 还没有分区）` : ''
+  return `查询窗口：${w.from} ~ ${w.to}（${w.days} 天）${behind}。最新有数据的一天：${through || w.to}。分区按 UTC 切，整体时效 T+1。`
 })
 
 /** Grafana 只在部署时配了才显示链接 —— 写死一个打不开的地址比不显示更糟。 */
