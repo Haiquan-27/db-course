@@ -32,6 +32,9 @@
               点格子可在右侧明细里定位；点右侧某一行，格子上会标出选中框。
               数据来自 Spark 预聚合的 <code>ads_click_grid</code>（MySQL），
               坐标已按视口归一化并分桶。
+              不选投放位时，同一格子上的多个投放位先<b>按格子把点击数相加</b>再画 ——
+              否则后一个投放位会整片盖住前一个，图上只剩其中一个（<b>去重用户</b>是各投放位
+              分别去重后相加，同一用户在同一格点过两个投放位会重复计一次；点击数不受影响）。
             </div>
           </template>
         </ChartPanel>
@@ -41,7 +44,7 @@
           <template #header>
             <div class="panel-head">
               <span class="panel-title">点击数 Top 格子</span>
-              <el-tag size="small" type="info" effect="plain">{{ topCells.length }} / {{ rows.length }} 格</el-tag>
+              <el-tag size="small" type="info" effect="plain">{{ topCells.length }} / {{ cells.length }} 格</el-tag>
             </div>
           </template>
           <el-alert v-if="error" type="error" :closable="false" show-icon :title="error" />
@@ -109,17 +112,56 @@ const activeCell = ref(null)
 const hoverCell = ref(null)
 const heatTable = ref(null)
 
+function cellKey(row) {
+  return `${Number(row.gridX)}|${Number(row.gridY)}`
+}
+
+/**
+ * 一格一行：`ads_click_grid` 的粒度是 (dt, 投放位, 格子)，一个格子上会有多行。
+ *
+ * 把 800 行直接喂给热力图是错的 —— 两个投放位落在同 400 个格子上，后一个把前一个
+ * 整片盖掉（ECharts 按数据顺序绘制），图上只剩最后一个投放位；而 visualMap 的 max
+ * 取的是两者的最大值，于是每个格子都被压到色带最浅的一端，整张图一片浅蓝。
+ * 所以先按格子把"这个位置一共被点了多少次"加起来，再画。
+ *
+ * 点击数相加是精确的；去重用户数各投放位分别去重后相加，同一用户在同一格里
+ * 点过两个投放位会重复计一次（页脚里写明，不假装它是精确去重）。
+ */
+const cells = computed(() => {
+  const m = new Map()
+  for (const r of rows.value) {
+    const k = cellKey(r)
+    let c = m.get(k)
+    if (!c) {
+      c = {
+        gridX: Number(r.gridX),
+        gridY: Number(r.gridY),
+        gridSize: Number(r.gridSize || 0),
+        dt: r.dt,
+        clicks: 0,
+        users: 0,
+        placements: [],
+        parts: []
+      }
+      m.set(k, c)
+    }
+    const clicks = Number(r.clicks || 0)
+    const users = Number(r.users || 0)
+    c.clicks += clicks
+    c.users += users
+    if (r.placement) {
+      c.placements.push(r.placement)
+      c.parts.push({ placement: r.placement, clicks, users })
+    }
+  }
+  return [...m.values()].map((c) => ({ ...c, placement: c.placements.join('、') }))
+})
+
 const focusCell = computed(() => {
   if (!activeCell.value) return null
   const a = activeCell.value
-  return rows.value.find(
-    (r) => Number(r.gridX) === Number(a.x) && Number(r.gridY) === Number(a.y)
-  ) || null
+  return cells.value.find((r) => r.gridX === Number(a.x) && r.gridY === Number(a.y)) || null
 })
-
-function cellKey(row) {
-  return `${row.gridX}|${row.gridY}`
-}
 
 function isActiveCell(x, y) {
   const a = activeCell.value
@@ -146,7 +188,7 @@ function onCellHover(p) {
   }
   const x = Number(v[0])
   const y = Number(v[1])
-  hoverCell.value = rows.value.find((r) => Number(r.gridX) === x && Number(r.gridY) === y) || null
+  hoverCell.value = cells.value.find((r) => r.gridX === x && r.gridY === y) || null
 }
 
 function setActiveCell(x, y) {
@@ -191,13 +233,13 @@ const gridSubtitle = computed(() =>
 )
 
 const topCells = computed(() =>
-  [...rows.value].sort((a, b) => Number(b.clicks || 0) - Number(a.clicks || 0)).slice(0, 50)
+  [...cells.value].sort((a, b) => Number(b.clicks || 0) - Number(a.clicks || 0)).slice(0, 50)
 )
 
 const heatmapOption = computed(() => {
-  if (!rows.value.length) return emptyOption('当前区间没有点击数据')
+  if (!cells.value.length) return emptyOption('当前区间没有点击数据')
   const n = gridSize.value || 1
-  const data = rows.value.map((r) => {
+  const data = cells.value.map((r) => {
     const x = Number(r.gridX)
     const y = Number(r.gridY)
     const clicks = Number(r.clicks || 0)
@@ -225,9 +267,13 @@ const heatmapOption = computed(() => {
       trigger: 'item',
       formatter: (p) => {
         const [x, y, v] = p.value
-        const cell = rows.value.find((r) => Number(r.gridX) === x && Number(r.gridY) === y)
+        const cell = cells.value.find((r) => r.gridX === x && r.gridY === y)
+        const byPlacement = cell && cell.parts.length > 1
+          ? cell.parts.map((q) => `<br/>&nbsp;&nbsp;· ${q.placement} ${compactNumber(q.clicks)}`).join('')
+          : ''
         return `格子 (${x}, ${y})<br/>点击 ${compactNumber(v)}`
           + (cell?.placement ? `<br/>区域 ${cell.placement}` : '')
+          + byPlacement
           + (cell?.users !== undefined ? `<br/>去重用户 ${plainNumber(cell.users)}` : '')
       }
     },
