@@ -43,7 +43,18 @@
           :height="340"
           @chart-click="onBarClick"
           @chart-hover="onBarHover"
-        />
+        >
+          <!--
+            图被截过就必须说，否则"城市只剩 11 个 + 其他"会被当成"就这么多城市"。
+          -->
+          <template v-if="rolledUpCount > 0" #footer>
+            <div class="footnote">
+              这个维度有 {{ chartRows.length }} 个非空区间，画不下 ——
+              柱图只画前 {{ CHART_MAX_BUCKETS - 1 }} 项，其余 {{ rolledUpCount }} 项并成灰色的
+              「其他 {{ rolledUpCount }} 项」。<b>明细表里是全量</b>，用那里的「#」（bucket_order）排序看完整分布。
+            </div>
+          </template>
+        </ChartPanel>
       </el-col>
       <el-col :md="24" :lg="10">
         <ChartPanel
@@ -53,8 +64,8 @@
           :loading="loading"
           :error="error"
           :height="340"
-          @chart-click="onBarClick"
-          @chart-hover="onBarHover"
+          @chart-click="onPieClick"
+          @chart-hover="onPieHover"
         />
       </el-col>
     </el-row>
@@ -160,9 +171,54 @@ const sorted = computed(() => [...rows.value].sort((a, b) => Number(a.bucketOrde
  * 留在柱图里就是一根没有高度、却占着一个刻度和一个图例项的柱子，看着像
  * "这个区间没人" —— 其实是"这个窗口不可能有这个区间"。表格仍保留全量，
  * 因为明细表的意义之一就是把 0 明确写出来。
- * 图与表的 dataIndex 也因此必须基于 chartRows，否则点第一根柱子会选中错的桶。
+ * 图与表的 dataIndex 也因此必须基于 chartRows（或它 rollUp 之后的 barRows / pieRows），
+ * 否则点第一根柱子会选中错的桶。
  */
 const chartRows = computed(() => sorted.value.filter((r) => Number(r.users || 0) > 0))
+
+/**
+ * 高基数维度不能直接铺满画布。
+ *
+ * 维度选"城市"时接口返回 300+ 个非空桶。1440px 下柱图的绘图区只有 ~556px，
+ * 每根柱子摊到 ~1.6px —— 柱身糊成一片，而那些标签在 `interval: 0`（全画）下
+ * 更是连成一条黑色的带子，一个城市名都读不出来。饼图同理会变成 300+ 个 1° 的
+ * 扇区，颜色按 7 色调色板循环 40 多轮，相邻扇区反复同色，图例翻到"1/49"。
+ *
+ * 所以超过阈值就只画前 N 项，剩下的并成一根"其他 K 项"。**全量仍在下面的明细表里**，
+ * 表格那列 `#`（bucket_order）+ 占比条就是给这种情况用的 —— 图上要的是"谁是大头"，
+ * 表里要的是"一个都不少"。
+ */
+const CHART_MAX_BUCKETS = 12
+const CHART_MAX_SLICES = 10
+
+/** 前 max-1 项原样保留，第 max 项位置放一根合计柱。 */
+function rollUp(list, max) {
+  if (list.length <= max) return list
+  const head = list.slice(0, max - 1)
+  const tail = list.slice(max - 1)
+  const rest = tail.reduce((s, r) => s + Number(r.users || 0), 0)
+  const total = list.reduce((s, r) => s + Number(r.users || 0), 0)
+  return [
+    ...head,
+    {
+      bucket: `其他 ${tail.length} 项`,
+      bucketOrder: Number.MAX_SAFE_INTEGER,
+      users: rest,
+      ratio: total > 0 ? rest / total : 0,
+      rolledUp: true
+    }
+  ]
+}
+
+const barRows = computed(() => rollUp(chartRows.value, CHART_MAX_BUCKETS))
+const pieRows = computed(() => rollUp(chartRows.value, CHART_MAX_SLICES))
+
+/** 被并进"其他"的桶数，0 表示图上是全量。与 rollUp 的 tail 长度一致。 */
+const rolledUpCount = computed(() =>
+  chartRows.value.length > CHART_MAX_BUCKETS
+    ? chartRows.value.length - (CHART_MAX_BUCKETS - 1)
+    : 0
+)
 
 /** 明细交互：柱/扇区与表格行双向高亮。 */
 const activeBucket = ref('')
@@ -170,13 +226,32 @@ const hoverBucket = ref('')
 
 const focusRow = computed(() => sorted.value.find((r) => r.bucket === activeBucket.value) || null)
 
+/**
+ * 联动只对真实桶生效：被并进来的"其他 K 项"在表格里没有对应行，
+ * 点它去高亮一个不存在的行，看起来就是"点了没反应"。
+ */
+function pickByIndex(rows, p) {
+  const r = p ? rows[p.dataIndex] : null
+  return r && !r.rolledUp ? r : null
+}
+
 function onBarClick(p) {
-  const r = chartRows.value[p?.dataIndex]
+  const r = pickByIndex(barRows.value, p)
   if (r) activeBucket.value = r.bucket
 }
 
 function onBarHover(p) {
-  const r = p ? chartRows.value[p.dataIndex] : null
+  const r = pickByIndex(barRows.value, p)
+  hoverBucket.value = r ? r.bucket : ''
+}
+
+function onPieClick(p) {
+  const r = pickByIndex(pieRows.value, p)
+  if (r) activeBucket.value = r.bucket
+}
+
+function onPieHover(p) {
+  const r = pickByIndex(pieRows.value, p)
   hoverBucket.value = r ? r.bucket : ''
 }
 
@@ -195,13 +270,15 @@ function bucketRowClass({ row }) {
 }
 
 const barOption = computed(() => {
-  if (!chartRows.value.length) return emptyOption()
+  if (!barRows.value.length) return emptyOption()
   return {
     tooltip: {
       ...TOOLTIP,
       formatter: (ps) => {
         const p = ps[0]
-        const r = chartRows.value[p.dataIndex]
+        const r = barRows.value[p.dataIndex]
+        if (!r) return ''
+        if (r.rolledUp) return `${r.bucket}<br/>合计 ${compactNumber(r.users)} 人<br/>占比 ${percent(r.ratio)}<br/>（明细表里有全部分项）`
         return `${r.bucket}<br/>用户数 ${compactNumber(r.users)}<br/>占比 ${percent(r.ratio)}`
       }
     },
@@ -209,21 +286,26 @@ const barOption = computed(() => {
     xAxis: {
       ...CATEGORY_AXIS,
       boundaryGap: true,
-      data: chartRows.value.map((r) => r.bucket),
-      axisLabel: { ...CATEGORY_AXIS.axisLabel, interval: 0, rotate: chartRows.value.length > 8 ? 30 : 0 }
+      data: barRows.value.map((r) => r.bucket),
+      // barRows 已经被 rollUp 截到 CHART_MAX_BUCKETS 以内，interval:0（全画标签）
+      // 在这个数量级下是读得过来的；桶数不再随维度基数失控。
+      axisLabel: { ...CATEGORY_AXIS.axisLabel, interval: 0, rotate: barRows.value.length > 8 ? 30 : 0 }
     },
     yAxis: { ...VALUE_AXIS, axisLabel: { ...VALUE_AXIS.axisLabel, formatter: compactAxisLabel } },
     series: [
       {
         ...barSeries('用户数', [], 0),
         // 选中某个区间后其余淡出 —— 柱条之间差得不多，靠边框粗细看不出焦点。
-        data: chartRows.value.map((r) => {
+        data: barRows.value.map((r) => {
           const active = activeBucket.value && r.bucket === activeBucket.value
           const faded = activeBucket.value && !active
           return {
             value: Number(r.users || 0),
             itemStyle: {
-              color: faded ? hexToRgba(PALETTE[0], 0.35) : PALETTE[0],
+              // "其他"用灰色，和真实分项区分开 —— 它不是城市，是个合计。
+              color: r.rolledUp
+                ? hexToRgba('#909399', faded ? 0.35 : 0.85)
+                : (faded ? hexToRgba(PALETTE[0], 0.35) : PALETTE[0]),
               borderColor: active ? '#F56C6C' : 'transparent',
               borderWidth: active ? 2 : 0,
               borderRadius: [4, 4, 0, 0]
@@ -236,7 +318,7 @@ const barOption = computed(() => {
 })
 
 const pieOption = computed(() => {
-  if (!chartRows.value.length) return emptyOption()
+  if (!pieRows.value.length) return emptyOption()
   return {
     tooltip: { ...TOOLTIP, trigger: 'item', formatter: (p) => `${p.name}<br/>${p.value} (${p.percent}%)` },
     legend: {
@@ -255,10 +337,12 @@ const pieOption = computed(() => {
         avoidLabelOverlap: true,
         itemStyle: { borderColor: '#fff', borderWidth: 2 },
         label: { show: false },
-        data: chartRows.value.map((r, i) => {
+        // 扇区数已被 pieRows 截到 CHART_MAX_SLICES 以内，调色板（7 色）最多循环两轮，
+        // 相邻扇区不会撞色。不截的话 300+ 个扇区每个 1°，颜色循环 40 多轮。
+        data: pieRows.value.map((r, i) => {
           const active = activeBucket.value && r.bucket === activeBucket.value
           const faded = activeBucket.value && !active
-          const base = PALETTE[i % PALETTE.length]
+          const base = r.rolledUp ? '#909399' : PALETTE[i % PALETTE.length]
           return {
             name: r.bucket,
             value: Number(r.users || 0),
@@ -278,11 +362,15 @@ function onSubjectChange() {
   // 换了主体之后原来的维度多半不存在了，清空让用户重选，而不是留一个查不出东西的旧值。
   dimension.value = ''
   rows.value = []
+  // 上一次失败的横幅必须一起清掉：它说的是旧主体那次请求，留着会和新主体
+  // 的空图并排出现，且没有任何请求在飞 —— 看起来像"新主体也失败了"。
+  error.value = ''
 }
 
 async function load() {
   if (!dimension.value) {
     rows.value = []
+    error.value = ''
     return
   }
   loading.value = true
