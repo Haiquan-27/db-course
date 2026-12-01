@@ -41,7 +41,7 @@
           </template>
           <template #footer>
             <div class="footnote">
-              纵轴默认<b>从 0 起</b>。窗口内事件量的日间波动通常不到 1%，"按数据缩放"
+              纵轴默认<b>从 0 起</b>。{{ volatilityText }}"按数据缩放"
               能把它放大看清 —— 代价是把这点波动画成看起来很大的锯齿。
               选单个事件时三条线（PV / UV / 设备数）共用一根轴：量级差一个数量级，
               从 0 起才能看出谁比谁大多少。
@@ -142,7 +142,7 @@ import AxisScaleSwitch from '../../components/AxisScaleSwitch.vue'
 import { getEventDaily, getFunnel, getOverview } from '../../api/analytics'
 import { useAnalyticsStore } from '../../stores/analytics'
 import { CATEGORY_AXIS, GRID, TOOLTIP, VALUE_AXIS, axisRange, barSeries, compactAxisLabel, emptyOption, lineSeries } from '../../utils/charts'
-import { compactNumber, plainNumber } from '../../utils/format'
+import { compactNumber, plainNumber, spreadText } from '../../utils/format'
 
 const store = useAnalyticsStore()
 
@@ -219,6 +219,29 @@ const byDate = computed(() => {
     m.get(r.dt).push(r)
   }
   return [...m.entries()].sort((a, b) => String(a[0]).localeCompare(String(b[0])))
+})
+
+/**
+ * 趋势图当前画的那条"事件量"曲线（PV）：单事件模式取该事件的 pv，
+ * 全部事件模式取当日各事件 pv 之和。脚注里报的波动幅度从这一份算，与图上那条线同源。
+ */
+const trendPv = computed(() =>
+  byDate.value.map(([, rs]) =>
+    eventName.value
+      ? Number(rs[0]?.pv || 0)
+      : rs.reduce((s, r) => s + Number(r.pv || 0), 0)
+  )
+)
+
+/**
+ * 脚注里"日间波动有多大"从数据算，不写死。
+ * 原来写的是"通常不到 1%" —— 那是句凭印象的话：它没说清是极差还是 ±，
+ * 换到单事件下钻（某个事件一天的量可能只有几百）就未必成立，而读者没法核。
+ * spreadText 把极差和半幅都报出来（见 utils/format.js）。
+ */
+const volatilityText = computed(() => {
+  const t = spreadText(trendPv.value, '窗口内事件量的')
+  return t ? `${t} —— ` : ''
 })
 
 /** 事件合计（窗口内），按 PV 降序。 */

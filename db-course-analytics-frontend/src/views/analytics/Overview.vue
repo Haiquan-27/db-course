@@ -27,9 +27,9 @@
           </template>
           <template #footer>
             <div class="footnote">
-              纵轴默认<b>从 0 起</b>：两条线都近似平直，那正是数据的真实形状（窗口内 DAU 与 PV
-              的日间波动都在 ±0.3% 以内）。把轴截断到数据区间（"按数据缩放"）能把这点波动放大
-              给看清 —— 但那样画出来的锯齿是<b>被放大的</b>，不是业务在剧烈震荡。
+              纵轴默认<b>从 0 起</b>：两条线都近似平直，那正是数据的真实形状{{ flatnessText }}。
+              把轴截断到数据区间（"按数据缩放"）能把这点波动放大给看清 ——
+              但那样画出来的锯齿是<b>被放大的</b>，不是业务在剧烈震荡。
               两条线量级差 5 倍，所以各用一根纵轴（左：活跃用户，右：PV）。
             </div>
           </template>
@@ -133,7 +133,7 @@ import AxisScaleSwitch from '../../components/AxisScaleSwitch.vue'
 import { getOnlineDevices, getOverview, getOverviewHome } from '../../api/analytics'
 import { useAnalyticsStore } from '../../stores/analytics'
 import { CATEGORY_AXIS, GRID, TOOLTIP, VALUE_AXIS, axisRange, barSeries, compactAxisLabel, emptyOption, lineSeries } from '../../utils/charts'
-import { compactNumber, deltaPercent, moneyCompact } from '../../utils/format'
+import { compactNumber, deltaPercent, moneyCompact, spreadText } from '../../utils/format'
 
 const store = useAnalyticsStore()
 
@@ -173,6 +173,19 @@ const realtimeNote = computed(() => {
 
 const latest = computed(() => trend.value.at(-1) || null)
 const previous = computed(() => (trend.value.length > 1 ? trend.value.at(-2) : null))
+
+/**
+ * 脚注里那句"波动有多大"必须从数据算，不能写死（原来写的是"都在 ±0.3% 以内"，
+ * 实测极差 0.32% —— 数字本来就贴着边界晃，窗口一换就成假话）。
+ * 见 utils/format.js 的 spreadText：它同时报极差和半幅，避免"±0.3%"到底指哪个的歧义。
+ * 数据没到位时返回空串，脚注整段不渲染，而不是印出一对空括号。
+ */
+const flatnessText = computed(() => {
+  const dau = spreadText(trend.value.map((d) => d.dau), 'DAU')
+  const pv = spreadText(trend.value.map((d) => d.pv), 'PV')
+  const parts = [dau, pv].filter(Boolean)
+  return parts.length ? `（窗口内 ${parts.join('；')}）` : ''
+})
 
 const trendSubtitle = computed(() => {
   if (!latest.value) return 'Spark 预聚合到 MySQL（T+1）'
