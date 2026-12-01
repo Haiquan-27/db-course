@@ -57,7 +57,12 @@ export function compactAxisLabel(v) {
  * 给一个不塌陷的区间（ECharts 在 min===max 时会把轴画成一条线）。
  */
 export function dataRange(values, padding = 0.08) {
-  const nums = values.map(Number).filter((n) => Number.isFinite(n))
+  // null/undefined 要排除而不是交给 Number：Number(null) === 0，会把 0 混进
+  // 真实值里，轴又被迫从 0 起 —— 恰好是这里要避免的事。
+  const nums = values
+    .filter((v) => v !== null && v !== undefined && v !== '')
+    .map(Number)
+    .filter((n) => Number.isFinite(n))
   if (!nums.length) return [0, 1]
   const min = Math.min(...nums)
   const max = Math.max(...nums)
