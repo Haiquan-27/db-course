@@ -238,8 +238,23 @@ const store = useAnalyticsStore()
 
 // ---- 留存矩阵 ----
 const cohorts = ref([])
+/**
+ * 默认看前 15 日，但这只是个**初始**值：真正的可选天数由服务端给
+ * （接口返回 retentionDays，实测是 0/1/3/7/14/30，去掉 0 得 1/3/7/14/30）。
+ * 15 不在那串里 —— 不校正的话选择器会显示一个它自己都提供不了的项：
+ * 用户改过一次之后就再也回不到 15，而页面上"当前看前 15 日"的读数是解释不通的。
+ * 校正放在 onMounted 拿到服务端列表之后，见 pickDayN。
+ */
 const maxDayN = ref(15)
 const dayOptions = ref([7, 15, 30, 60, 90])
+
+/** 在服务端列表里挑一个尽量接近原默认值的项：不超过原值的最大项（15 → 14）。 */
+function pickDayN(list) {
+  if (!list.length) return maxDayN.value
+  if (list.includes(maxDayN.value)) return maxDayN.value
+  const below = list.filter((d) => d <= maxDayN.value)
+  return below.length ? below[below.length - 1] : list[0]
+}
 const loadingCohort = ref(false)
 const errorCohort = ref('')
 
@@ -505,7 +520,12 @@ onMounted(async () => {
   await store.loadMeta()
   try {
     const res = await getRetentionDays()
-    if (res.data?.length) dayOptions.value = res.data.filter((d) => d > 0)
+    // 服务端列表生效后必须把 maxDayN 校正进这个列表，否则选择器会拿着一个
+    // 它提供不了的项（默认 15 vs 服务端的 1/3/7/14/30）。校正要在 loadCohort 之前。
+    if (res.data?.length) {
+      dayOptions.value = res.data.filter((d) => d > 0)
+      maxDayN.value = pickDayN(dayOptions.value)
+    }
   } catch { /* 用默认值 */ }
   loadCohort()
 })
