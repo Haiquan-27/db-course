@@ -41,7 +41,18 @@
           :loading="loading"
           :error="error"
           :height="360"
-        />
+        >
+          <template #extra>
+            <AxisScaleSwitch v-model="trendScale" />
+          </template>
+          <template #footer>
+            <div class="footnote">
+              纵轴默认<b>从 0 起</b>。转化率通常在 15%~25% 这个窄区间里波动，
+              从 0 起是一条平线 —— 那说明"没有趋势"，本身就是结论；
+              "按数据缩放"能看清它在窄区间里怎么动，但那样的起伏是被放大的。
+            </div>
+          </template>
+        </ChartPanel>
       </el-col>
     </el-row>
 
@@ -110,12 +121,16 @@
 <script setup>
 import { computed, onMounted, ref, watch } from 'vue'
 import ChartPanel from '../../components/ChartPanel.vue'
+import AxisScaleSwitch from '../../components/AxisScaleSwitch.vue'
 import { getFunnel, getFunnelWindows } from '../../api/analytics'
 import { useAnalyticsStore } from '../../stores/analytics'
-import { CATEGORY_AXIS, GRID, PALETTE, TOOLTIP, VALUE_AXIS, compactAxisLabel, dataRange, emptyOption, hexToRgba, lineSeries } from '../../utils/charts'
+import { CATEGORY_AXIS, GRID, PALETTE, TOOLTIP, VALUE_AXIS, axisRange, compactAxisLabel, emptyOption, hexToRgba, lineSeries } from '../../utils/charts'
 import { compactNumber, percent, plainNumber } from '../../utils/format'
 
 const store = useAnalyticsStore()
+
+/** 转化率趋势的纵轴口径，默认从 0 起（见 `axisRange`）。 */
+const trendScale = ref('zero')
 
 const windowDays = ref(7)
 const windowOptions = ref([1, 3, 7, 14, 30])
@@ -240,16 +255,17 @@ const trendOption = computed(() => {
     const last = [...rs].sort((a, b) => a.stepNo - b.stepNo).at(-1)
     return Number(last?.overallRate || 0)
   })
-  // 转化率通常在一个很窄的区间里波动（比如 18%~22%），轴从 0 起就只剩一条平线。
-  const range = dataRange(overall)
+  // 口径由开关决定。从 0 起时把上界交给 ECharts（`max: null`），它挑的刻度
+  // 一定在 100% 以内；贴合数据时钉住 1（100%）这个上界，别让轴超过它。
+  const range = axisRange(overall, trendScale.value)
   return {
     tooltip: { ...TOOLTIP, valueFormatter: (v) => percent(v) },
     grid: { ...GRID, top: 20 },
     xAxis: { ...CATEGORY_AXIS, data: dates },
     yAxis: {
       ...VALUE_AXIS,
-      min: range[0],
-      max: Math.min(1, range[1]),
+      min: range.min,
+      max: range.max === null ? null : Math.min(1, range.max),
       axisLabel: { ...VALUE_AXIS.axisLabel, formatter: (v) => (Number(v) * 100).toFixed(1) + '%' }
     },
     series: [lineSeries('整体转化率', overall, 3, { area: true })]

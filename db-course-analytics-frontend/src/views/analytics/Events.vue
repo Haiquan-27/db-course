@@ -35,7 +35,19 @@
           :loading="loading"
           :error="error"
           :height="330"
-        />
+        >
+          <template #extra>
+            <AxisScaleSwitch v-model="trendScale" />
+          </template>
+          <template #footer>
+            <div class="footnote">
+              纵轴默认<b>从 0 起</b>。窗口内事件量的日间波动通常不到 1%，"按数据缩放"
+              能把它放大看清 —— 代价是把这点波动画成看起来很大的锯齿。
+              选单个事件时三条线（PV / UV / 设备数）共用一根轴：量级差一个数量级，
+              从 0 起才能看出谁比谁大多少。
+            </div>
+          </template>
+        </ChartPanel>
       </el-col>
       <el-col :md="24" :lg="8">
         <ChartPanel
@@ -126,12 +138,16 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import ChartPanel from '../../components/ChartPanel.vue'
 import StatCard from '../../components/StatCard.vue'
+import AxisScaleSwitch from '../../components/AxisScaleSwitch.vue'
 import { getEventDaily, getFunnel, getOverview } from '../../api/analytics'
 import { useAnalyticsStore } from '../../stores/analytics'
-import { CATEGORY_AXIS, GRID, TOOLTIP, VALUE_AXIS, barSeries, compactAxisLabel, dataRange, emptyOption, lineSeries } from '../../utils/charts'
+import { CATEGORY_AXIS, GRID, TOOLTIP, VALUE_AXIS, axisRange, barSeries, compactAxisLabel, emptyOption, lineSeries } from '../../utils/charts'
 import { compactNumber, plainNumber } from '../../utils/format'
 
 const store = useAnalyticsStore()
+
+/** 趋势图纵轴口径，默认从 0 起（见 `axisRange`）。 */
+const trendScale = ref('zero')
 
 const eventName = ref('')
 const rows = ref([])
@@ -272,9 +288,9 @@ const trendOption = computed(() => {
     const pv = byDate.value.map(([, rs]) => Number(rs[0]?.pv || 0))
     const uv = byDate.value.map(([, rs]) => Number(rs[0]?.uv || 0))
     const devices = byDate.value.map(([, rs]) => Number(rs[0]?.deviceUv || 0))
-    // 三条线共用一根轴，量级差一个数量级；区间贴合数据而不是从 0 起，
-    // 否则 UV / 设备数会被 PV 压成贴底的一条平线。
-    const range = dataRange([...pv, ...uv, ...devices])
+    // 三条线共用一根轴，量级差一个数量级；口径由开关决定（默认从 0 起，
+    // 这样"UV 比设备数少多少"是能看出来的）。
+    const range = axisRange([...pv, ...uv, ...devices], trendScale.value)
     return {
       tooltip: TOOLTIP,
       legend: {
@@ -287,7 +303,7 @@ const trendOption = computed(() => {
       },
       grid: GRID,
       xAxis: { ...CATEGORY_AXIS, data: dates },
-      yAxis: { ...VALUE_AXIS, min: range[0], max: range[1], axisLabel: { ...VALUE_AXIS.axisLabel, formatter: compactAxisLabel } },
+      yAxis: { ...VALUE_AXIS, min: range.min, max: range.max, axisLabel: { ...VALUE_AXIS.axisLabel, formatter: compactAxisLabel } },
       series: [
         lineSeries('PV', pv, 0, { area: true }),
         lineSeries('UV（去重用户）', uv, 1),
@@ -303,7 +319,7 @@ const trendOption = computed(() => {
   const pv = byDate.value.map(([, rs]) => rs.reduce((s, r) => s + Number(r.pv || 0), 0))
   const sessionByDt = new Map(overviewRows.value.map((r) => [String(r.dt), Number(r.sessions || 0)]))
   const sessions = byDate.value.map(([dt]) => (sessionByDt.has(String(dt)) ? sessionByDt.get(String(dt)) : null))
-  const range = dataRange([...pv, ...sessions])
+  const range = axisRange([...pv, ...sessions], trendScale.value)
   return {
     tooltip: TOOLTIP,
     legend: {
@@ -316,7 +332,7 @@ const trendOption = computed(() => {
     },
     grid: GRID,
     xAxis: { ...CATEGORY_AXIS, data: dates },
-    yAxis: { ...VALUE_AXIS, min: range[0], max: range[1], axisLabel: { ...VALUE_AXIS.axisLabel, formatter: compactAxisLabel } },
+    yAxis: { ...VALUE_AXIS, min: range.min, max: range.max, axisLabel: { ...VALUE_AXIS.axisLabel, formatter: compactAxisLabel } },
     series: [
       lineSeries('PV 合计', pv, 0, { area: true }),
       lineSeries('会话数（平台去重）', sessions, 1)

@@ -99,12 +99,17 @@ function onChartHover(params) {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
+  /* 侧栏面板（lg=8/10，1440 宽下只有 ~400px）里标题 + 副标题 + 控件放不下一行。
+     换行让控件掉到第二行，而不是把副标题压成竖排或让开关溢出卡片。 */
+  flex-wrap: wrap;
 }
 .panel-title-wrap {
   display: flex;
   align-items: baseline;
   gap: 10px;
   min-width: 0;
+  /* 副标题比标题长得多，窄面板里让它自己换行，标题才不会被挤没。 */
+  flex-wrap: wrap;
 }
 .panel-title {
   font-size: 15px;

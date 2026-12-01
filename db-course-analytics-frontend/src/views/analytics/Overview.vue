@@ -21,7 +21,19 @@
           :loading="loadingTrend"
           :error="errorTrend"
           :height="330"
-        />
+        >
+          <template #extra>
+            <AxisScaleSwitch v-model="trendScale" />
+          </template>
+          <template #footer>
+            <div class="footnote">
+              纵轴默认<b>从 0 起</b>：两条线都近似平直，那正是数据的真实形状（窗口内 DAU 与 PV
+              的日间波动都在 ±0.3% 以内）。把轴截断到数据区间（"按数据缩放"）能把这点波动放大
+              给看清 —— 但那样画出来的锯齿是<b>被放大的</b>，不是业务在剧烈震荡。
+              两条线量级差 5 倍，所以各用一根纵轴（左：活跃用户，右：PV）。
+            </div>
+          </template>
+        </ChartPanel>
       </el-col>
       <el-col :md="24" :lg="8">
         <ChartPanel
@@ -46,6 +58,9 @@
           :error="errorOnline"
           :height="300"
         >
+          <template #extra>
+            <AxisScaleSwitch v-model="onlineScale" />
+          </template>
           <template #footer>
             <div class="footnote">
               这是 Flink 在每个分钟窗口里对 <code>device_id</code> 精确去重后的结果
@@ -102,12 +117,21 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import ChartPanel from '../../components/ChartPanel.vue'
 import StatCard from '../../components/StatCard.vue'
+import AxisScaleSwitch from '../../components/AxisScaleSwitch.vue'
 import { getOnlineDevices, getOverview, getOverviewHome } from '../../api/analytics'
 import { useAnalyticsStore } from '../../stores/analytics'
-import { CATEGORY_AXIS, GRID, TOOLTIP, VALUE_AXIS, barSeries, compactAxisLabel, dataRange, emptyOption, lineSeries } from '../../utils/charts'
+import { CATEGORY_AXIS, GRID, TOOLTIP, VALUE_AXIS, axisRange, barSeries, compactAxisLabel, emptyOption, lineSeries } from '../../utils/charts'
 import { compactNumber, deltaPercent, moneyCompact } from '../../utils/format'
 
 const store = useAnalyticsStore()
+
+/**
+ * 两张日/分钟级曲线的纵轴口径。默认从 0 起（见 `axisRange`）——
+ * 这两条曲线量级都是"十几万 / 几百"，波动都小于 1%，贴合数据区间画出来的锯齿
+ * 会把 0.2% 的抖动说成崩盘。
+ */
+const trendScale = ref('zero')
+const onlineScale = ref('zero')
 
 const trend = ref([])
 const home = ref(null)
@@ -218,10 +242,10 @@ const cards = computed(() => {
 const trendOption = computed(() => {
   if (!trend.value.length) return emptyOption()
   const x = trend.value.map((d) => d.dt)
-  // 两条线量级差 5 倍（DAU 三十几万 / PV 一百九十万），各自贴合自己的数据区间；
-  // 从 0 起画会把一周的波动压成两条贴顶的直线（见 dataRange 的注释）。
-  const dauRange = dataRange(trend.value.map((d) => d.dau))
-  const pvRange = dataRange(trend.value.map((d) => d.pv))
+  // 两条线量级差 5 倍（DAU 三十几万 / PV 一百九十万），所以各用一根纵轴。
+  // 口径由页面上的开关决定：默认从 0 起（诚实），"按数据缩放"才贴合各自区间。
+  const dauRange = axisRange(trend.value.map((d) => d.dau), trendScale.value)
+  const pvRange = axisRange(trend.value.map((d) => d.pv), trendScale.value)
   return {
     tooltip: TOOLTIP,
     legend: {
@@ -235,8 +259,8 @@ const trendOption = computed(() => {
     grid: { ...GRID, top: 20, right: 62 },
     xAxis: { ...CATEGORY_AXIS, data: x },
     yAxis: [
-      { ...VALUE_AXIS, name: '活跃用户', min: dauRange[0], max: dauRange[1], nameTextStyle: { color: '#909399', fontSize: 11 }, axisLabel: { ...VALUE_AXIS.axisLabel, formatter: compactAxisLabel } },
-      { ...VALUE_AXIS, name: 'PV', min: pvRange[0], max: pvRange[1], nameTextStyle: { color: '#909399', fontSize: 11 }, splitLine: { show: false }, axisLabel: { ...VALUE_AXIS.axisLabel, formatter: compactAxisLabel } }
+      { ...VALUE_AXIS, name: '活跃用户', min: dauRange.min, max: dauRange.max, nameTextStyle: { color: '#909399', fontSize: 11 }, axisLabel: { ...VALUE_AXIS.axisLabel, formatter: compactAxisLabel } },
+      { ...VALUE_AXIS, name: 'PV', min: pvRange.min, max: pvRange.max, nameTextStyle: { color: '#909399', fontSize: 11 }, splitLine: { show: false }, axisLabel: { ...VALUE_AXIS.axisLabel, formatter: compactAxisLabel } }
     ],
     series: [
       lineSeries('活跃用户数', trend.value.map((d) => d.dau), 0, { area: true }),
@@ -268,14 +292,14 @@ const realtimeOption = computed(() => {
 const onlineOption = computed(() => {
   if (!online.value.length) return emptyOption('实时层还没有分钟级在线数据')
   const x = online.value.map((p) => minuteLabel(p.minuteOfDay))
-  // 在线设备数在几百的量级，从 0 起画会把波动压成一条平线；贴合数据区间才看得出
-  // "什么时候人最多、什么时候掉下去"。
-  const range = dataRange(online.value.map((p) => p.onlineUv))
+  // 在线设备数在几百的量级。这条曲线是"一天里的形状"（夜里低、白天高），
+  // 从 0 起才读得出那个形状；贴合数据区间会把 5% 的起伏画成悬崖。
+  const range = axisRange(online.value.map((p) => p.onlineUv), onlineScale.value)
   return {
     tooltip: TOOLTIP,
     grid: { ...GRID, top: 20 },
     xAxis: { ...CATEGORY_AXIS, data: x, axisLabel: { ...CATEGORY_AXIS.axisLabel, interval: Math.max(0, Math.floor(x.length / 12)) } },
-    yAxis: { ...VALUE_AXIS, min: range[0], max: range[1], axisLabel: { ...VALUE_AXIS.axisLabel, formatter: compactAxisLabel } },
+    yAxis: { ...VALUE_AXIS, min: range.min, max: range.max, axisLabel: { ...VALUE_AXIS.axisLabel, formatter: compactAxisLabel } },
     series: [lineSeries('在线设备数', online.value.map((p) => p.onlineUv), 3, { area: true })]
   }
 })

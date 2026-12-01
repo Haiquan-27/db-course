@@ -59,9 +59,13 @@ export function compactAxisLabel(v) {
 /**
  * 折线图纵轴的"贴合数据"区间，不从 0 开始。
  *
- * 日趋势指标的量级很大（DAU 三十几万、PV 一百九十万），如果轴从 0 起，
- * 一周内的波动会被压成贴着顶边的一条直线 —— 看图的人只能读到"很大"，
- * 读不到"涨了还是跌了"。这里按数据自身区间上下各留 padding，让变化可见。
+ * 这是 `axisRange(values, 'fit')` 的实现。日趋势指标的量级很大（DAU 三十几万、
+ * PV 一百九十万），如果轴从 0 起，一周内的波动会被压成贴着顶边的一条直线 ——
+ * 看图的人只能读到"很大"，读不到"涨了还是跌了"。这里按数据自身区间上下各留 padding，
+ * 让变化可见。
+ *
+ * 不要再把它当默认口径用：截断的轴会把 ±0.2% 的抖动画成满屏锯齿，读图的人会以为
+ * 业务在剧烈震荡。默认给 `axisRange(..., 'zero')`，只在用户主动要"看细节"时用这个。
  *
  * 负数不出现（业务指标都是计数/金额），所以下限钳在 0；全 0 或只有单个值时
  * 给一个不塌陷的区间（ECharts 在 min===max 时会把轴画成一条线）。
@@ -82,6 +86,30 @@ export function dataRange(values, padding = 0.08) {
   }
   const span = max - min
   return [Math.max(0, min - span * padding), max + span * padding]
+}
+
+/**
+ * 折线纵轴的取值策略 —— 给页面一个「从 0 起 / 按数据缩放」的开关用。
+ *
+ * 两种口径各有各的骗法，所以让读图的人自己选，而不是由代码替他决定：
+ *
+ * - `'zero'` 从 0 起：诚实。量级大、波动小的指标（DAU 36.12万~36.24万）会压成
+ *   一条近乎平直的线 —— 那正是它真实的样子。
+ * - `'fit'`  贴合数据区间：±0.2% 的抖动被拉满整个面板，看着像业务在剧烈震荡。
+ *   细节看得清，但只在你知道轴被截断时才不会误读。
+ *
+ * 默认 `'zero'`：ECharts 的 value 轴本来（`scale:false`）一定包含 0，是显式给了
+ * min/max 才截断的；把截断做成默认，等于默认输出一张夸大的图。
+ *
+ * 返回 `max: null` 是让 ECharts 自己挑好看的刻度上界（它对 `null` 的处理就是 auto），
+ * 比手写一个 `max * 1.1` 更容易得到 40万 这种整数刻度。
+ */
+export function axisRange(values, scale = 'zero', padding = 0.08) {
+  if (scale === 'fit') {
+    const [min, max] = dataRange(values, padding)
+    return { min, max }
+  }
+  return { min: 0, max: null }
 }
 
 /**
