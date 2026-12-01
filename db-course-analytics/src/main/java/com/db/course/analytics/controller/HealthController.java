@@ -5,6 +5,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.env.Environment;
+import org.springframework.data.redis.connection.RedisConnection;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -95,9 +96,13 @@ public class HealthController {
 
     private Map<String, Object> checkRedis() {
         Map<String, Object> result = new HashMap<>();
-        try {
-            String pong = redisTemplate.getConnectionFactory().getConnection().ping();
-            result.put("status", "UP".equalsIgnoreCase(pong) ? "UP" : "DEGRADED");
+        // ping 成功返回的字面量就是 "PONG"。原来写的是 "UP".equalsIgnoreCase(pong)，
+        // 拿 "UP" 去比一个永远是 "PONG" 的返回值 —— 恒为 false，于是 Redis 再健康
+        // 也永远报 DEGRADED，还会把 overall_status 一起拖下水（监控上是常驻假警报）。
+        // 连接必须自己关：每次探活漏一条连接，跑久了就是连接数只增不减。
+        try (RedisConnection conn = redisTemplate.getConnectionFactory().getConnection()) {
+            String pong = conn.ping();
+            result.put("status", "PONG".equalsIgnoreCase(pong) ? "UP" : "DEGRADED");
             result.put("ping", pong);
         } catch (Exception e) {
             result.put("status", "DOWN");
