@@ -59,20 +59,13 @@ object SparkSupport {
    *  - partitionOverwriteMode=dynamic：INSERT OVERWRITE **只覆盖本次写到的分区**。
    *    默认的 static 语义是"覆盖整张表" —— 跑单日补数会把 364 天全删掉。
    *  - convertMetastoreOrc=true：让 ORC 外表走 Spark 自己的 datasource 写入路径。
-   *    它为 false 时退回 Hive 的 committer，S3A 那套配置全部失效。
-   *  - **不配 S3A magic committer（和 dataset-to-ods 相反）**：DWD/DWS/ADS 写的
-   *    全是按 dt 分区的表，而 magic 属于 PathOutputCommitter 系 —— Spark 的
-   *    partitionOverwriteMode=dynamic 与它互斥，执行 INSERT 前就抛
-   *      IOException: PathOutputCommitter does not support dynamicPartitionOverwrite
-   *    2026-11-30 实测：dwd-build 在 dwd_event 上必炸。这里用 Spark 默认的
-   *    SQLHadoopMapReduceCommitProtocol + FileOutputCommitter（它支持动态覆盖）。
-   *    代价是提交阶段的逐文件 rename 在 rustfs 上是服务端 copy+delete，比 magic
-   *    的 245s→45s 慢；但这一层输出是聚合后的小数据集，而"补一天不抹掉其余 364 天"
-   *    的语义更重要。ODS 那层（dataset-to-ods）是非分区大表，用自己的 session
-   *    继续走 magic；它唯一的分区表 events 在那一层单独退回经典 committer
-   *    （见 DatasetToOdsJob.writeTable）。
-   *  - multiobjectdelete.enable=false：该网关的批量删除接口会回 503 SlowDown
-   *    （记忆 rustfs-s3-slowdown-bulk-delete），overwrite 的大目录会挂住。
+   *    它为 false 时退回 Hive 的写入路径，文件命名与分区覆盖语义都会变。
+   *  - 提交器：**不配**。数仓在 NFS 共享盘上（file:///warehouse），`_temporary`
+   *    就在表目录里，job 提交时 rename 到表根 —— POSIX 上那就是改名。S3A 时代的
+   *    magic / directory committer、以及为它们注入 /s3jars 的那一套，随着数仓搬离
+   *    对象存储一起删掉了；partitionOverwriteMode=dynamic 与 Spark 默认的
+   *    SQLHadoopMapReduceCommitProtocol + FileOutputCommitter 天然相容。
+   *  - multiobjectdelete 之类的 s3a 调参同理不再需要：一条 s3a:// 都不写。
    */
   def session(appName: String): SparkSession =
     SparkSession.builder()
@@ -85,18 +78,15 @@ object SparkSupport {
       .config("hive.exec.dynamic.partition.mode", "nonstrict")
       .config("spark.sql.sources.partitionOverwriteMode", "dynamic")
       .config("spark.sql.hive.convertMetastoreOrc", "true")
-      .config("spark.hadoop.fs.s3a.multiobjectdelete.enable", "false")
       .getOrCreate()
 
   /**
    * 分区表写入时的 shuffle 分区数。
    *
-   * 不是性能参数，是**提交成本**参数：按 dt 重分区之后，每个 dt 值落在一个 shuffle
+   * 不是性能参数，是**文件数**参数：按 dt 重分区之后，每个 dt 值落在一个 shuffle
    * 分区里，每个 task 最多为每个 dt 写一个文件，于是整张表只有 ≈(dt 个数) 个文件。
    * 不重分区时每个 task 会为它碰到的每个 dt 各写一个文件 —— 200 个 task × 30 天 =
-   * 几千个小文件，而 commit（经典 FileOutputCommitter 在 S3A 上的 rename）要逐个
-   * copy/delete：rustfs 网关单对象操作 ~1s，实测把 dwd_order_item 的 commit 卡了
-   * 一个多小时还没做完（driver 栈停在 S3AFileSystem.deleteUnnecessaryFakeDirectories）。
+   * 几千个小文件，下游每张表的读取都要为此付出代价。
    *
    * 取 64：dt 的基数（30 天窗口 / 周五 / 月）远小于它，再大只是空分区。
    */

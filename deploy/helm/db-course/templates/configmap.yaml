@@ -17,12 +17,14 @@ data:
   kafka-bootstrap: {{ include "db-course.fqdn" (dict "svc" "kafka-svc" "Values" .Values) | printf "%s:9092" | quote }}
   # HBase 是 standalone 单进程，自带的 ZooKeeper 就在 master pod 里（2181）。
   hbase-zk-quorum: "hbase-master-svc:2181"
-  # Spark Thrift Server（单用户点查路径）。默认关，见 profiles/app.yaml。
+  # Spark Thrift Server（单用户点查路径）。values.yaml 里默认关，profiles/app.yaml 开着它。
   spark-thrift-jdbc: "jdbc:hive2://spark-thrift-svc:10000/default"
-  # 存储基座：S3（s3a），Hive/Spark/Flink 的 warehouse 与 checkpoint 都在这里。
+  # 数仓根：ods/dwd/dws/ads 全部落在的基座。集群里是 NFS 共享盘上的
+  # file:///warehouse（见 values.yaml 的 storage 一节），不是对象存储。
+  warehouse-root: {{ include "db-course.warehouseRoot" . | quote }}
+  # 对象存储：只用于**作业产物分发**（jar / Spark 发行包 / Flink checkpoint）。
   s3-endpoint: {{ .Values.storage.s3.endpoint | quote }}
   s3-bucket: {{ .Values.storage.s3.bucket | quote }}
-  s3-warehouse: {{ include "db-course.warehouseRoot" . | quote }}
   # 数据集回放器的源（PVC 只读挂载点）
   dataset-mount: {{ .Values.storage.dataset.mountPath | quote }}
   flume-agent-name: "a1"

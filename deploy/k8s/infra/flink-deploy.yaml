@@ -48,13 +48,22 @@ data:
     rest.port: 8081
     taskmanager.rpc.port: 6122
     state.backend: filesystem
+    # 检查点/保存点仍然在对象存储上：那是**作业自身的运行状态**，不是数仓的数据，
+    # 与 Hive 的 LOCATION 无关。它是"写一次、异常时整份读回"的大文件，不是小文件
+    # 目录，S3 在这件事上没有短板。
     state.checkpoints.dir: s3a://db-course/flink-checkpoint
     state.savepoints.dir: s3a://db-course/flink-savepoint
     execution.checkpointing.interval: 120s
     execution.checkpointing.mode: EXACTLY_ONCE
     execution.checkpointing.min-pause: 60s
     execution.checkpointing.timeout: 10min
-    fs.default-scheme: s3a://db-course
+    # 默认 scheme = 本机路径：数仓在 NFS 卷上（file:///warehouse/...），这个作业
+    # 唯一的落库出口 ods.track_stream 就在那里。不带 scheme 的路径按本机路径解析，
+    # 与批腿、Spark Thrift Server 一致（chart values.yaml 的 storage 一节）。
+    fs.default-scheme: file:///
+    # 这个进程是 root，而已有的目录可能是 hive 镜像（uid 1000）建的 —— 见 values.yaml
+    # 的 storage 一节。同一条规则：写数仓的进程一律 umask 000，新建目录 777。
+    fs.permissions.umask-mode: '000'
     fs.s3a.endpoint: http://s3.bbt.sspu.edu.cn
     fs.s3a.path.style.access: true
     fs.s3a.connection.ssl.enabled: false
@@ -65,6 +74,9 @@ data:
     #  直接由 JVM 启动的 Flink 不吃这套；env.java.opts 里的 -DHADOOP_CONF_DIR 是
     #  系统属性、不是环境变量，更不起作用）。实测漏了这两行会报：
     #  CredentialInitializationException: Access key or secret key is unset
+    #
+    # 注意 range：fs.s3a.* 这几行**只**服务检查点/保存点（上面两条 state.*.dir）。
+    # 数仓那条路径一条 s3a 都不走。
     fs.s3a.access.key: dbcourse
     fs.s3a.secret.key: dbcourse
     fs.s3a.impl: org.apache.hadoop.fs.s3a.S3AFileSystem
@@ -79,7 +91,11 @@ data:
   core-site.xml: |
     <?xml version="1.0" encoding="UTF-8"?>
     <configuration>
-      <property><name>fs.defaultFS</name><value>s3a://db-course</value></property>
+      <!-- 这份文件被 entrypoint 拷到 HADOOP_CONF_DIR，但**实测它不被加载**
+           （见 flink-conf.yaml 里的说明）：真正生效的是 flink-conf.yaml 里的
+           fs.* 键。这里保持与之一致，免得成为第二份"看起来在管事"的配置。 -->
+      <property><name>fs.defaultFS</name><value>file:///</value></property>
+      <property><name>fs.permissions.umask-mode</name><value>000</value></property>
       <property><name>fs.s3a.endpoint</name><value>http://s3.bbt.sspu.edu.cn</value></property>
       <property><name>fs.s3a.path.style.access</name><value>true</value></property>
       <property><name>fs.s3a.connection.ssl.enabled</name><value>false</value></property>
@@ -205,6 +221,11 @@ spec:
             # 覆盖镜像里不完整的插件目录
             - name: s3-jars
               mountPath: /opt/flink/plugins/s3-fs-hadoop
+            # 数仓本体。落库出口 ods.track_stream 在这里，LOCATION 是
+            # file:///warehouse/...（chart values.yaml 的 storage 一节）——
+            # 不挂的表现是 sink 往容器本地盘写，checkpoint 一过就消失。
+            - name: warehouse
+              mountPath: /warehouse
           resources:
             requests:
               cpu: 500m
@@ -218,6 +239,9 @@ spec:
             name: flink-config
         - name: s3-jars
           emptyDir: {}
+        - name: warehouse
+          persistentVolumeClaim:
+            claimName: warehouse-nfs
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -297,6 +321,9 @@ spec:
               mountPath: /opt/flink-config
             - name: s3-jars
               mountPath: /opt/flink/plugins/s3-fs-hadoop
+            # 与 JM 同款：sink 真正写文件的是 TM，这个挂载是**必需**的。
+            - name: warehouse
+              mountPath: /warehouse
           resources:
             requests:
               cpu: 1000m
@@ -310,3 +337,6 @@ spec:
             name: flink-config
         - name: s3-jars
           emptyDir: {}
+        - name: warehouse
+          persistentVolumeClaim:
+            claimName: warehouse-nfs

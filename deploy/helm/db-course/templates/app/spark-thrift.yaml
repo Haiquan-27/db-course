@@ -21,14 +21,12 @@
 # "driver 广播裸 pod 名、executor 解析不到"的坑。
 #
 # ---------------------------------------------------------------------------
-# 为什么要自己拉 hadoop-aws
+# 为什么必须挂 warehouse 卷
 # ---------------------------------------------------------------------------
-# apache/spark:3.5.0 自带 hadoop-client-api/runtime 3.3.4（含 s3a 类），
-# 但**不含** hadoop-aws 与 AWS SDK —— 实测镜像里 253 个 jar，只有那三个 hadoop-*。
-# 少了它们，读 s3a:// 的第一条语句就是
-# "No FileSystem for scheme s3a"，而那时 STS 已经起来、健康检查是绿的。
-# 版本必须钉 3.3.4（与镜像里的 hadoop-client-api 对齐）：3.3.6 会在写入时抛
-# NoClassDefFoundError: PrefetchingStatistics。
+# 表 LOCATION 是 file:///warehouse/... —— 那是"本机路径"，只有这个 pod 也把
+# 数仓卷挂在 /warehouse 上，它看到的才是同一份数据（values.yaml 的 storage 一节）。
+# 不挂的表现很隐蔽：STS 正常监听、查询也返回，只是每张表都是空目录。
+# 也不再需要 hadoop-aws：整个数仓都是本机路径，没有 s3a:// 可读。
 # =============================================================================
 apiVersion: v1
 kind: ConfigMap
@@ -41,32 +39,20 @@ data:
   # 全部配置集中在这一个文件里（不用 hive-site.xml / core-site.xml），
   # 因为批处理那条腿（deploy/k8s/spark/spark-stage-job.yaml.tmpl）就是这么传的：
   # 显式 spark.hadoop.* 是这份配置在本集群被验证过的那种形式。
-  # 分成三个文件的好处是"看着更规范"，代价是同一份 s3a 配置有两个来源会漂移。
-  #
-  # 例外是上面 init 容器：`hadoop fs` 只认 core-site.xml，读的是 chart 里那一份。
-  # 所以 s3a 的**属性名**在这里出现第二次 —— 但值全部来自 .Values.storage.s3，
-  # 两边不会各自跑偏。
   #
   # 凭据留占位符，容器启动时用 Secret 里的环境变量替换 —— 写进来的话，
   # 任何一个能 `kubectl get cm` 的人都能读到密钥。
   spark-defaults.conf: |
     spark.master=local[2]
     spark.driver.memory=3g
-    # 拉下来的两个 jar 挂在这个目录下（见下面的 initContainer）。
-    spark.driver.extraClassPath=/opt/sparkjars/*
     spark.sql.catalogImplementation=hive
     spark.sql.warehouse.dir={{ include "db-course.warehouseRoot" . }}/hive-warehouse
-    spark.hadoop.fs.defaultFS=s3a://{{ .Values.storage.s3.bucket }}
-    spark.hadoop.fs.s3a.endpoint={{ .Values.storage.s3.endpoint }}
-    spark.hadoop.fs.s3a.path.style.access={{ .Values.storage.s3.pathStyleAccess }}
-    spark.hadoop.fs.s3a.connection.ssl.enabled={{ hasPrefix "https" .Values.storage.s3.endpoint }}
-    spark.hadoop.fs.s3a.region={{ .Values.storage.s3.region }}
-    spark.hadoop.fs.s3a.impl=org.apache.hadoop.fs.s3a.S3AFileSystem
-    spark.hadoop.fs.s3a.access.key=__S3_ACCESS_KEY__
-    spark.hadoop.fs.s3a.secret.key=__S3_SECRET_KEY__
-    # 不加这条，批处理那边实测过 503 SlowDown：rustfs 的批量删除接口会让写路径卡住。
-    # 这里主要是读，但 Hive 的 INSERT 也会走它，一起配上省得下次踩。
-    spark.hadoop.fs.s3a.multiobjectdelete.enable=false
+    # 本机路径。不写这条的话默认也是 file:///，写出来是为了明确"这个 STS 看的是
+    # 挂进来的那个卷"，而不是镜像里可能存在的别的 core-site.xml。
+    spark.hadoop.fs.defaultFS=file:///
+    # 这个进程是 uid 185，而已有的目录可能是 hive 镜像（uid 1000）建的 ——
+    # 见 values.yaml 的 storage 一节。点查以读为主，这条是给 Hive 的写入留的一致性。
+    spark.hadoop.fs.permissions.umask-mode=000
     spark.hadoop.hive.metastore.uris=thrift://hive-metastore-svc:9083
     # 并发写多个分区时 HMS 的 Thrift 连接会断（批处理那边实测的
     # TTransportException: Cannot write to null outputStream）。默认只重试 1 次。
@@ -88,7 +74,7 @@ data:
     # 点查会扫 dws_user_profile 那种百万行快照表，默认 200 个 shuffle 分区在小
     # 集群上纯属浪费调度；64 够把单机 2 核喂饱又不至于让每个任务只有几 KB。
     spark.sql.shuffle.partitions=64
-    # Spark UI 兼 Prometheus 端点。上面 Deployment 的抓取注解指向 4040 的
+    # Spark UI 兼 Prometheus 端点。下面 Deployment 的抓取注解指向 4040 的
     # /metrics/prometheus 而不是 Thrift 端口 —— Thrift 端口是二进制协议，
     # 对它发 HTTP GET 只会失败，而"抓取一直失败"在 Grafana 上表现为一片空白，
     # 没人会去怀疑注解本身。
@@ -136,51 +122,6 @@ spec:
       annotations:
         {{- include "db-course.metrics" (dict "port" "4040" "path" "/metrics/prometheus" "Values" $.Values) | nindent 8 }}
     spec:
-      # initContainer 先把两个 jar 备齐再起服务：缺 jar 的后果是"STS 正常监听、
-      # 第一次查询才报 No FileSystem for scheme s3a"，排查时没人会想到是镜像里少东西。
-      initContainers:
-        - name: fetch-s3-jars
-          image: {{ .Values.image.hadoop }}
-          imagePullPolicy: {{ .Values.image.pullPolicy }}
-          env:
-            - name: S3_ACCESS_KEY
-              valueFrom: { secretKeyRef: { name: db-course-secrets, key: s3-access-key } }
-            - name: S3_SECRET_KEY
-              valueFrom: { secretKeyRef: { name: db-course-secrets, key: s3-secret-key } }
-          command:
-            - bash
-            - -c
-            - |
-              set -e
-              # core-site.xml 直接用 chart 里那一份（app/s3-config.yaml），不在这里另抄
-              # 一份 endpoint/bucket —— s3a 的地址有两处来源，改一处漏一处的表现是
-              # "批处理能读、这个 pod 读不到"，且两边配置看起来都对。
-              # ConfigMap 只读，且凭据是占位符，所以 sed 到 /tmp 再给 hadoop CLI 用。
-              mkdir -p /tmp/s3cli
-              sed -e "s|__S3_ACCESS_KEY__|${S3_ACCESS_KEY}|g" \
-                  -e "s|__S3_SECRET_KEY__|${S3_SECRET_KEY}|g" \
-                  /s3conf-ro/core-site.xml > /tmp/s3cli/core-site.xml
-
-              # 取包顺序：先 S3，失败再回退内网 Nexus。两个方向都实测失败过 ——
-              # 部分节点到不了 Nexus（curl: (7) No route to host），另一些节点上
-              # hadoop CLI 读 S3 正常而 curl 到 Nexus 正常。两处都写才是幂等的。
-              NEXUS=http://mirrors.bbt.sspu.edu.cn/repository/maven-public
-              export HADOOP_CLASSPATH=/opt/hadoop/share/hadoop/tools/lib/*
-              hadoop --config /tmp/s3cli fs -copyToLocal -f \
-                s3a://{{ .Values.storage.s3.bucket }}/jars/hadoop-aws-3.3.4.jar /opt/sparkjars/ \
-                || curl -fsSkL -o /opt/sparkjars/hadoop-aws-3.3.4.jar \
-                   "$NEXUS/org/apache/hadoop/hadoop-aws/3.3.4/hadoop-aws-3.3.4.jar"
-              hadoop --config /tmp/s3cli fs -copyToLocal -f \
-                s3a://{{ .Values.storage.s3.bucket }}/jars/aws-java-sdk-bundle-1.12.262.jar /opt/sparkjars/ \
-                || curl -fsSkL -o /opt/sparkjars/aws-java-sdk-bundle-1.12.262.jar \
-                   "$NEXUS/com/amazonaws/aws-java-sdk-bundle/1.12.262/aws-java-sdk-bundle-1.12.262.jar"
-              chmod 0644 /opt/sparkjars/*.jar
-              ls -l /opt/sparkjars
-          volumeMounts:
-            - name: sparkjars
-              mountPath: /opt/sparkjars
-            - name: s3conf-ro
-              mountPath: /s3conf-ro
       containers:
         - name: spark-thrift
           image: {{ .Values.image.spark }}
@@ -190,11 +131,10 @@ spec:
             - -c
             - |
               set -e
-              # ConfigMap 是只读挂载，而我们要 sed 掉凭据占位符 —— 先拷到可写目录。
+              # ConfigMap 是只读挂载，而 start-thriftserver.sh 想在 conf 目录里写东西，
+              # 所以先拷到可写目录。
               mkdir -p /tmp/spark-conf
-              sed -e "s|__S3_ACCESS_KEY__|${S3_ACCESS_KEY}|g" \
-                  -e "s|__S3_SECRET_KEY__|${S3_SECRET_KEY}|g" \
-                  /opt/spark-conf-ro/spark-defaults.conf > /tmp/spark-conf/spark-defaults.conf
+              cp /opt/spark-conf-ro/spark-defaults.conf /tmp/spark-conf/spark-defaults.conf
               # SPARK_CONF_DIR 让 start-thriftserver.sh 用拷出来的那份，
               # 而不是镜像自带的 $SPARK_HOME/conf。
               export SPARK_CONF_DIR=/tmp/spark-conf
@@ -217,16 +157,12 @@ spec:
             # Spark UI + Prometheus 端点（上面的抓取注解指向它）。
             - containerPort: 4040
               name: ui
-          env:
-            - name: S3_ACCESS_KEY
-              valueFrom: { secretKeyRef: { name: db-course-secrets, key: s3-access-key } }
-            - name: S3_SECRET_KEY
-              valueFrom: { secretKeyRef: { name: db-course-secrets, key: s3-secret-key } }
           volumeMounts:
             - name: spark-conf-ro
               mountPath: /opt/spark-conf-ro
-            - name: sparkjars
-              mountPath: /opt/sparkjars
+            # 数仓本体 —— 表 LOCATION 是 file:///warehouse/...，这个 pod 必须挂在同一路径。
+            - name: warehouse
+              mountPath: {{ .Values.storage.warehouse.mountPath }}
           resources:
             # requests/limits 的比值受 namespace LimitRange 约束（memory ≤ 4、cpu ≤ 16）：
             # 2Gi/6Gi = 3、1/4 = 4，都在范围内。写成 1Gi/6Gi 的话 pod 根本创建不出来，
@@ -259,14 +195,7 @@ spec:
         - name: spark-conf-ro
           configMap:
             name: spark-thrift-conf
-        # init 容器用的 core-site.xml（chart 里唯一一份 s3a 客户端配置）。
-        # 主容器不挂它：Spark 侧走 spark-defaults.conf 的 spark.hadoop.*，
-        # 那是批处理那条腿在本集群真正验证过的形式（见下面的注释）。
-        - name: s3conf-ro
-          configMap:
-            name: {{ include "db-course.release" . }}-s3-config
-        # emptyDir 而不是 PVC：两个 jar 是纯粹的启动依赖（共 280MB），
-        # 沿用"每个 pod 自己拉"的模式 —— 落到 PVC 上就要处理"谁负责更新它"。
-        - name: sparkjars
-          emptyDir: {}
+        - name: warehouse
+          persistentVolumeClaim:
+            claimName: {{ .Values.storage.warehouse.claim }}
 {{- end }}

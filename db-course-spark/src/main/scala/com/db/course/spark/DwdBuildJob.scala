@@ -505,8 +505,8 @@ object DwdBuildJob {
     // __ev_dedup ∪ __ev_derived：两者 event_id 空间不相交（派生事件都带 login:/order: 前缀，
     // 实时腿的 order 事件已在上面丢掉），所以这里**不需要**再做一次全量去重。
     // 写之前先按 dt 重分区（原因见 SparkSupport.insertOverwritePartitioned）：
-    // 不重分区时，每个 task 会为它碰到的每个 dt 各开一个文件，commit 阶段就要对
-    // 200×30 个小文件逐个 copy/delete —— rustfs 网关上按小时计。
+    // 不重分区时，每个 task 会为它碰到的每个 dt 各开一个文件 —— 200 个 task × 30 天
+    // 就是几千个小文件，下游每张表读它都要为调度付一次代价。
     s.sql(s"""
       INSERT OVERWRITE TABLE ${c.t("dwd_event")} PARTITION (dt)
       SELECT /*+ REPARTITION(${SparkSupport.WRITE_PARTITIONS}, dt) */ * FROM (

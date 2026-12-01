@@ -25,15 +25,17 @@ import java.util.Properties;
  *
  * 链路：Kafka track-raw → 解析 → HBase id-mapping 富化 → 六个出口
  *   1. Kafka track-clean —— 富化后的 JSON，给下游消费者
- *   2. s3a Parquet（ods.track_stream）—— 实时腿的落库，DWD 会和批腿 union 去重
+ *   2. Parquet（ods.track_stream）—— 实时腿的落库，DWD 会和批腿 union 去重
  *   3. Redis 计数器 —— 小时级在线量（HyperLogLog）
  *   4. MySQL 实时日统计 —— t_rt_event_stats_daily
  *   5. MySQL 实时小时统计 —— t_rt_event_stats_hourly
  *   6. MySQL 分钟级在线设备 —— t_rt_online_devices（窗口内精确去重）
  *
- * 存储基座是 S3A 不是 HDFS：集群的外部 HDFS 已下线，所有 warehouse 路径都是
- * s3a://<bucket>/warehouse/...（见 deploy/helm/db-course/values.yaml 的 storage 一节）。
- * 从算子代码看不出区别 —— Flink 的 FileSystem 抽象把两者抹平了。
+ * 存储基座是 NFS 共享盘（file:///warehouse/...），与批腿同源：ods.track_stream
+ * 就是数仓里的一张外表，LOCATION 指向那份共享盘。检查点/保存点仍走对象存储 ——
+ * 那是作业自身的运行状态，不是数仓的数据（见 deploy/k8s/infra/flink-deploy.yaml
+ * 的 flink-conf.yaml）。JM/TM 都必须把那个卷挂在 /warehouse，否则 sink 会安静地
+ * 写进容器本地盘。
  */
 public class TrackEventEtlJob {
 
@@ -122,7 +124,7 @@ public class TrackEventEtlJob {
                 .name("Kafka Sink")
                 .uid("kafka-sink");
 
-        // === Sink 2: s3a Parquet → ods.track_stream（Hive 外表）===
+        // === Sink 2: Parquet → ods.track_stream（Hive 外表）===
         //
         // 为什么用 forReflectRecord(Class) 而不是 forGenericRecord(Schema)：
         //   历史坑 —— GenericRecord 在 Flink 里没有 TypeInformation，会退化成 Kryo
@@ -139,8 +141,12 @@ public class TrackEventEtlJob {
         //
         // 文件只在 checkpoint 完成时才 finalize 可见（bulk sink 的固有语义），
         // 所以刚起作业的头两分钟目录里看不到东西 —— 那是正常的，不是没写。
+        //
+        // 路径是本机路径：数仓在 NFS 共享盘上，JM/TM 都把它挂在 /warehouse。
+        // 与批腿、Spark Thrift Server 一致，最终以表 LOCATION 为准
+        // （file:///warehouse/ods/track_stream，见 config/hive-ddl.sql）。
         String outputPath = params.get("output-path",
-                "s3a://db-course/warehouse/ods/track_stream");
+                "file:///warehouse/ods/track_stream");
 
         StreamingFileSink<TrackEventRow> odsSink = StreamingFileSink
                 .forBulkFormat(new Path(outputPath), ParquetAvroWriters.forReflectRecord(TrackEventRow.class))
@@ -151,7 +157,7 @@ public class TrackEventEtlJob {
                 .name("To ODS Row")
                 .uid("to-ods-row")
                 .addSink(odsSink)
-                .name("S3 Parquet Sink (ods.track_stream)")
+                .name("Parquet Sink (ods.track_stream)")
                 .uid("ods-parquet-sink");
 
         // === Sink 3: Redis counters ===

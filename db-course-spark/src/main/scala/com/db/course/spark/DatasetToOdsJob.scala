@@ -13,23 +13,22 @@ import org.apache.spark.sql.functions._
 /**
  * 批腿的起点：把数据集（PVC 上只读的 parquet）装进 ODS。
  *
- *   读  file:///data/parquet/<table>            （8,629 个小 parquet，zstd）
- *   写  s3a://db-course/warehouse/ods/<table>   （ORC，events 按 dt 分区）
+ *   读  file:///data/parquet/<table>      （8,629 个小 parquet，zstd）
+ *   写  file:///warehouse/ods/<table>     （ORC，events 按 dt 分区）
  *
  * 这个作业存在的唯一理由：**小文件**。
  *   数据集的 events 是 365 天 × 23 个分片 = 8,395 个文件，平均每个 5.7 MB。
- *   直接拿它当数仓的表用，每次查询都要开几万个 task，光调度开销就压死后端；
- *   而且集群的 S3 网关在小文件 PUT 上是瓶颈（≈1.5 文件/秒，且对象越多越慢）。
+ *   直接拿它当数仓的表用，每次查询都要开几万个 task，光调度开销就压死后端。
  *   重写成 ~256 MB 的大文件之后，文件数是**两个数量级**的下降，下游每一层都受益。
  *
- * 三件事必须一起做对，缺一个就会慢到跑不完：
+ * 两件事必须一起做对，缺一个就会慢到跑不完：
  *   1. 输出文件数按源数据字节数算，不是拍脑袋定的（见 planPartitions）
  *   2. events 按 dt 重分区 ⇒ 每个 dt 恰好 1 个文件（不是"一天一个 task 各写一份"）
- *   3. S3 上用 magic committer + 关掉 multiobject delete
- *      （NFS 后端的 S3 网关上，默认 committer 的逐文件 rename 是纯 copy+delete，
- *       实测 245s → 45s；而 overwrite 时的批量删除会挂在 multi-object delete 上）
- *      例外：**分区表**（只有 events）在写的时候临时退回经典 FileOutputCommitter ——
- *      magic 属于 PathOutputCommitter 系，Spark 不允许它做动态分区覆盖（见 writeTable）。
+ *
+ * 数仓是本机路径（file:///warehouse），所以这一层不再有任何提交器配置：
+ *   `_temporary` 落在表目录里，job 提交时 rename 到表根 —— POSIX 文件系统上这一步
+ *   就是改名，不需要 S3A 的 magic / directory committer，也不需要为它们往顺序里
+ *   注入 /s3jars。
  *
  * 对账：装完逐表 count(*) 必须等于 manifest.json 里 tables.<t>.rows，九张表都要过。
  *   这是这个作业唯一能自证"没装丢、没装重"的手段 —— 数据集本身有 0.3% 的事件是
@@ -43,8 +42,8 @@ import org.apache.spark.sql.functions._
  *   只装一段事件： … --tables events --dt-from 2026-11-01 --dt-to 2026-11-25
  *   只看计划不写： … --dry-run
  *
- * `--dataset-root` 写本地目录就行（`/data`），不带 scheme 的会被补成 `file://`：
- * 集群的默认 FS 是 s3a，裸路径会指到 S3 上的同名目录（见 withLocalScheme）。
+ * `--dataset-root` 写本地目录就行（`/data`），不带 scheme 的会被补成 `file://`
+ * （见 withLocalScheme）。
  */
 object DatasetToOdsJob {
 
@@ -97,19 +96,9 @@ object DatasetToOdsJob {
       .config("hive.exec.dynamic.partition.mode", "nonstrict")
       // 只覆盖本次写到的分区：单日补数不会把另外 364 天抹掉。
       .config("spark.sql.sources.partitionOverwriteMode", "dynamic")
-      // ORC 外表走 datasource 写入路径（Spark 默认就是 true，这里写明，
-      // 因为它一旦为 false 就退回 Hive 的 committer，下面那套 S3A committer 全部失效）。
+      // ORC 外表走 datasource 写入路径（Spark 默认就是 true，这里写明 ——
+      // 为 false 时会退回 Hive 的写入路径，文件命名与分区覆盖语义都跟着变）。
       .config("spark.sql.hive.convertMetastoreOrc", "true")
-      // ---- S3A 提交：magic committer ----
-      .config("spark.hadoop.fs.s3a.committer.name", "magic")
-      .config("spark.hadoop.fs.s3a.committer.magic.enabled", "true")
-      .config("spark.sql.sources.commitProtocolClass",
-              "org.apache.spark.internal.io.cloud.PathOutputCommitProtocol")
-      .config("spark.hadoop.mapreduce.outputcommitter.factory.scheme.s3a",
-              "org.apache.hadoop.fs.s3a.commit.S3ACommitterFactory")
-      // 这台 S3 网关后面是 NFS，multi-object delete 会让大目录的 overwrite 卡住
-      // （删 8,000 个对象时挂起）。逐个删慢但会完成。
-      .config("spark.hadoop.fs.s3a.multiobjectdelete.enable", "false")
       .getOrCreate()
 
     val results = scala.collection.mutable.ArrayBuffer.empty[TableResult]
@@ -118,13 +107,13 @@ object DatasetToOdsJob {
         val srcPath = s"$datasetRoot/$parquetSubdir/$t"
         val target  = s"$odsDb.$t"
 
-        // 路径必须带 scheme，且这里**救不了**：cluster 的 driver 配置里
-        // spark.hadoop.fs.defaultFS=s3a://db-course（见 spark-stage-job.yaml.tmpl 的
-        // spark-submit），而 Hadoop 对不带 scheme 的路径一律按默认 FS 解析
-        //   ⇒ new Path("/data/parquet/users") 会变成 s3a://db-course/data/parquet/users，
-        //     exists() 永远 false，报"源目录不存在（PVC 挂上了吗？）" —— 而 PVC 其实
-        //     挂得好好的，人去查挂载只会白查一轮。所以 --dataset-root 在 main 里
-        //     就被 withLocalScheme 补成 file://（见那里的注释）。
+        // 路径必须带 scheme，且这里**救不了**：Hadoop 对不带 scheme 的路径一律按
+        // driver 的 fs.defaultFS 解析，而那是提交时给的（集群里现在是 file:///，
+        // 见 spark-stage-job.yaml.tmpl 的 spark-submit）。运行在别的默认 FS 的环境
+        // 上时，new Path("/data/parquet/users") 会指到那个 FS 的同名目录上，
+        // exists() 永远 false，报"源目录不存在（PVC 挂上了吗？）" —— 而 PVC 其实
+        // 挂得好好的，人去查挂载只会白查一轮。所以 --dataset-root 在 main 里
+        // 就被 withLocalScheme 补成 file://（见那里的注释）。
         val srcFs = new Path(srcPath).getFileSystem(spark.sparkContext.hadoopConfiguration)
         if (!srcFs.exists(new Path(srcPath))) {
           throw new IllegalArgumentException(s"源目录不存在: $srcPath（PVC 挂上了吗？）")
@@ -253,35 +242,15 @@ object DatasetToOdsJob {
 
     reshaped.createOrReplaceTempView("__ods_source")
 
-    // 分区表必须临时关掉 magic committer —— 这是 Spark 的硬限制，不是配置没调对：
-    //   spark.sql.sources.partitionOverwriteMode=dynamic 时，Spark 在执行 INSERT 前会
-    //   检查 committer 能不能"只覆盖有数据的那些分区"，而 PathOutputCommitter 系的
-    //   committer（magic / directory）不实现这个语义，直接抛
-    //     IOException: PathOutputCommitter does not support dynamicPartitionOverwrite
-    //   （实测撞在 ods.events 上，前面 8 张非分区表全部正常 —— 所以问题只在分区表）。
-    // → 分区表退回经典 FileOutputCommitter（Spark 默认的 SQLHadoopMapReduceCommitProtocol），
-    //   它支持动态覆盖。代价是提交阶段逐文件 rename = S3 上 copy+delete（非原子、更慢），
-    //   但 events 一个 dt 一个文件、30 天窗口才 30 个文件，可以接受；而"补一天的数据
-    //   不抹掉其余 364 天"是动态覆盖给的**语义**，不能为了提交速度丢掉。
-    // 非分区表（前面的 8 张，都是整表重写）继续用 magic。
-    val partitioned = partCols.nonEmpty
-    if (partitioned) {
-      spark.conf.set("spark.sql.sources.commitProtocolClass",
-        "org.apache.spark.sql.execution.datasources.SQLHadoopMapReduceCommitProtocol")
-      // 双保险：即使有哪条路径还会去问 S3ACommitterFactory，也别让它挑到 magic。
-      spark.sparkContext.hadoopConfiguration.set("fs.s3a.committer.name", "file")
-    }
-    try {
-      // INSERT 是**命令**，spark.sql() 调用时就已经执行完（不是惰性的 DataFrame），
-      // 所以这里不需要（也不能）从返回值里取行数 —— 行数由调用方 count 目标表来对账。
-      spark.sql(s"INSERT OVERWRITE TABLE $target $partitionClause SELECT $selectList FROM __ods_source")
-    } finally {
-      if (partitioned) {
-        spark.conf.set("spark.sql.sources.commitProtocolClass",
-          "org.apache.spark.internal.io.cloud.PathOutputCommitProtocol")
-        spark.sparkContext.hadoopConfiguration.set("fs.s3a.committer.name", "magic")
-      }
-    }
+    // INSERT 是**命令**，spark.sql() 调用时就已经执行完（不是惰性的 DataFrame），
+    // 所以这里不需要（也不能）从返回值里取行数 —— 行数由调用方 count 目标表来对账。
+    //
+    // 分区表（events）与非分区表走的是同一个默认提交器（Spark 的
+    // SQLHadoopMapReduceCommitProtocol + FileOutputCommitter），因为目标在本机
+    // 文件系统上，动态分区覆盖（spark.sql.sources.partitionOverwriteMode=dynamic）
+    // 和它天然相容：只删本次写到的分区、其余 364 天不动，而这正是"补一天的数据
+    // 不抹掉其它天"要的语义。
+    spark.sql(s"INSERT OVERWRITE TABLE $target $partitionClause SELECT $selectList FROM __ods_source")
     ()
   }
 
@@ -302,12 +271,12 @@ object DatasetToOdsJob {
   /**
    * 给本地路径补 `file://`。
    *
-   * driver 的 `fs.defaultFS` 是 `s3a://db-course`，Hadoop 对**不带 scheme**的路径
-   * 一律按默认 FS 解析 —— `/data/parquet/users` 会变成
-   * `s3a://db-course/data/parquet/users`。只补 `--dataset-root` 一处就够了：源目录、
-   * 默认 manifest 路径都是从它拼出来的。
+   * 数据集在**只读挂进来的 PVC** 上，永远是本机路径；补这一下是为了不依赖 driver 的
+   * `fs.defaultFS`：`/data/parquet/users` 在这种写法下会变成 `file:///data/parquet/users`，
+   * 换到别的默认 FS 的环境上（本地 docker-compose 的 HDFS 之类）也还是同一份数据。
+   * 只补 `--dataset-root` 一处就够了：源目录、默认 manifest 路径都是从它拼出来的。
    *
-   * 带 scheme 的照样放行（`file:///data`、`s3a://…` 都能直接用）。
+   * 带 scheme 的照样放行（`file:///data`、`hdfs://…` 都能直接用）。
    */
   private def withLocalScheme(p: String): String =
     if (p.contains("://")) p else "file://" + p

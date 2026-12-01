@@ -1,9 +1,19 @@
 {{- if .Values.app.enabled }}
 # Hive 侧初始化：等 metastore 起来后，跑一遍 config/hive-ddl.sql
-# （建 ods/dwd/dws/ads 四个库 + 各层表）。DDL 里的 LOCATION 是 hdfs:///warehouse/...，
-# 这里按存储基座替换成 s3a://<bucket>/warehouse/...。
-# 注意：DDL 由 hive 镜像执行（镜像自带 hadoop-aws/aws-java-sdk-bundle）；
-#       Spark 镜像没有这两支 jar，不能用 spark-sql 建 S3 上的表。
+# （建 ods/dwd/dws/ads 四个库 + 各层表）。
+#
+# DDL 里写的是 `hdfs:///warehouse/...` 这种**占位形状**，不是最终地址 ——
+# 这里按 chart 的 storage.warehouse.uri 把它替换成真正的基座（集群里是 file:///warehouse，
+# 即 NFS 共享盘）。之所以绕这一道、而不是在 DDL 里直接写 file:///：
+# DDL 是"描述表长什么样"的文档，同一份也要能在本地 docker-compose（HDFS）上跑：
+# hdfs:///path 会落到 fs.defaultFS 指向的 namenode，而 file:///path 在那边没有意义。
+#
+# 库的 LOCATION 不在这里定：DDL 的 CREATE DATABASE 不带 LOCATION，
+# 由下面 --hiveconf hive.metastore.warehouse.dir 决定（客户端算好 DBS.DB_LOCATION_URI
+# 再 thrift 发出去）。所以这一行是**真在管位置**的，不是摆设。
+#
+# 注意：DDL 由 **hive 镜像**执行 —— 只有它带 Hive CLI 与 metastore 配置，也挂了数仓卷。
+#   （这里其实只描述本机路径，不碰对象存储，所以也不再需要 core-site.xml。）
 apiVersion: batch/v1
 kind: Job
 metadata:
@@ -21,25 +31,13 @@ spec:
       containers:
         - name: hive-init
           image: {{ .Values.image.hive }}
-          env:
-            - name: S3_ACCESS_KEY
-              valueFrom:
-                secretKeyRef: {name: db-course-secrets, key: s3-access-key}
-            - name: S3_SECRET_KEY
-              valueFrom:
-                secretKeyRef: {name: db-course-secrets, key: s3-secret-key}
           command: ["/bin/bash", "-c"]
           args:
             - |
               set -e
               mkdir -p /tmp/conf
-              sed -e "s/__S3_ACCESS_KEY__/${S3_ACCESS_KEY}/g" \
-                  -e "s/__S3_SECRET_KEY__/${S3_SECRET_KEY}/g" \
-                  /s3-config/core-site.xml > /tmp/conf/core-site.xml
               sed "s|hdfs:///warehouse|{{ include "db-course.warehouseRoot" . }}|g" \
                   /schema/hive-ddl.sql > /tmp/conf/hive-ddl.sql
-              export HADOOP_CONF_DIR=/tmp/conf
-              export HADOOP_CLASSPATH=/opt/hadoop/share/hadoop/tools/lib/*
               echo "=== waiting for hive-metastore ==="
               for i in $(seq 1 60); do
                 (echo > /dev/tcp/hive-metastore-svc/9083) 2>/dev/null && break
@@ -54,20 +52,24 @@ spec:
               # 这里只跑 DDL，用 mr 即可。
               /opt/hive/bin/hive --skiphadoopversion --skiphbasecp \
                 --hiveconf hive.execution.engine=mr \
+                --hiveconf fs.permissions.umask-mode=000 \
                 --hiveconf hive.metastore.uris=thrift://hive-metastore-svc:9083 \
                 --hiveconf hive.metastore.warehouse.dir={{ include "db-course.warehouseRoot" . }}/hive-warehouse \
                 -f /tmp/conf/hive-ddl.sql
               echo "Hive databases/tables ensured"
           volumeMounts:
-            - name: s3-config
-              mountPath: /s3-config
             - name: hive-schema
               mountPath: /schema
+            # 数仓本体。CREATEd 的 LOCATION 是"本机路径"，这个 pod 未必真的动它
+            # （mkdirst 大多是 metastore 那边做的），但挂上以后"路径通不通"在这里
+            # 就能一眼看出来 —— 表建完却没人能读写，排查代价比多挂一个卷高得多。
+            - name: warehouse
+              mountPath: {{ .Values.storage.warehouse.mountPath }}
       volumes:
-        - name: s3-config
-          configMap:
-            name: {{ include "db-course.release" . }}-s3-config
         - name: hive-schema
           configMap:
             name: {{ include "db-course.release" . }}-hive-schema
+        - name: warehouse
+          persistentVolumeClaim:
+            claimName: {{ .Values.storage.warehouse.claim }}
 {{- end }}

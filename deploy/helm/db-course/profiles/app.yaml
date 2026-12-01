@@ -8,7 +8,8 @@ app:
   mysql:          {enabled: true}
   redis:          {enabled: true}
   hiveMetastore:  {enabled: true}
-  # flink: 不部署集群；作业走 Flink Operator 的 FlinkDeployment CR
+  # flink: chart 不部署 Flink 集群；实时作业由 deploy/k8s/flink/flink-track-etl.yaml
+  # 提交到常驻 session 集群（deploy/k8s/infra/flink-deploy.yaml）。
   # Neo4j / MongoDB 已随人群包与广告业务一起移除（见 docs/architecture/data-flow.md）
   # ---- 应用 ----
   analyticsApi:       {enabled: true}

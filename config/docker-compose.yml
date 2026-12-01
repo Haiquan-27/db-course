@@ -3,9 +3,9 @@
 #
 # 这是**本地跑**的那套（真集群用 deploy/helm/db-course）。两份的差异只在存储基座：
 #   本地  → hdfs://namenode:9000（下面这两个容器）
-#   集群  → s3a://db-course/warehouse（集群里**没有** HDFS，见 values.yaml 注释）
+#   集群  → file:///warehouse（NFS 共享卷，见 values.yaml 的 storage 一节）
 # 上层（Hive 外表 / Spark warehouse 路径）是同一个 hadoop FileSystem 接口，
-# 所以换的只是 core-site.xml。
+# 所以换的只是 core-site.xml —— Hive DDL 也只用改那一处前缀替换（见 hive-init hook）。
 #
 # 组件：MySQL / Redis / ZooKeeper / Kafka / HDFS(NN+DN) / Hive Metastore / HBase / Flume
 # Neo4j 与 MongoDB 已随人群包/广告业务删除。
