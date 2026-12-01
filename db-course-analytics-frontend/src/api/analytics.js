@@ -14,7 +14,7 @@ import request from './request'
 export const getOverview = (params) => request.get('/analytics/overview', { params })
 /** 首页：最新一天（T+1）+ 实时层当前状态。 */
 export const getOverviewHome = () => request.get('/analytics/overview/home')
-/** 分钟级在线设备数（HLL 估计值）。刻意不缓存，每次都是新的。 */
+/** 分钟级在线设备数（Flink 分钟窗口精确去重）。刻意不缓存，每次都是新的。 */
 export const getOnlineDevices = () => request.get('/analytics/overview/online')
 
 // ===================== 事件分析 =====================

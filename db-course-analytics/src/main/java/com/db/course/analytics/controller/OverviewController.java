@@ -50,10 +50,10 @@ public class OverviewController {
     }
 
     /**
-     * 在线设备曲线的分钟点（Flink → Redis HyperLogLog → MySQL）。
+     * 在线设备曲线的分钟点（Flink 分钟窗口精确去重 → MySQL t_rt_online_devices）。
      *
      * <p>不缓存：这是页面上唯一一个"正在变"的数字，缓存它等于把它变成"几分钟前的数字"。
-     * 它是 HLL 的估计值（误差约 0.81%），所以只该看形状不该看精确值。
+     * 每个点是一个事件分钟内的去重设备数，是精确值；它是设备口径不是人（匿名会话也有 device_id）。
      */
     @GetMapping("/online")
     public ApiResponse<List<OnlineDevicePoint>> online() {

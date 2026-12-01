@@ -22,7 +22,7 @@ import java.util.concurrent.atomic.AtomicLong;
  * - analytics_query_duration_seconds: Timer for every analytics query (tags: source, operation)
  * - analytics_query_total: Counter per (source, operation, outcome)
  * - analytics_cache_hit_ratio: Derived gauge for the Redis cache in front of the ADS tables
- * - analytics_online_devices: Gauge for real-time online devices from the Redis HyperLogLog
+ * - analytics_online_devices: Gauge for real-time online devices (latest minute, exact dedup from MySQL)
  */
 @Slf4j
 @Component
@@ -103,7 +103,7 @@ public class AnalyticsMetrics {
 
     // ---------- Real-time gauge (written by the Flink leg) ----------
 
-    /** Update the online-device gauge from the Redis HyperLogLog estimate. */
+    /** Update the online-device gauge from the latest minute point (Flink 分钟窗口精确去重). */
     public void setOnlineDevices(long count) {
         onlineDevicesGauge.set(count);
     }
