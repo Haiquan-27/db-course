@@ -271,9 +271,15 @@ upload-jars-to-s3:
       echo "=== s3://db-course/jars/ ==="
       aws --endpoint-url "$ENDPOINT" s3 ls s3://db-course/jars/
   rules:
+    # 这几条必须**覆盖 backend-build 的 rules**：本 job `needs: backend-build`，而被 needs 的
+    # job 不在流水线里时，GitLab 不是让这个 job 消失，而是判**整条流水线** YAML 无效
+    # （"无法运行流水线: 'upload-jars-to-s3' job needs 'backend-build' job, but
+    #  'backend-build' does not exist in the pipeline"）。原来那条
+    # `if: $CI_PIPELINE_SOURCE == "push"` 会让它在普通分支上也出现，于是任何分支 push
+    # 都跑不起流水线 —— 分支上根本轮不到 build 就先挂了。
     - if: $CI_COMMIT_BRANCH == "master"
       when: on_success
-    - if: $CI_PIPELINE_SOURCE == "push"
+    - if: $CI_COMMIT_BRANCH == "fix/remaining-issues"
       when: manual
   allow_failure: true
   timeout: 10m
