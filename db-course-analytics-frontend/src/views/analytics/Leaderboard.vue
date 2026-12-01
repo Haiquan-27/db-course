@@ -91,19 +91,26 @@
             @cell-mouse-enter="(row) => (hoverRank = Number(row.rank))"
             @cell-mouse-leave="() => (hoverRank = null)"
           >
-            <el-table-column label="名次" width="72" align="center" prop="rank" sortable>
+            <!--
+              四列的宽度之和必须塞进卡片内容区。lg=10 那一列在 1440 宽下量到 ~435px，
+              原来 72+86+150+140=448 超出 13px：最后一列的"元"被裁掉，而外层是
+              overflow-x: hidden，横向滚动条不出现（scrollLeft 设了也是 0）——
+              被裁的内容不是"要滚一下"，是永远看不见。现在是 64+76+140+132=412。
+              改宽度时把四个数加起来再比一次 435。
+            -->
+            <el-table-column label="名次" width="64" align="center" prop="rank" sortable>
               <template #default="{ row }">
                 <span class="rank-badge" :class="rankClass(row.rank)">{{ row.rank }}</span>
               </template>
             </el-table-column>
-            <el-table-column label="变化" width="86" align="center" prop="rankDelta" sortable>
+            <el-table-column label="变化" width="76" align="center" prop="rankDelta" sortable>
               <template #default="{ row }">
                 <!-- rankDeltaText 本身已经带 ↑/↓，再放一个图标会变成 "↑ ↑34"。 -->
                 <span class="delta" :class="deltaClass(row)">{{ rankDeltaText(row.rankDelta) }}</span>
               </template>
             </el-table-column>
-            <el-table-column prop="dimName" label="维度项" min-width="150" show-overflow-tooltip sortable />
-            <el-table-column prop="metricValue" label="指标值" width="140" align="right" sortable>
+            <el-table-column prop="dimName" label="维度项" min-width="140" show-overflow-tooltip sortable />
+            <el-table-column prop="metricValue" label="指标值" width="132" align="right" sortable>
               <template #default="{ row }">
                 {{ plainNumber(row.metricValue, metricDigits) }}
                 <span class="unit">{{ row.metricUnit || boardMeta?.metricUnit || '' }}</span>
