@@ -177,6 +177,7 @@ helm upgrade --install db-course deploy/helm/db-course -n advisor-bbt \
 | 项 | 值 |
 |---|---|
 | PVC / 挂载点 | `warehouse-nfs` → `/warehouse`（`values.yaml` 的 `storage.warehouse`） |
+| 声明位置 | `deploy/k8s/warehouse-pvc.yaml`（chart 只引用，不创建）；PV 的 `reclaimPolicy` 手动改成 `Retain` |
 | 数仓根 | `file:///warehouse`（`ConfigMap` 的 `warehouse-root`） |
 | 表目录 | `file:///warehouse/{ods,dwd,dws,ads}` |
 | Hive 库目录 | `file:///warehouse/hive-warehouse` |

@@ -121,7 +121,7 @@ db-course-flink/               Streaming ETL (Java) — Kafka→enrich→Parquet
 db-course-analytics-frontend/  Vue 3 frontend (Vite, :5174), 7 analytics pages
 config/                        docker-compose + middleware init (hive-ddl.sql, flume-track.conf, hbase-create.txt, kafka-setup.sh)
 deploy/helm/                   Helm chart (primary deploy path) + deploy-infra.sh
-deploy/k8s/                    Spark job base (spark-stage-job.yaml.tmpl), Flink submit YAML, monitoring/, openresty
+deploy/k8s/                    Spark job base (spark-stage-job.yaml.tmpl), Flink submit YAML, monitoring/, nginx-strategy
 scripts/jobs/                  run-all.sh / run-stage.sh — the only batch entry points
 scripts/dataset-replayer/      Node.js replayer (zero npm deps)
 docs/                          MkDocs source
@@ -217,9 +217,10 @@ services address each other by short name: `mysql-svc`, `redis-svc`, `kafka-svc`
   explicitly leaves `app.replayer` and `app.sparkThrift` **off**.
 - External entry point: nginx ingress, host `test2.bbt.sspu.edu.cn` (`ingress.analyticsHost`).
 - `deploy/k8s/` is residual, not covered by the chart: `spark/spark-batch-common.yaml`,
-  `spark/spark-stage-job.yaml.tmpl`, `flink/flink-track-etl*.yaml`, `monitoring/`, `openresty/`,
-  `infra/` (Flink image build), `student/student-rbac.yaml`, `offline-dataset-pvc.yaml`,
-  `dataset-kaggle-upload.yaml`.
+  `spark/spark-stage-job.yaml.tmpl`, `flink/flink-track-etl*.yaml`, `monitoring/`, `nginx-strategy/`,
+  `infra/` (Flink image build), `student/student-rbac.yaml`, `warehouse-pvc.yaml` (the NFS volume
+  the chart's `storage.warehouse.claim` points at — the chart references it but does not create it),
+  `offline-dataset-pvc.yaml`, `dataset-kaggle-upload.yaml`.
 - Prometheus/Grafana are cluster-level, not deployed by the chart. Chart pods carry
   `prometheus.io/scrape` / `port` / `path` annotations for auto-discovery.
 - Kubeconfig files: `student.yaml`, `teacher.yaml` (gitignored).

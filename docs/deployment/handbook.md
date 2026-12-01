@@ -97,6 +97,15 @@ file:///warehouse
 - **挂载点必须处处一致**：`file:///...` 是本机路径，没有网关可以兜底 —— 卷忘了挂不会报错，
   只会看到空目录。表现最隐蔽的是 Spark Thrift Server：表都在、查询也返回，每张表都是空的。
   所以 `values.yaml` 的 `storage` 一节把这条写在最前面，`storage-init` hook 也是最早的报警点。
+- **卷本身由 `deploy/k8s/warehouse-pvc.yaml` 声明**（chart 只引用 `storage.warehouse.claim`，
+  不创建它）；这块 SC 默认 `reclaimPolicy: Delete`，所以 apply 之后要把 PV 改成 `Retain` ——
+  否则一次误删 PVC 就是整个数仓连同 30 天分区一起没，只能重跑七个 stage 从数据集重建。
+
+  ```bash
+  kubectl apply -f deploy/k8s/warehouse-pvc.yaml
+  kubectl patch pv "$(kubectl get pvc warehouse-nfs -n advisor-bbt -o jsonpath='{.spec.volumeName}')" \
+    -p '{"spec":{"persistentVolumeReclaimPolicy":"Retain"}}'
+  ```
 - **写数仓的进程一律 `fs.permissions.umask-mode=000`**：这块盘上 hive 镜像（uid 1000）、
   spark 镜像（`gosu` 之后 uid 185）、Flink（root）三种身份都会建目录，而 NFS 不做 uid 映射。
   新建目录 777，建库建表那一侧再补一次 `chmod 0777`。

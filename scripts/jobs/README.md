@@ -20,7 +20,9 @@ bash scripts/jobs/run-stage.sh ads-to-mysql --dry-run             # 只看会写
 bash scripts/jobs/run-stage.sh dws-build --no-wait                # 提交就走
 ```
 
-前置：`kubectl apply -f deploy/k8s/spark/spark-batch-common.yaml`（ServiceAccount/RBAC、
+前置：`kubectl apply -f deploy/k8s/warehouse-pvc.yaml`（数仓那块 NFS 卷 —— 全链路都按
+`file:///warehouse` 这个**本机路径**找它，卷不在时作业不报错、只是每张表都空），再
+`kubectl apply -f deploy/k8s/spark/spark-batch-common.yaml`（ServiceAccount/RBAC、
 executor pod 模板、取产物用的 S3 连接配置、driver 包装脚本）。数仓那个 PVC 不在这里 ——
 它在每个 stage 的 pod spec 里（driver 侧）与模板的 `WAREHOUSE_ARGS` 里（executor 侧）。
 
