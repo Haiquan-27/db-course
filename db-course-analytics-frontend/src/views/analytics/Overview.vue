@@ -65,7 +65,7 @@
           <div class="path-item">
             <el-tag size="small" type="success" effect="plain">预聚合</el-tag>
             <div>
-              <div class="path-title">与本页所有图表</div>
+              <div class="path-title">T+1 图表（指标卡、日趋势）</div>
               <div class="path-desc">
                 Spark 批处理把指标提前聚合进 <code>ads_*</code> 表（MySQL），
                 查询只是按主键取一段行；前面还有 Redis 缓存。

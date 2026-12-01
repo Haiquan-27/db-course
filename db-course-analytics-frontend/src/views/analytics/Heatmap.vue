@@ -28,7 +28,7 @@
         >
           <template #footer>
             <div class="footnote">
-              越亮 = 点击数越多。<code>dt</code> 锚定区间内最新一天（点击分布是快照不是趋势）。
+              颜色越深 = 点击数越多（色带从浅蓝到深蓝）。<code>dt</code> 锚定区间内最新一天（点击分布是快照不是趋势）。
               点格子可在右侧明细里定位；点右侧某一行，格子上会标出选中框。
               数据来自 Spark 预聚合的 <code>ads_click_grid</code>（MySQL），
               坐标已按视口归一化并分桶。
