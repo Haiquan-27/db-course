@@ -13,10 +13,17 @@ app:
   # ---- 应用 ----
   analyticsApi:       {enabled: true}
   analyticsFrontend:  {enabled: true}
-  # 回放器默认关：它是个常驻生产者，需要实时数据时开启。
-  # 开启后由 dataset-replayer 容器写日志、Flume sidecar 采集进 Kafka track-raw。
-  replayer:       {enabled: false}
-  # Spark Thrift Server 默认关：它要为单用户点查常驻一个 Spark 驱动，
-  # 内存占用不小，需要单用户点查时开启。
-  sparkThrift:    {enabled: false}
+  # 回放器：实时腿**唯一**的数据来源 —— 它不跑，看板上的"今日"就是死的。
+  # 所以它跟 sparkThrift 一样，是这个 profile 声明"整机可用"的一部分，默认开。
+  # 回放窗口箍在一个 demo 日上：整份数据集 365 天按 3600x 要跑 26 小时，
+  # 不适合当常驻进程的默认值。换演示日就改这两行。
+  replayer:
+    enabled: true
+    speed: "60x"
+    dtFrom: "2026-11-25"
+    dtTo: "2026-11-25"
+  # Spark Thrift Server：单用户点查（Spark SQL 对 Hive 现算），常驻一个 local[2] 驱动。
+  # 开着它，/api/analytics/retention/user/{id} 与只读 SQL 控制台才是活的；
+  # 关掉时 analytics-api 照常服务预聚合端点，但那两个入口返回 503。
+  sparkThrift:    {enabled: true}
 infra: {}
