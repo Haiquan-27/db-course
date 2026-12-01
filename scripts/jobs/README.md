@@ -21,10 +21,11 @@ bash scripts/jobs/run-stage.sh dws-build --no-wait                # 提交就走
 ```
 
 前置：`kubectl apply -f deploy/k8s/spark/spark-batch-common.yaml`（ServiceAccount/RBAC、
-executor pod 模板、S3A 配置、driver 包装脚本）。
+executor pod 模板、取产物用的 S3 连接配置、driver 包装脚本）。数仓那个 PVC 不在这里 ——
+它在每个 stage 的 pod spec 里（driver 侧）与模板的 `WAREHOUSE_ARGS` 里（executor 侧）。
 
 底座（pod spec 的 95%）只有一份：`deploy/k8s/spark/spark-stage-job.yaml.tmpl`。
-每层的差异（类名、参数、资源、是否挂数据集卷、用不用 magic committer）集中在
+每层的差异（类名、参数、资源、是否挂数据集卷）集中在
 `run-stage.sh` 顶部的 `case "$STAGE"` 里 —— 想知道"某个作业吃什么参数"看那一处就够。
 
 ## 2. 建表（Hive / HBase / MySQL）
@@ -39,7 +40,8 @@ executor pod 模板、S3A 配置、driver 包装脚本）。
 | MySQL `db_course_analytics`（ADS + 实时 + 维表） | `templates/hooks/mysql-init.yaml` |
 
 Hive 侧用的是**同一份文件**：`deploy/helm/db-course/files/hive/hive-ddl.sql`（hook 里
-`sed` 把 `hdfs:///warehouse` 换成 `db-course.warehouseRoot` 的 s3a 前缀）。
+`sed` 把 DDL 里的占位前缀 `hdfs:///warehouse` 换成 `db-course.warehouseRoot`，
+集群上就是 `file:///warehouse`）。
 HBase 侧的可读版本是 `config/hbase-create.txt`，hook 里的表名/列族必须与它一致
 （表名从 `_helpers.tpl` 取，别手写）。`dwd/dws/ads` 的表壳不在这里，
 由各自的 Spark 作业 `CREATE IF NOT EXISTS` 建（schema 跟着 SELECT 走，见 SparkSupport.ensureTable）。
@@ -54,10 +56,10 @@ helm upgrade --install db-course deploy/helm/db-course -n advisor-bbt -f deploy/
 `config/hive-ddl.sql` 与 helm 的 `files/hive/hive-ddl.sql` 必须**逐字节一致**（CI 有
 漂移检查）：前者给本地 docker-compose 用，后者给集群用。改一份就要改另一份。
 
-> 为什么 DDL 由 hive 镜像执行而不是 spark-sql：Spark 发行包里没有
-> `hadoop-aws` / `aws-java-sdk-bundle`，用 spark-sql 建 S3 上的外表会 ClassNotFound。
-> hive 镜像自带这两支 jar。（Spark 作业侧是靠 initContainer 把 jar 注入 `/s3jars`
-> 来解决同一个问题的 —— 两条路都存在，因为两边的镜像不是同一个。）
+> 为什么 DDL 由 hive 镜像执行而不是 spark-sql：hive 镜像才带 Hive CLI、metastore 配置，
+> 也挂了数仓那个卷；DDL 里描述的是**本机路径**的表位置，让 Hive 自己去建最省事。
+> （这条规矩最早的理由是"Spark 发行包没有 hadoop-aws，建 S3 外表会 ClassNotFound" ——
+> 数仓搬到 NFS 之后这个前提没有了，为它注入 `/s3jars` 的那一套也一起删了。）
 
 ## 3. Flink 实时作业
 

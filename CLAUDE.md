@@ -24,8 +24,10 @@ There are **two query paths**: statistics *not* tied to a specific user are pre-
 into MySQL (plus a Redis cache); queries about *one* user go through **Spark Thrift Server** against
 Hive `dws`/`dwd` on demand. Overall freshness is T+1.
 
-Storage base is **S3** (`s3a://db-course/warehouse/`), not HDFS. HBase is the one exception (S3 has no
-rename/append, so BulkLoad fails) — it runs single-process on a local PVC.
+Storage base is **NFS** — the shared PVC `warehouse-nfs`, mounted at `/warehouse` in every pod that
+touches the warehouse, addressed as `file:///warehouse/...`. Object storage (`s3a://db-course/`) now
+carries **artifacts only**: the Spark distribution tarball, the CI-uploaded job jars, and Flink
+checkpoints/savepoints. HBase is still the exception that runs single-process on its own local PVC.
 
 Tech stack: Java 17 / Spring Boot 3.2 / MyBatis / Vue 3 + Vite + ECharts / Scala 2.13 / Spark 3.5.6 /
 Flink 1.13.6 / Kafka / HBase / Hive / MySQL / Redis / Flume, deployed on Kubernetes (Rancher).
@@ -65,7 +67,7 @@ cd db-course-analytics-frontend && npm install && npm run dev   # port 5174
 ### Batch jobs (the seven Spark stages)
 
 ```bash
-kubectl apply -f deploy/k8s/spark/spark-batch-common.yaml          # prereq: SA/RBAC, pod template, S3A conf
+kubectl apply -f deploy/k8s/spark/spark-batch-common.yaml          # prereq: SA/RBAC, pod template, artifact-fetch conf
 bash scripts/jobs/run-all.sh --dt-from today-30 --dt-to today-1    # all seven, in dependency order
 bash scripts/jobs/run-stage.sh dwd-build --dt-from today-7 --dt-to today-1
 bash scripts/jobs/run-stage.sh ads-to-mysql --dry-run              # render only, don't submit
@@ -140,8 +142,12 @@ stuck at 0.
 
 **Two layers of DDL, byte-identical.** `config/hive-ddl.sql` and
 `deploy/helm/db-course/files/hive/hive-ddl.sql` must stay identical (`guard-no-legacy-refs` diffs them).
-Hive DDL is executed by the **hive image**, not `spark-sql` — Spark's distribution lacks
-`hadoop-aws`/`aws-java-sdk-bundle`, so creating S3 external tables from `spark-sql` ClassNotFound's.
+Their LOCATIONs are spelled `hdfs:///warehouse/<layer>/<table>` as a **placeholder shape**: the
+`hive-init` hook `sed`s that prefix to `db-course.warehouseRoot` (`file:///warehouse` on the cluster),
+so one file serves both the local docker-compose HDFS stack and the cluster. Hive DDL is executed by
+the **hive image**, not `spark-sql` — that image is the one carrying a Hive CLI, the metastore config
+and the warehouse volume. (The old reason, Spark's distribution lacking `hadoop-aws`, no longer
+binds: no table in the warehouse lives on object storage.)
 
 **Credential injection pattern.** ConfigMaps carry `__S3_ACCESS_KEY__` / `__S3_SECRET_KEY__`
 placeholders; the container's start command `sed`s them from Secret `db-course-secrets`. Never bake
@@ -159,8 +165,10 @@ Apache mirror and verifies the published sha512.
 
 **Spark job pods are generated, not hand-written.** `run-stage.sh` renders
 `deploy/k8s/spark/spark-stage-job.yaml.tmpl`; per-stage differences (class, args, resources, whether
-the dataset PVC is mounted, magic committer) live in the `case "$STAGE"` block at the top of
-`run-stage.sh`. That is the single place to look for "what args does this job take".
+the dataset PVC is mounted) live in the `case "$STAGE"` block at the top of `run-stage.sh`. That is the
+single place to look for "what args does this job take". The warehouse PVC is **not** one of those
+differences — every stage mounts it (driver in the pod spec, executors via the Spark volumes API),
+because a table LOCATION is a plain path on this machine (`file:///warehouse/...`).
 
 **Standard Spring Boot layering:** `@RestController → Service → MyBatis Mapper`, constructor injection
 via Lombok `@RequiredArgsConstructor`. Micrometer metrics at `/actuator/prometheus` (Prometheus

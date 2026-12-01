@@ -38,7 +38,8 @@
 | `kafka-bootstrap` | `kafka-svc.advisor-bbt.svc.sspu.local:9092` |
 | `hbase-zk-quorum` | `hbase-master-svc:2181` |
 | `spark-thrift-jdbc` | `jdbc:hive2://spark-thrift-svc:10000/default` |
-| `s3-endpoint` / `s3-bucket` / `s3-warehouse` | `http://s3.bbt.sspu.edu.cn` / `db-course` / `s3a://db-course/warehouse` |
+| `s3-endpoint` / `s3-bucket` | `http://s3.bbt.sspu.edu.cn` / `db-course`（对象存储只用于**产物分发**：jar / Spark 发行包 / Flink 检查点） |
+| `warehouse-root` | `file:///warehouse`（数仓根：ods/dwd/dws/ads 全在它下面，落在 NFS 共享卷上） |
 | `dataset-mount` | `/data` |
 | `flume-kafka-topic` | `track-raw` |
 
@@ -84,7 +85,7 @@ kubectl exec -n advisor-bbt mysql-0 -c mysql -- mysql -uroot -proot -e \
 ## 4. 提交批处理作业
 
 批作业**不用手写 `spark-submit`**：`scripts/jobs/run-stage.sh` 会把 pod 规格、参数、
-资源、S3A committer 一起渲染成一个 Job 提交上去。
+资源一起渲染成一个 Job 提交上去。
 
 ```bash
 # 按依赖顺序全跑（七个 stage）
@@ -110,14 +111,16 @@ bash scripts/jobs/run-stage.sh dws-build --no-wait
 ### 渲染出来的东西长什么样
 
 底座只有一份：`deploy/k8s/spark/spark-stage-job.yaml.tmpl`。每层的差异
-（类名、参数、资源、要不要挂数据集卷、用不用 magic committer）集中在 `run-stage.sh`
+（类名、参数、资源、要不要挂数据集卷）集中在 `run-stage.sh`
 顶部的 `case "$STAGE"` 里。想知道"某个作业吃什么参数"，看那一处就够。
+数仓那个卷不在这些差异里 —— **每个 stage 都要挂**（driver 在 pod spec 里，
+executor 由模板的 `WAREHOUSE_ARGS` 加），因为表的 LOCATION 就是本机路径。
 
-一个 stage 的 pod 里有三类 initContainer 先把东西取齐，然后 driver 才起：
+每个 stage 的 pod 里有两个 initContainer 先把东西取齐（都是**从对象存储取产物**，
+与数仓无关），然后 driver 才起：
 
 | initContainer | 取什么 | 从哪取 |
 |---|---|---|
-| `s3-aws-jars` | `hadoop-aws` + `aws-java-sdk-bundle` | `s3a://db-course/jars/`，取不到则回退内网 Nexus |
 | `spark-dist` | Spark 发行包 `spark-3.5.9-bin-hadoop3-scala2.13.tgz` | `s3a://db-course/spark/` |
 | `fetch-app-jar` | 作业 jar | `s3a://db-course/jars/db-course-spark-1.0.0.jar`（CI 上传） |
 
@@ -166,22 +169,42 @@ helm upgrade --install db-course deploy/helm/db-course -n advisor-bbt \
   `analytics-api` 对这条路径单独把超时放到 180s，前端的 axios 也一样 ——
   全局 30s 超时会把"本来能成功的慢查询"变成"超时错误"。
 
-## 7. 对象存储（S3）
+## 7. 数仓卷与对象存储
+
+**数仓在 NFS 共享卷上**，不在对象存储里。它是 PVC `warehouse-nfs`，每个要碰数仓的 pod
+都挂在同一个绝对路径：
+
+| 项 | 值 |
+|---|---|
+| PVC / 挂载点 | `warehouse-nfs` → `/warehouse`（`values.yaml` 的 `storage.warehouse`） |
+| 数仓根 | `file:///warehouse`（`ConfigMap` 的 `warehouse-root`） |
+| 表目录 | `file:///warehouse/{ods,dwd,dws,ads}` |
+| Hive 库目录 | `file:///warehouse/hive-warehouse` |
+
+```bash
+# 看卷挂上没有、里面有什么（随便挑一个挂了它的 pod）
+kubectl exec -n advisor-bbt deploy/flink-taskmanager -c taskmanager -- ls /warehouse
+```
+
+> 卷没挂上**不会报错**：表还在、查询也返回，只是每张表都是空的（表 LOCATION 是本机路径，
+> 没有网关可以兜底）。所以排查"表是空的"第一件事是确认挂载。
+
+**对象存储只承担产物分发**：
 
 | 项 | 值 |
 |---|---|
 | endpoint | `http://s3.bbt.sspu.edu.cn`（**只有 80 端口，443 不通**，所以不开 SSL） |
 | bucket | `db-course` |
-| warehouse | `s3a://db-course/warehouse/` |
 | jar 分发 | `s3a://db-course/jars/` |
-| Flink checkpoint | `s3a://db-course/flink-checkpoint/` |
+| Spark 发行包 | `s3a://db-course/spark/` |
+| Flink checkpoint / savepoint | `s3a://db-course/flink-checkpoint/`、`flink-savepoint/` |
 | 凭据 | Secret `db-course-secrets` 的 `s3-access-key` / `s3-secret-key` |
 
 非 AWS 网关必须开 path-style（`fs.s3a.path.style.access=true`）。列目录：
 
 ```bash
 kubectl exec -n advisor-bbt <某个挂了 s3 的 pod> -- sh -c \
-  'hadoop --config /tmp/conf fs -ls s3a://db-course/warehouse/'
+  'hadoop --config /tmp/conf fs -ls s3a://db-course/jars/'
 ```
 
 ## 8. 消息队列 topic
@@ -222,7 +245,7 @@ kubectl exec -n advisor-bbt kafka-0 -- \
 | 对账清单 | `/data/manifest.json` |
 | 数据字典 | `/data/{README,DATA_DICTIONARY,COLUMN_MAPPING}.md` |
 
-数据集**不往 S3 拷副本**：Spark 作业与回放器都直接只读挂这块卷。
+数据集**不往数仓卷拷副本**：数据本来就在另一块只读 PVC 上，Spark 作业与回放器都直接只读挂它。
 
 ## 10. 镜像
 
@@ -236,6 +259,6 @@ kubectl exec -n advisor-bbt kafka-0 -- \
 | `flume:1.11.0` | 回放器的采集 sidecar（TAILDIR → Kafka）。按**版本** tag，不跟 `$CI_COMMIT_SHORT_SHA`；由 CI 的 `flume-image` job 从 `docker/flume/Dockerfile` 构建，87 MB 发行包在构建时从国内 Apache 镜像拉并校验 sha512 |
 | `apache/spark:3.5.0` | 容器底座。Spark Thrift Server 真的就跑这个（3.5.0）；批作业 pod 只是拿它当底座，**跑起来的 Spark 是 3.5.9**（init 容器从 S3 解发行包，见上一节） |
 | `flink-hadoop:1.13.6-p3` | Flink session 集群（chart 的 `image.flink` 只是个未使用的占位，真正生效的是 `deploy/k8s/flink/*.yaml` 里写死的这个 tag） |
-| `apache/hive:3.1.3` | 建表 hook（自带 hadoop-aws，能读 s3a） |
+| `apache/hive:3.1.3` | 建表 hook + 建存储目录 hook（数据目录建在数仓卷上；对象存储那边只建产物前缀，自带 hadoop-aws 所以能读写 s3a） |
 
 镜像由 CI 推 master 直出（`package` stage），不需要本地构建。

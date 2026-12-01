@@ -81,30 +81,39 @@ helm upgrade --install db-course deploy/helm/db-course -n advisor-bbt --create-n
 
 ---
 
-## 3. 存储基座：S3，这里没有 HDFS
+## 3. 存储基座：数仓在 NFS 共享卷上，对象存储只放产物
 
-**集群的存储基座是 S3 对象存储**，通过 Hadoop 的 S3A 连接器挂上去，对上层（Hive 外表 / Spark DataFrame /
-Flink 文件 sink）就是同一个 `FileSystem` 接口。warehouse 落在：
+**数仓落在一块 NFS 共享卷上**（PVC `warehouse-nfs`），每个要碰数仓的 pod 都把它挂在
+**同一个绝对路径**，所以表的 LOCATION 就是一个本机路径：
 
 ```
-s3a://db-course/warehouse
+file:///warehouse
 ```
 
-外部 HDFS 已下线，集群里**没有 NameNode / DataNode**。要点：
+外部 HDFS 已下线，集群里**没有 NameNode / DataNode**。对象存储（S3 网关）没有退役，
+但它只承担**产物分发**：410 MB 的 Spark 发行包、CI 推上去的作业 jar、Flink 的检查点/保存点。
+要点：
 
+- **挂载点必须处处一致**：`file:///...` 是本机路径，没有网关可以兜底 —— 卷忘了挂不会报错，
+  只会看到空目录。表现最隐蔽的是 Spark Thrift Server：表都在、查询也返回，每张表都是空的。
+  所以 `values.yaml` 的 `storage` 一节把这条写在最前面，`storage-init` hook 也是最早的报警点。
+- **写数仓的进程一律 `fs.permissions.umask-mode=000`**：这块盘上 hive 镜像（uid 1000）、
+  spark 镜像（`gosu` 之后 uid 185）、Flink（root）三种身份都会建目录，而 NFS 不做 uid 映射。
+  新建目录 777，建库建表那一侧再补一次 `chmod 0777`。
 - **凭据在 Secret 里**：`db-course-secrets` 存 `s3-access-key` / `s3-secret-key`、`mysql-root-password` 等。
-  chart 里的 `core-site.xml`（ConfigMap）和 `spark-defaults.conf` **不写明文密钥**，只留
+  chart 里的 `core-site.xml`（ConfigMap）**不写明文密钥**，只留
   `__S3_ACCESS_KEY__` / `__S3_SECRET_KEY__` 占位符，容器启动时用 Secret 里的环境变量 `sed` 替换。
-- **数据集在只读 PVC 上**：`offline-dataset-nfs`（挂载点 `/data`，配置项 `storage.dataset.claim`）。
-  回放器与 Spark 装载作业**只读挂载**它 —— 8,000 多个小 parquet 走 S3 网关要按"每对象一次往返"计费
-  （约 1.5 个文件/秒封顶），直接读 NFS 卷是 850 MB/s 量级。
-- **HBase 例外**：S3 没有 rename / append 语义，BulkLoad 会失败，所以 HBase 走单进程 + 本地 PVC 盘
-  （见 `templates/infra/hbase.yaml`），不用 S3 当 rootdir。
+  这份 core-site.xml 现在只服务"从对象存储取产物"。
+- **数据集在另一块只读 PVC 上**：`offline-dataset-nfs`（挂载点 `/data`，配置项 `storage.dataset.claim`）。
+  回放器与 Spark 装载作业**只读挂载**它 —— 数据集本来就在同一个 namespace 里，
+  拷一份 71 GB 的副本只会多出一个需要同步的副本。
+- **HBase 例外**：BulkLoad 要往 RegionServer 的本机路径写 HFile（对象存储没有 rename / append 语义），
+  所以 HBase 走单进程 + 本地 PVC 盘（见 `templates/infra/hbase.yaml`）。
 
 !!! note "本地 docker-compose 用的是 HDFS"
-    见第 7 节：`config/docker-compose.yml` 那套本地栈用 `hdfs://namenode:9000` 当基座，
-    与集群的 S3 基座**只差一份 `core-site.xml`** —— 上层的 Hive 外表 / Spark 路径是同一套接口。
-    这是刻意的：本地无对象存储也能把链路跑通。
+    见第 7 节：`config/docker-compose.yml` 那套本地栈用 `hdfs://namenode:9000` 当基座。
+    集群那份 DDL 写的占位前缀正好也是 `hdfs:///warehouse`，hook 会把它换成集群的
+    `file:///warehouse` —— 所以同一份 DDL 两边都能跑。这是刻意的：本地不装共享卷也能把链路跑通。
 
 ---
 
@@ -115,14 +124,14 @@ s3a://db-course/warehouse
 
 | Job | 建什么 | weight |
 |---|---|---|
-| `db-course-storage-init` | S3 上建 `warehouse` / `jars` / `flink-checkpoint` 三个前缀，验证 S3 端点与凭据 | 1 |
+| `db-course-storage-init` | 数仓卷上建 `ods` / `hive-warehouse` 两个目录（并 `chmod 0777`）；顺带在对象存储上建 `jars` / `flink-checkpoint` 两个产物前缀、验证端点与凭据 | 1 |
 | `db-course-hbase-init` | HBase 命名空间 `dim` + 四张表：`dim:user` / `dim:restaurant` / `dim:item` / `dim:id_map`（设备→用户映射） | 2 |
 | `db-course-mysql-init` | MySQL 库 `db_course_analytics` + ADS 表（`files/schema/analytics.sql`） | 3 |
 | `db-course-hive-init` | Hive `ods/dwd/dws/ads` 四库 + 各层表（`files/hive/hive-ddl.sql`） | 4 |
 
-**Hive DDL 由 hive 镜像执行，不用 spark-sql**：Spark 发行包里没有 `hadoop-aws` / `aws-java-sdk-bundle`，
-用它建 S3 上的外表会 `ClassNotFound`；hive 镜像自带这两支 jar。hook 里 `sed` 把 DDL 里的
-`hdfs:///warehouse` 替换成 chart 的 `warehouseRoot`（即 `s3a://db-course/warehouse`）。
+**Hive DDL 由 hive 镜像执行，不用 spark-sql**：那个镜像才带 Hive CLI、metastore 配置，也挂了数仓卷。
+hook 里 `sed` 把 DDL 里的占位前缀 `hdfs:///warehouse` 换成 chart 的 `warehouseRoot`
+（集群上就是 `file:///warehouse`）。
 
 !!! warning "有两份文件必须逐字节一致"
     `config/hive-ddl.sql`（给本地 docker-compose 用）与 `deploy/helm/db-course/files/hive/hive-ddl.sql`
@@ -178,7 +187,7 @@ Flink 走提交 Job 里 initContainer 的 `-copyToLocal`。HDFS 已下线，jar 
 ### 6.1 Spark 批处理
 
 ```bash
-# 共享前置：ServiceAccount/RBAC、executor pod 模板、S3A 配置、driver 包装脚本。先 apply 一次。
+# 共享前置：ServiceAccount/RBAC、executor pod 模板、取产物用的 S3 连接配置、driver 包装脚本。先 apply 一次。
 kubectl apply -f deploy/k8s/spark/spark-batch-common.yaml
 
 # 按依赖顺序跑七个 stage（默认窗口是「昨天」这一天）
@@ -191,8 +200,9 @@ bash scripts/jobs/run-stage.sh dws-build --no-wait
 ```
 
 `run-stage.sh` 把 pod spec 的 95%（`deploy/k8s/spark/spark-stage-job.yaml.tmpl`）填参后 apply 成同名 Job，
-再轮询 Job condition 报结果。**每个 stage 真正不同的东西**（类名、参数、资源、是否挂数据集卷、用不用
-magic committer）都集中在脚本顶部的 `case "$STAGE"` 里。日期写法认 `today` / `today-N` / `yyyy-MM-dd`。
+再轮询 Job condition 报结果。**每个 stage 真正不同的东西**（类名、参数、资源、是否挂数据集卷）
+都集中在脚本顶部的 `case "$STAGE"` 里。数仓那个卷不在这张表里 —— 每个 stage 都挂。
+日期写法认 `today` / `today-N` / `yyyy-MM-dd`。
 
 !!! warning "ETL 改造后第一次跑之前，先处理两处 schema 漂移"
     `SparkSupport.ensureTable` 会在列漂移时**直接抛错**（这是故意的守门，不要绕过）：
@@ -202,7 +212,8 @@ magic committer）都集中在脚本顶部的 `case "$STAGE"` 里。日期写法
     ALTER TABLE ods.track_stream ADD COLUMNS (user_id_mapped STRING); -- 实时腿第 29 列（外部分区表，文件不动）
     ```
 
-    同理，`ods.track_stream` 也可以 DROP 后由 `hive-init` hook 重建。两处都只影响表壳，S3 上的数据文件不动。
+    同理，`ods.track_stream` 也可以 DROP 后由 `hive-init` hook 重建。两处都只影响表壳，
+    数仓卷上的数据文件不动。
 
 ### 6.2 Flink 实时作业
 
@@ -332,7 +343,9 @@ docker compose down -v      # 注意：会删掉所有数据卷
 
 与集群的两处差异（都写在 compose 文件头部注释里）：
 
-- **存储基座不同**：本地用 `hdfs://namenode:9000`，集群用 `s3a://db-course/warehouse`。
+- **存储基座不同**：本地用 `hdfs://namenode:9000`（容器里的 HDFS），集群用 NFS 共享卷上的
+  `file:///warehouse`。两边跑的是**同一份 Hive DDL**：里面写的 `hdfs:///warehouse/...` 是占位前缀，
+  hook 会替换成集群那个地址。
 - **Kafka topic 要手动建**：compose 里 `KAFKA_AUTO_CREATE_TOPICS_ENABLE=false`，
   用 `config/kafka-setup.sh` 建 `track-raw`（16 分区）和 `track-clean`（8 分区）。
 
@@ -370,23 +383,24 @@ mkdocs serve     # 本地预览（源码在 docs/，配置 mkdocs.yml）
 | 数字不对但接口不报错 | stage 顺序错，读到了上一次的旧分区 | 间隔一天以上重跑某层，要**从它往上把受影响的 `dt` 一起重跑**（只补 DWS 不补 DWD，DWS 会拿旧分区算新结果） |
 | ODS 对账"行数对不上" | 数据集本身约 0.3% 事件重复上报（同一 `event_id` 两次） | ODS 行数必须等于 manifest 的 `tables.<t>.rows`；**去重是 DWD 层的事** |
 | 所有时间指标差 8 小时 | 数据集全程 UTC，浏览器/容器默认 UTC+8 | 分区是 UTC；前端用服务端返回的窗口，不在客户端算"昨天" |
-| 写 S3 极慢 / `overwrite` 挂住 | 默认 committer 逐文件 rename 在 NFS 后端等于 copy+delete；批量删除挂在 multi-object delete 上 | 用 magic committer + `fs.s3a.multiobjectdelete.enable=false`（模板已配） |
+| 所有表都是空的 / 查询返回 0 行 | 数仓卷没挂上（`file:///warehouse` 是本机路径，没有网关兜底） | `kubectl -n advisor-bbt exec <pod> -- ls /warehouse`；对比别的 pod。表也在、查询也不报错，只是没数据 |
+| 写数仓目录报 `Permission denied` / `EACCES` | 写进程没设 `fs.permissions.umask-mode=000`（这块盘上 hive uid 1000、spark uid 185、flink root 混着建目录，NFS 不做 uid 映射） | 看报错目录的属主与权限；建库建表那侧还有一次 `chmod 0777`（`storage-init` hook） |
 
 ### 8.3 查询与可观测
 
 | 症状 | 根因 | 怎么确认 |
 |---|---|---|
-| 第一次查询报 `No FileSystem for scheme s3a` | Spark 镜像不带 `hadoop-aws` / AWS SDK | 靠 initContainer 把 jar 注入（批处理 `/s3jars`，Thrift `/opt/sparkjars`）。确认 initContainer 成功 |
+| 某张表报 `No FileSystem for scheme "s3a"` | 说明还有东西在读写对象存储 —— 但数仓已经不在那儿了，这条通常是"某个作业的参数还写着旧路径" | 全仓搜 `s3a://db-course/warehouse`；批处理侧只剩取产物那一步用 S3，SPARK 的 classpath 里已经没有 `hadoop-aws` 了 |
 | 用 `spark.hive.*` 配端口"改了没反应" | `spark.hadoop.<key>` 才会原样塞进 HiveConf；`spark.hive.*` 在 Spark 3.5 无对应转发 | 改 `spark.hadoop.hive.server2.thrift.port`（默认就是 10000，所以错了不暴露） |
 | Grafana 的 Spark 面板空白 | Prometheus 抓的是 Spark UI 的 4040 端口 `/metrics/prometheus`，不是 Thrift 的 10000 | 10000 是二进制 Thrift，HTTP GET 抓不到；检查 pod 抓取注解指向 4040 |
-| 单用户点查返回 503 | `analytics.spark.jdbc-url` 为空（Spark Thrift Server 没开） | 这是默认状态；预聚合接口不受影响。需要点查时开 `app.sparkThrift` |
+| 单用户点查返回 503 | `analytics.spark.jdbc-url` 为空 —— Spark Thrift Server 没起 | app profile 里**默认是开的**（`app.sparkThrift.enabled=true`）；503 说明这个开关被覆盖了或 pod 没起来，看 `spark-thrift` 的 pod 和 `analytics-api` 的 env |
 | 只读 SQL 控制台拒了一条看着合法的查询 | 服务端护栏：只允许单条 `SELECT`，表必须 `dws.`/`ads.`/`dwd.` 前缀，不接受 `WITH`/分号/注释 | 见 `SparkQueryService.guard`；前端校验挡不住 curl，护栏在服务端 |
 
 ### 8.4 部署类
 
 | 症状 | 根因 | 怎么确认 |
 |---|---|---|
-| 集群里没有 HDFS 相关组件 | 存储基座是 S3（`s3a://db-course/warehouse`），设计如此 | 看 `values.yaml` 的 `storage.s3.*` 与 `templates/hooks/storage-init.yaml` |
+| 集群里没有 HDFS 相关组件 | 数仓在 NFS 共享卷上（`file:///warehouse`），对象存储只用于产物分发，设计如此 | 看 `values.yaml` 的 `storage` 一节与 `templates/hooks/storage-init.yaml` |
 | 改了 DDL 但集群里的表没变 | hook 只在 `helm upgrade` 时跑；或只改了 `config/hive-ddl.sql` 没同步内嵌副本 | 删 hook Job 再 upgrade（第 4 节）；并同步两份 DDL（CI 会查) |
 | `helm upgrade` 卡在 hook | hook Job 在等依赖服务（metastore / HBase ZK / MySQL）就绪 | `kubectl -n advisor-bbt logs job/db-course-hive-init` 等看是哪一个 |
 | **镜像明明换了，浏览器刷新还是旧页面**（改好的东西一个都不出现，看着像没上线） | 入口 `index.html` 那时没有 `Cache-Control`。它自己不带哈希、加载的是 `assets/index-<hash>.js`（每次构建换名字），浏览器就按启发式规则自算新鲜度（常见是 `(Date - Last-Modified)` 的 10%），于是一直拿旧 HTML 去要已经删掉的 chunk | 比一比"浏览器实际在跑哪个 chunk"和"pod 里 index.html 引用哪个"：`kubectl -n advisor-bbt exec deploy/analytics-frontend -- cat /usr/share/nginx/html/index.html`。不一致就是这个问题。现已在 `nginx.conf` 给 `index.html` 加了 `no-cache, no-store` |
