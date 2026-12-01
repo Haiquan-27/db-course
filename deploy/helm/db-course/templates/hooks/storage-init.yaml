@@ -37,16 +37,33 @@ spec:
             - |
               set -e
               # ---- 数仓卷（本机路径，写成 file:// 是为了不被 fs.defaultFS 抢走）----
+              # WH 给 hadoop fs 用（URI 形式）；WM 是同一个卷在这个 pod 里的挂载点。
+              WM="{{ .Values.storage.warehouse.mountPath }}"
               WH="{{ .Values.storage.warehouse.uri }}"
-              echo "=== warehouse: ${WH} ==="
+              echo "=== warehouse: ${WH}（挂载点 ${WM}）==="
+              # umask=000 建目录：这个 hook 跑在 hive 镜像里（uid 1000），
+              # 而 chmod 一个**别人**（root）建的目录，在 root_squash 的 NFS 上会被拒
+              # （EPERM: Operation not permitted）—— 所以不能"先按默认 umask 建、再放开"，
+              # 要建的时候就是 777。别的组件（hive-init / HMS / spark-thrift / 每个 spark
+              # stage）也都是 umask=000，这里跟它们对齐。
               for d in ods hive-warehouse; do
-                hadoop fs -mkdir -p "${WH}/${d}"
+                hadoop fs -Dfs.permissions.umask-mode=000 -mkdir -p "${WH}/${d}"
               done
               # 777 不是图省事：这个卷上 hive(1000)、spark(185)、flink(root) 三种镜像
               # 都要写，NFS 不做 uid 映射，权限收紧就会变成"某个作业 EACCES"。
-              # 新建出来的目录由各自的 fs.permissions.umask-mode=000 保证也是 777，
-              # 这里只负责把那两个根目录本身放开（它们是这个 hook 以 root 建的）。
-              chmod 0777 "${WH}" "${WH}/ods" "${WH}/hive-warehouse"
+              # 这句只是**补救**：卷上已经有 0755 的旧目录、且属主恰好是本 uid 时能修回来。
+              # 属主不是本 uid 就 EPERM，但那种目录（root 建的）本来就是 777，无需修 —— 所以
+              # 不能让它失败（原来这一句配 set -e，一挂就把后面所有 hook 全跳过）。
+              chmod 0777 "${WM}" "${WM}/ods" "${WM}/hive-warehouse" 2>/dev/null || true
+              # 真正要保证的事单独断言：拿不到 777 就必须失败，别等作业里 EACCES。
+              for p in "${WH}" "${WH}/ods" "${WH}/hive-warehouse"; do
+                if ! hadoop fs -ls -d "$p" 2>/dev/null | grep -q '^drwxrwxrwx'; then
+                  echo "FATAL: $p 不是 777 —— hive(1000)/spark(185)/flink(0) 里会有写不进去的"
+                  hadoop fs -ls -d "$p" || true
+                  exit 1
+                fi
+              done
+              echo "warehouse 目录权限 777 已核验"
               hadoop fs -ls "${WH}/"
 
               # ---- 产物分发（对象存储）----
