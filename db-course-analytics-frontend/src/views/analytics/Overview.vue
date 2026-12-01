@@ -339,13 +339,16 @@ async function loadTrend() {
 }
 
 /**
- * silent=true 用于轮询：每 30 秒在图表上盖一层加载遮罩会一直闪，
- * 数据本来是"悄悄换掉"的，视觉上也应该悄悄换。
+ * silent=true 用于轮询，做两件事：
+ *   1. 不盖加载遮罩 —— 每 30 秒在图表上闪一层 loading，数据本来是"悄悄换掉"的；
+ *   2. 失败不弹全局 toast（`{ silent: true }` 透传查 axios，见 request.js isSilent）——
+ *      否则接口一挂，toast 每 30 秒叠一条，而面板里的行内错误框已经在说同一件事。
+ * 首次加载（非轮询）仍然走完整反馈：加载态 + toast，手动等的这一次要有交代。
  */
 async function loadHome(silent = false) {
   if (!silent) loadingHome.value = true
   try {
-    const res = await getOverviewHome()
+    const res = await getOverviewHome({ silent })
     home.value = res.data || null
     errorHome.value = ''
   } catch (e) {
@@ -358,7 +361,7 @@ async function loadHome(silent = false) {
 async function loadOnline(silent = false) {
   if (!silent) loadingOnline.value = true
   try {
-    const res = await getOnlineDevices()
+    const res = await getOnlineDevices({ silent })
     online.value = res.data || []
     errorOnline.value = ''
   } catch (e) {

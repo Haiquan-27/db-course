@@ -12,10 +12,16 @@ import request from './request'
 
 /** 日粒度的平台指标趋势（一天一行）。 */
 export const getOverview = (params) => request.get('/analytics/overview', { params })
-/** 首页：最新一天（T+1）+ 实时层当前状态。 */
-export const getOverviewHome = () => request.get('/analytics/overview/home')
+/**
+ * 首页：最新一天（T+1）+ 实时层当前状态。
+ *
+ * 这两个实时接口由页面每 30 秒轮询，轮询时传 `{ silent: true }`：失败不弹全局
+ * toast（页面上的行内错误框已经在说同一件事，30 秒一条 toast 会叠满屏幕）。
+ * 见 request.js 的 isSilent。
+ */
+export const getOverviewHome = (config) => request.get('/analytics/overview/home', config)
 /** 分钟级在线设备数（Flink 分钟窗口精确去重）。刻意不缓存，每次都是新的。 */
-export const getOnlineDevices = () => request.get('/analytics/overview/online')
+export const getOnlineDevices = (config) => request.get('/analytics/overview/online', config)
 
 // ===================== 事件分析 =====================
 
