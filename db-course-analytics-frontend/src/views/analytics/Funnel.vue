@@ -47,7 +47,7 @@
           </template>
           <template #footer>
             <div class="footnote">
-              纵轴默认<b>从 0 起</b>。转化率通常在 15%~25% 这个窄区间里波动，
+              纵轴默认<b>从 0 起</b>。当前窗口内整体转化率{{ trendRangeText }}，
               从 0 起是一条平线 —— 那说明"没有趋势"，本身就是结论；
               "按数据缩放"能看清它在窄区间里怎么动，但那样的起伏是被放大的。
             </div>
@@ -241,20 +241,46 @@ const funnelOption = computed(() => {
   }
 })
 
-const trendOption = computed(() => {
-  if (!rows.value.length) return emptyOption()
+/**
+ * 整体转化率序列（按 dt 升序）。趋势图和它的脚注读同一份 —— 脚注里再抄一遍口径，
+ * 抄出来的那份早晚会跟数据走散（下面 trendRangeText 的由来）。
+ */
+const overallTrend = computed(() => {
+  if (!rows.value.length) return { dates: [], overall: [] }
   const byDt = new Map()
   for (const r of rows.value) {
     if (!byDt.has(r.dt)) byDt.set(r.dt, [])
     byDt.get(r.dt).push(r)
   }
   const entries = [...byDt.entries()].sort((a, b) => String(a[0]).localeCompare(String(b[0])))
-  const dates = entries.map(([dt]) => dt)
   // 末步的 overall_rate 就是"首步 → 末步"的整体转化率。
   const overall = entries.map(([, rs]) => {
     const last = [...rs].sort((a, b) => a.stepNo - b.stepNo).at(-1)
     return Number(last?.overallRate || 0)
   })
+  return { dates: entries.map(([dt]) => dt), overall }
+})
+
+/**
+ * 脚注里报的区间必须**从数据算**，不能写死。
+ *
+ * 这里原来写的是"15%~25%"，而首步是累计注册用户（100 万）、末步是支付 ——
+ * 当前口径实测在 38%~39%，脚注和图上那条线差着 15 个百分点，读者只会以为图是错的。
+ * 区间随窗口/数据滑动，写死的数字没有能一直对的那天。
+ */
+const trendRangeText = computed(() => {
+  const list = overallTrend.value.overall.filter((v) => Number.isFinite(v))
+  if (!list.length) return ''
+  const lo = Math.min(...list)
+  const hi = Math.max(...list)
+  const mid = list.reduce((s, v) => s + v, 0) / list.length
+  // 波动小到读不出区间时，报一个数比报一个 0.05 个百分点宽的区间更清楚。
+  return hi - lo < 0.005 ? `稳定在 ${percent(mid)} 上下` : `在 ${percent(lo)}~${percent(hi)} 之间波动`
+})
+
+const trendOption = computed(() => {
+  const { dates, overall } = overallTrend.value
+  if (!dates.length) return emptyOption()
   // 口径由开关决定。从 0 起时把上界交给 ECharts（`max: null`），它挑的刻度
   // 一定在 100% 以内；贴合数据时钉住 1（100%）这个上界，别让轴超过它。
   const range = axisRange(overall, trendScale.value)
