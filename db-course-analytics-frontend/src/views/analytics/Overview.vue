@@ -44,7 +44,16 @@
           :error="errorHome"
           :note="realtimeNote"
           :height="330"
-        />
+        >
+          <template #footer>
+            <div class="footnote">
+              事件名比事件分析页少，不是漏数：这里只统计<b>走 Kafka 的</b>事件 ——
+              数据集原生的 10 类，加上回放器补投的 <code>order</code>。
+              <code>login</code> 是 DWD 批处理派生出来的，根本不进实时链路，
+              所以这条图里永远不会出现它（要看 12 类事件全集去事件分析页）。
+            </div>
+          </template>
+        </ChartPanel>
       </el-col>
     </el-row>
 
