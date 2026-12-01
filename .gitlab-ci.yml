@@ -5,6 +5,7 @@
 # 国内源:
 #   Maven:  内部 Nexus http://mirrors.bbt.sspu.edu.cn/repository/maven-public
 #   npm:    内部 Nexus http://mirrors.bbt.sspu.edu.cn/repository/npm
+#   PyPI:   内部 Nexus http://mirrors.bbt.sspu.edu.cn/repository/pypi/simple
 #   Docker: 集群有代理, 直接用 Docker Hub
 #
 # 流水线阶段:
@@ -507,6 +508,13 @@ docs-test:
   stage: docs
   needs: []
   image: python:3.8-buster
+  # 必须走内部 Nexus 的 pypi 代理：默认的 pypi.org 在这张网里会给出
+  # https://pypi.org/repository/pypi/packages/... 这种 Nexus 形状的下载地址
+  # （挂在 pypi.org 域名下），取 wheel 一律 404，于是 pip 连 mkdocs 都装不上。
+  # 这就是 docs 两个 job 长期红的原因 —— 与文档内容无关。同 Maven/npm 的做法（见文件头"国内源"）。
+  variables:
+    PIP_INDEX_URL: "http://mirrors.bbt.sspu.edu.cn/repository/pypi/simple"
+    PIP_TRUSTED_HOST: "mirrors.bbt.sspu.edu.cn"
   before_script:
     - pip install -r requirements.txt
   script:
@@ -526,6 +534,10 @@ pages:
   stage: docs
   needs: []
   image: python:3.8-buster
+  # 同 docs-test：pip 必须走内部 Nexus 的 pypi 代理（理由见该 job）。
+  variables:
+    PIP_INDEX_URL: "http://mirrors.bbt.sspu.edu.cn/repository/pypi/simple"
+    PIP_TRUSTED_HOST: "mirrors.bbt.sspu.edu.cn"
   before_script:
     - pip install -r requirements.txt
   script:

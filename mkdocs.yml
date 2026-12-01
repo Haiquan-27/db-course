@@ -40,6 +40,15 @@ theme:
   icon:
     repo: fontawesome/brands/git-alt
 
+# 历史设计存档 (docs/superpowers/**) 不进站。
+#
+# 它是"当时怎么设计的"归档，不是文档：不在 nav 里，全站也没有任何页面链到它。
+# 里面有几条指向已删除页面的死链 —— `mkdocs build --strict` 把 "link target not found"
+# 当错误，于是整个 docs job 被这个归档拖红（归档不该决定文档站能不能发）。
+# 归档继续留在 git 里，只是不参与构建。
+exclude_docs: |
+  superpowers/
+
 # 文档导航
 nav:
   - 首页: index.md
