@@ -64,14 +64,19 @@
               @cell-mouse-enter="(row) => (hoverCell = row)"
               @cell-mouse-leave="() => (hoverCell = null)"
             >
-              <el-table-column label="位置 (x, y)" min-width="110">
+              <!--
+                右侧这张卡在 lg=9（1440 宽下内容区 ~385px）里。四列若按老宽度
+                （110+120+100+110=440）会超出容器，最后一列"去重用户"整列被裁掉 ——
+                列头和单元格各让一点：两张 min-width 列吃剩余空间，两个数值列定宽。
+              -->
+              <el-table-column label="位置 (x, y)" min-width="96">
                 <template #default="{ row }">({{ row.gridX }}, {{ row.gridY }})</template>
               </el-table-column>
-              <el-table-column prop="placement" label="区域" min-width="120" show-overflow-tooltip sortable />
-              <el-table-column prop="clicks" label="点击数" width="100" align="right" sortable>
+              <el-table-column prop="placement" label="区域" min-width="96" show-overflow-tooltip sortable />
+              <el-table-column prop="clicks" label="点击数" width="80" align="right" sortable>
                 <template #default="{ row }">{{ plainNumber(row.clicks) }}</template>
               </el-table-column>
-              <el-table-column prop="users" label="去重用户" width="110" align="right" sortable>
+              <el-table-column prop="users" label="去重用户" width="88" align="right" sortable>
                 <template #default="{ row }">{{ plainNumber(row.users) }}</template>
               </el-table-column>
             </el-table>
