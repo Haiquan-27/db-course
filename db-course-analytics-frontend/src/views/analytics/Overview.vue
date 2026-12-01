@@ -277,7 +277,10 @@ const trendOption = computed(() => {
       itemHeight: 8,
       textStyle: { fontSize: 12, color: '#606266' }
     },
-    grid: { ...GRID, top: 20, right: 62 },
+    // top 必须留够纵轴名字的位置：ECharts 默认 nameGap=15，轴名画在 grid 顶端再往上
+    // 15px 处，top:20 时字的上半截会跑到画布外（实测只画出下半截）。
+    // GRID 默认的 28 是给不带 name 的轴用的 —— 这里两根轴都有名字，再放宽一点。
+    grid: { ...GRID, top: 34, right: 62 },
     xAxis: { ...CATEGORY_AXIS, data: x },
     yAxis: [
       { ...VALUE_AXIS, name: '活跃用户', min: dauRange.min, max: dauRange.max, nameTextStyle: { color: '#909399', fontSize: 11 }, axisLabel: { ...VALUE_AXIS.axisLabel, formatter: compactAxisLabel } },
