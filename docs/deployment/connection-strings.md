@@ -179,8 +179,9 @@ helm upgrade --install db-course deploy/helm/db-course -n advisor-bbt \
 | PVC / 挂载点 | `warehouse-nfs` → `/warehouse`（`values.yaml` 的 `storage.warehouse`） |
 | 声明位置 | `deploy/k8s/warehouse-pvc.yaml`（chart 只引用，不创建）；PV 的 `reclaimPolicy` 手动改成 `Retain` |
 | 数仓根 | `file:///warehouse`（`ConfigMap` 的 `warehouse-root`） |
-| 表目录 | `file:///warehouse/{ods,dwd,dws,ads}` |
-| Hive 库目录 | `file:///warehouse/hive-warehouse` |
+| `ods` 表目录 | `file:///warehouse/ods/<表>`（外部分区表，LOCATION 在 DDL 里逐张写死） |
+| `dwd`/`dws`/`ads` 表目录 | `file:///warehouse/hive-warehouse/<库>.db/<表>`（受管表，作业建表壳时按**库位置**推出来） |
+| Hive 库目录 | `file:///warehouse/hive-warehouse/<库>.db`（四个库各一个） |
 
 ```bash
 # 看卷挂上没有、里面有什么（随便挑一个挂了它的 pod）

@@ -213,16 +213,18 @@ bash scripts/jobs/run-stage.sh dws-build --no-wait
 都集中在脚本顶部的 `case "$STAGE"` 里。数仓那个卷不在这张表里 —— 每个 stage 都挂。
 日期写法认 `today` / `today-N` / `yyyy-MM-dd`。
 
-!!! warning "ETL 改造后第一次跑之前，先处理两处 schema 漂移"
-    `SparkSupport.ensureTable` 会在列漂移时**直接抛错**（这是故意的守门，不要绕过）：
+!!! warning "动了某一层的列，就得先把那张表删掉再跑"
+    `SparkSupport.ensureTable` 遇到列漂移会**直接抛错**（这是故意的守门，不要绕过）——
+    表壳是作业用 `CREATE TABLE IF NOT EXISTS` 建的，列定义跟着 SELECT 走：加了列不重建
+    表壳，作业就起不来；重建了表壳却只补下游那一层的分区，则是"跑起来、数字不对"。
 
     ```sql
-    DROP TABLE dws.dws_user_daily;                                   -- 新增 login_cnt / order_event_cnt
-    ALTER TABLE ods.track_stream ADD COLUMNS (user_id_mapped STRING); -- 实时腿第 29 列（外部分区表，文件不动）
+    DROP TABLE dws.dws_user_daily;                                    -- 受管表：重跑这一层重建，数字才跟着新口径
+    ALTER TABLE ods.track_stream ADD COLUMNS (user_id_mapped STRING);  -- 外部分区表：只动表壳，文件不碰
     ```
 
-    同理，`ods.track_stream` 也可以 DROP 后由 `hive-init` hook 重建。两处都只影响表壳，
-    数仓卷上的数据文件不动。
+    `ods.track_stream` 也可以直接 `DROP TABLE`，再由 `hive-init` hook 按 DDL 重建（外部分区表，
+    文件留在卷上）。判据是 `DESCRIBE FORMATTED <表>` 里的列与作业 SELECT 出来的列对不上。
 
 ### 6.2 Flink 实时作业
 
