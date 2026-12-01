@@ -10,16 +10,19 @@
 # 与 VM 版脚本的区别（本集群的实际基座）：
 #   地址：n2:8081 → flink-jobmanager:8081（同 ns 短名）；n2:9092 → kafka-svc:9092；
 #         n1:3306 → mysql-svc:3306
-#   存储：hdfs://n1:9000/warehouse/... → s3a://db-course/warehouse/...
+#   存储：数仓在 NFS 共享盘上（file:///warehouse/...），与批腿同源 ——
+#         ods.track_stream 是数仓里的一张外表，LOCATION 就指那份盘。
 #   取包：VM 上从 /opt/db-course/jars 拷 → 这里从 S3 的 jars/ 前缀取（CI 上传的）
 #
 # 为什么 -d：我们的 ETL 是无界流作业。`flink run` 不加 -d 时客户端会一直挂着等作业
 #   结束，Job pod 就永远不会 Completed。
 #
-# S3 侧依赖（本文件不管）：JM/TM 的 /opt/flink/plugins/s3-fs-hadoop 由
-#   deploy/k8s/infra/flink-deploy.yaml 的 initContainer 注入（flink-s3-fs-hadoop 插件
-#   本体 + hadoop-aws + aws-java-sdk-bundle），checkpoint 落 s3a://db-course/flink-checkpoint。
-#   客户端不需要 S3A：`new Path("s3a://...")` 只是包个 URI，真正 open() 在 TM 侧。
+# 客户端侧（这个 pod）**不碰数仓**：`new Path("file:///...")` 只是包个 URI，
+#   真正 open()/写文件在 TM 侧 —— 所以这里不需要挂 warehouse 卷。
+# 还要什么：JM/TM 必须把 warehouse-nfs 挂在 /warehouse（deploy/k8s/infra/flink-deploy.yaml），
+#   否则 sink 会安静地写进 TM 容器的本地盘，checkpoint 一过就没了。
+#   检查点/保存点仍走对象存储，那套 S3 插件注入（flink-s3-fs-hadoop + hadoop-aws）
+#   在同一个文件里，与本作业的落库路径无关。
 # =============================================================================
 apiVersion: batch/v1
 kind: Job
@@ -102,7 +105,7 @@ spec:
             - --sink-topic
             - track-clean
             - --output-path
-            - s3a://db-course/warehouse/ods/track_stream
+            - file:///warehouse/ods/track_stream
             - --start-position
             # group-offsets（与 VM 版脚本一致）：消费位点存在 Kafka 里，JM 重启不丢。
             # 本集群 high-availability: NONE，走 earliest 的话每次 JM 重启都会从头重放

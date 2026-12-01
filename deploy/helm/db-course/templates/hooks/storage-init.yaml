@@ -1,7 +1,13 @@
 {{- if .Values.app.enabled }}
-# 存储基座初始化：在 S3 上建好 warehouse / jars / flink-checkpoint 三个前缀，
-# 并顺便验证 S3 端点 + 凭据可用（失败会直接在这个 hook 里暴露，而不是等到 Spark/Flink 作业）。
-# 原本这一步是 hooks/hdfs-init.yaml（建 HDFS 目录），外部 HDFS 下线后改成本 hook。
+# 存储基座初始化，两件事：
+#   1) 在数仓卷（NFS 共享盘）上建好 ods / hive-warehouse 两个目录 ——
+#      hive-init 里的 CREATE DATABASE 会把库目录建在 hive-warehouse 下面，
+#      Spark 侧写 ODS 外表则直接落到 ods/。这两条路径都得先存在。
+#   2) 在 S3 上建好 jars / flink-checkpoint 两个前缀，并顺带验证端点 + 凭据可用 ——
+#      产物分发与 Flink 状态仍然走对象存储，数仓不走。
+#
+# 这个 hook 也是"PVC 到底挂上没有"最早的报警点：hive-warehouse 建不出来，
+# 后面每个作业都会以奇怪的方式失败（表建在本地 emptyDir、写完就没了）。
 apiVersion: batch/v1
 kind: Job
 metadata:
@@ -30,6 +36,20 @@ spec:
           args:
             - |
               set -e
+              # ---- 数仓卷（本机路径，写成 file:// 是为了不被 fs.defaultFS 抢走）----
+              WH="{{ .Values.storage.warehouse.uri }}"
+              echo "=== warehouse: ${WH} ==="
+              for d in ods hive-warehouse; do
+                hadoop fs -mkdir -p "${WH}/${d}"
+              done
+              # 777 不是图省事：这个卷上 hive(1000)、spark(185)、flink(root) 三种镜像
+              # 都要写，NFS 不做 uid 映射，权限收紧就会变成"某个作业 EACCES"。
+              # 新建出来的目录由各自的 fs.permissions.umask-mode=000 保证也是 777，
+              # 这里只负责把那两个根目录本身放开（它们是这个 hook 以 root 建的）。
+              chmod 0777 "${WH}" "${WH}/ods" "${WH}/hive-warehouse"
+              hadoop fs -ls "${WH}/"
+
+              # ---- 产物分发（对象存储）----
               mkdir -p /tmp/conf
               sed -e "s/__S3_ACCESS_KEY__/${S3_ACCESS_KEY}/g" \
                   -e "s/__S3_SECRET_KEY__/${S3_SECRET_KEY}/g" \
@@ -39,16 +59,21 @@ spec:
               export HADOOP_CLASSPATH=/opt/hadoop/share/hadoop/tools/lib/*
               BUCKET="s3a://{{ .Values.storage.s3.bucket }}"
               echo "=== S3 endpoint: {{ .Values.storage.s3.endpoint }} bucket: ${BUCKET} ==="
-              for d in warehouse jars flink-checkpoint; do
+              for d in jars flink-checkpoint; do
                 hadoop fs -mkdir -p "${BUCKET}/${d}"
               done
               hadoop fs -ls "${BUCKET}/"
-              echo "S3 prefixes ensured"
+              echo "storage prefixes ensured"
           volumeMounts:
             - name: s3-config
               mountPath: /s3-config
+            - name: warehouse
+              mountPath: {{ .Values.storage.warehouse.mountPath }}
       volumes:
         - name: s3-config
           configMap:
             name: {{ include "db-course.release" . }}-s3-config
+        - name: warehouse
+          persistentVolumeClaim:
+            claimName: {{ .Values.storage.warehouse.claim }}
 {{- end }}

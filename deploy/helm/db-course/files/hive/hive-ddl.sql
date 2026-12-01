@@ -11,7 +11,14 @@
 --     deploy/helm/db-course/files/hive/hive-ddl.sql
 --   CI 的 guard-no-legacy-refs 里有一条 diff 检查，改了这里忘了那里会红。
 --
--- 存储基座：s3a://db-course/warehouse（集群里没有 HDFS，见 values.yaml 注释）。
+-- 存储基座：hdfs:///warehouse —— 注意这是**占位形状**，不是最终地址。
+--   数仓实际落在 NFS 共享盘上，最终 URI 由 chart 的 storage.warehouse.uri 给出
+--   （values.yaml 的 storage 一节写了为什么数仓不在 S3 上）。
+--   这里写成 hdfs:///... 而不是直接写 file:///...，是为了让同一份 DDL 既能在集群里
+--   跑（hooks/hive-init.yaml 把这段前缀 sed 成 storage.warehouse.uri），也能在本地
+--   docker-compose 上跑（hdfs:///path 会落到 fs.defaultFS 指向的 namenode）。
+--   结论：**换基座只改 chart 一处**，下面十处 LOCATION 不动。
+--
 --   ODS 是 EXTERNAL 外表 —— 文件由 Spark 作业写出，表只描述位置与格式。
 --   'external.table.purge'='false' ⇒ DROP TABLE 不删文件。默认值是 true，
 --   那是"drop 顺手把 71GB 数据一起抹掉"的经典事故现场，这里显式关掉。
@@ -69,7 +76,7 @@ CREATE EXTERNAL TABLE IF NOT EXISTS ods.users (
     last_active_time  TIMESTAMP   COMMENT 'UTC'
 )
 STORED AS ORC
-LOCATION 's3a://db-course/warehouse/ods/users'
+LOCATION 'hdfs:///warehouse/ods/users'
 TBLPROPERTIES ('external.table.purge'='false');
 
 -- ---------- ods.restaurants（20,945 行）----------
@@ -99,7 +106,7 @@ CREATE EXTERNAL TABLE IF NOT EXISTS ods.restaurants (
     status              STRING    COMMENT 'open/paused/closed'
 )
 STORED AS ORC
-LOCATION 's3a://db-course/warehouse/ods/restaurants'
+LOCATION 'hdfs:///warehouse/ods/restaurants'
 TBLPROPERTIES ('external.table.purge'='false');
 
 -- ---------- ods.menu_items（418,975 行）----------
@@ -121,7 +128,7 @@ CREATE EXTERNAL TABLE IF NOT EXISTS ods.menu_items (
     sort_order      INT
 )
 STORED AS ORC
-LOCATION 's3a://db-course/warehouse/ods/menu_items'
+LOCATION 'hdfs:///warehouse/ods/menu_items'
 TBLPROPERTIES ('external.table.purge'='false');
 
 -- ---------- ods.orders（59,408,526 行）----------
@@ -149,7 +156,7 @@ CREATE EXTERNAL TABLE IF NOT EXISTS ods.orders (
     remark          STRING      COMMENT '约 80% 为空'
 )
 STORED AS ORC
-LOCATION 's3a://db-course/warehouse/ods/orders'
+LOCATION 'hdfs:///warehouse/ods/orders'
 TBLPROPERTIES ('external.table.purge'='false');
 
 -- ---------- ods.order_items（148,523,988 行）----------
@@ -164,7 +171,7 @@ CREATE EXTERNAL TABLE IF NOT EXISTS ods.order_items (
     subtotal        DECIMAL(10,2)
 )
 STORED AS ORC
-LOCATION 's3a://db-course/warehouse/ods/order_items'
+LOCATION 'hdfs:///warehouse/ods/order_items'
 TBLPROPERTIES ('external.table.purge'='false');
 
 -- ---------- ods.reviews（16,987,444 行）----------
@@ -184,7 +191,7 @@ CREATE EXTERNAL TABLE IF NOT EXISTS ods.reviews (
     tags            STRING
 )
 STORED AS ORC
-LOCATION 's3a://db-course/warehouse/ods/reviews'
+LOCATION 'hdfs:///warehouse/ods/reviews'
 TBLPROPERTIES ('external.table.purge'='false');
 
 -- ---------- ods.ad_impressions（1,161,395,367 行）----------
@@ -203,7 +210,7 @@ CREATE EXTERNAL TABLE IF NOT EXISTS ods.ad_impressions (
     impression_time TIMESTAMP   COMMENT 'UTC'
 )
 STORED AS ORC
-LOCATION 's3a://db-course/warehouse/ods/ad_impressions'
+LOCATION 'hdfs:///warehouse/ods/ad_impressions'
 TBLPROPERTIES ('external.table.purge'='false');
 
 -- ---------- ods.ad_clicks（31,918,629 行）----------
@@ -228,7 +235,7 @@ CREATE EXTERNAL TABLE IF NOT EXISTS ods.ad_clicks (
     cost            DECIMAL(10,2) COMMENT '这次点击的 CPC 花费（元）'
 )
 STORED AS ORC
-LOCATION 's3a://db-course/warehouse/ods/ad_clicks'
+LOCATION 'hdfs:///warehouse/ods/ad_clicks'
 TBLPROPERTIES ('external.table.purge'='false');
 
 -- ---------- ods.events（1,692,021,160 行）----------
@@ -261,7 +268,7 @@ CREATE EXTERNAL TABLE IF NOT EXISTS ods.events (
 )
 PARTITIONED BY (dt DATE)
 STORED AS ORC
-LOCATION 's3a://db-course/warehouse/ods/events'
+LOCATION 'hdfs:///warehouse/ods/events'
 TBLPROPERTIES ('external.table.purge'='false');
 
 -- ---------- ods.track_stream（实时腿，Flink 直写）----------
@@ -326,7 +333,7 @@ CREATE EXTERNAL TABLE IF NOT EXISTS ods.track_stream (
 )
 PARTITIONED BY (dt DATE)
 STORED AS PARQUET
-LOCATION 's3a://db-course/warehouse/ods/track_stream'
+LOCATION 'hdfs:///warehouse/ods/track_stream'
 TBLPROPERTIES ('external.table.purge'='false');
 
 -- =============================================================================

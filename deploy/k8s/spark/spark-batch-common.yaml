@@ -4,8 +4,9 @@
 #   kubectl apply -f deploy/k8s/spark/spark-batch-common.yaml
 #   kubectl apply -f deploy/k8s/spark/spark-stage-job.yaml   # 由 scripts/jobs/run-stage.sh 填参
 #
-# 内容：ServiceAccount + RBAC、executor pod 模板、S3A 连接配置、driver 启动包装脚本。
-# 这些是所有 Spark 作业的共同底座，改一次全体生效 —— 不要往各个 Job 里抄。
+# 内容：ServiceAccount + RBAC、executor pod 模板、取产物用的 S3 连接配置、
+# driver 启动包装脚本。这些是所有 Spark 作业的共同底座，改一次全体生效 ——
+# 不要往各个 Job 里抄。
 #
 # ---------------------------------------------------------------------------
 # 为什么不用 Spark Operator
@@ -21,30 +22,30 @@
 # Apache 在 Docker Hub 只发 Scala 2.12 的 Spark 镜像（*-scala2.13 标签不存在，
 # 实测 ErrImagePull），而本项目 spark jar 是按 Scala 2.13 编的（见根 pom.xml）——
 # 2.12 镜像上跑会 NoSuchMethodError: scala.collection.mutable.Map$.empty()。
-# 所以不重建镜像，改用和 S3 jar 注入同一套路：initContainer 从 S3 取官方
+# 所以不重建镜像，改用 initContainer 从 S3 取官方
 # spark-3.5.9-bin-hadoop3-scala2.13.tgz 解到 emptyDir，driver/executor 都用
 # eclipse-temurin:17-jre + 该目录下的 spark-submit / entrypoint.sh 运行。
 # 代价写在明处：每个 pod 都要从 S3 拉 410 MB 的 Spark 发行包（emptyDir 不能跨 pod
 # 复用），实测约 66 秒/pod。这是这台集群上没有镜像仓库 push 权限时的取舍。
 #
 # ---------------------------------------------------------------------------
-# S3 包注入（initContainer 语义，不重建镜像）
+# S3 上还剩什么（以及数仓为什么不在那里）
 # ---------------------------------------------------------------------------
-# apache/spark:3.5.0 不带 hadoop-aws / aws-java-sdk-bundle，写 s3a:// 必 ClassNotFound。
-#   驱动 pod：initContainer 从 S3（s3a://db-course/jars/，回退内网 Nexus）取 jar 到
-#            emptyDir，spark-submit 用 spark.driver.extraClassPath=/s3jars/* 挂上。
-#   executor pod：pod template 里同样的 initContainer + spark.executor.extraClassPath。
+# 数仓本体（Hive 的 ods/dwd/dws/ads + HMS 的 hive-warehouse）已经整体落在 NFS 共享盘上
+# （chart values.yaml 的 storage 一节）。对象存储上只剩**产物分发**：410MB 的 Spark
+# 发行包、CI 推上去的作业 jar。两者都是"取一份、解到 emptyDir"的读操作，与数仓那边
+# 的目录建/重命名/小文件不是同一类负载。
+#   驱动 pod：initContainer `spark-dist` / `fetch-app-jar` 用 apache/hadoop 镜像的
+#            `hadoop fs -copyToLocal` 取，凭据走 Secret 环境变量、core-site.xml 见
+#            下面的 spark-s3-conf（挂进去的路径不能是 /opt —— apache/hadoop 的
+#            HADOOP_HOME 就是 /opt/hadoop，只读 ConfigMap 盖上去容器**建都建不起来**）。
+#   executor pod：pod template 里同样的 `spark-dist`。
 #
-# hadoop-aws 版本必须钉 3.3.4，**不能用 3.3.6**：
-#   Spark 3.5 发行包带的是 shaded hadoop-client-runtime-3.3.4，它把
-#   org.apache.hadoop.fs.impl.prefetch 整包剔除了；而 hadoop-aws-3.3.6 的
-#   S3AInputStreamStatistics / S3ACachingBlockManager 引用了该包（S3A 预读是
-#   3.3.6 才有的）。两者同 minor 但 ABI 并不兼容 —— 实测（2026-11-23 冒烟）：
-#   读 Kafka、算 shuffle 全正常，一到 INSERT 写 S3 就
-#     NoClassDefFoundError: org/apache/hadoop/fs/impl/prefetch/PrefetchingStatistics
-#   抛在 INSERT 那一行（引用它的 S3A 类由父加载器从 /s3jars 装载，看不到 app jar
-#   里的那份副本）。3.3.4 的 hadoop-aws 完全没有预读代码，与 shaded 客户端天然
-#   自洽；aws-java-sdk-bundle 取 hadoop-3.3.4 钉的 1.12.262。
+# 这里曾经还有第三样东西：hadoop-aws / aws-java-sdk-bundle / spark-hadoop-cloud 三个 jar
+# 注入成 /s3jars 并挂进 extraClassPath，纯粹是为了让 Spark 能读写 s3a。数仓搬走之后
+# 一条 s3a:// 都不写了，三个 jar、fetch-jars.sh、/s3jars 一起删掉。顺带的好处是
+# executor 的 memoryOverhead 不用再为 S3A 的 disk buffer 留余量（见 run-stage.sh 的
+# EXEC_OVERHEAD）。
 # =============================================================================
 apiVersion: v1
 kind: ServiceAccount
@@ -118,23 +119,6 @@ data:
               mountPath: /opt/sparkdist
             - name: s3conf
               mountPath: /tmp/s3conf
-            - name: s3-jars
-              mountPath: /s3jars
-        - name: s3-aws-jars
-          image: apache/hadoop:3.3.6
-          env:
-            - name: S3_ACCESS_KEY
-              valueFrom: { secretKeyRef: { name: db-course-secrets, key: s3-access-key } }
-            - name: S3_SECRET_KEY
-              valueFrom: { secretKeyRef: { name: db-course-secrets, key: s3-secret-key } }
-          command: ["sh", "-c", "/fetchjars/fetch-jars.sh"]
-          volumeMounts:
-            - name: s3-jars
-              mountPath: /s3jars
-            # 同 spark-stage-job.yaml.tmpl：**别挂 /opt**（镜像的 HADOOP_HOME 是
-            # /opt/hadoop，只读 ConfigMap 盖上去会让容器创建直接失败）。
-            - name: fetchjars
-              mountPath: /fetchjars
       containers:
         - name: spark-kubernetes-executor
           # Spark 会把 args 设成 ["executor"]，entrypoint.sh 靠 $1 分发；用
@@ -142,8 +126,6 @@ data:
           command: ["/bin/bash", "/opt/sparkdist/spark-3.5.9-bin-hadoop3-scala2.13/kubernetes/dockerfiles/spark/entrypoint.sh"]
           workingDir: /tmp
           volumeMounts:
-            - name: s3-jars
-              mountPath: /s3jars
             - name: sparkdist
               mountPath: /opt/sparkdist
             # 把 initContainer 拷出来的真 tini 挂到 entrypoint.sh 写死的绝对路径上
@@ -153,11 +135,9 @@ data:
           env:
             - name: SPARK_HOME
               value: /opt/sparkdist/spark-3.5.9-bin-hadoop3-scala2.13
-            # entrypoint.sh 会把它拼进 -cp，保证 executor 侧也能看到注入的 S3A jar
-            - name: SPARK_CLASSPATH
-              value: /s3jars/*
-            - name: HADOOP_CLASSPATH
-              value: /s3jars/*
+          # ⚠️ 数仓卷（/warehouse）**不在这里挂**：那是按 stage 用 Spark 的 volumes API
+          # 加的（run-stage.sh 的 WAREHOUSE_ARGS），挂载点跟着表 LOCATION 走。同理数据集
+          # 卷见 PVC_ARGS。这个模板只放"每个 executor 都要有的东西"。
           # ⚠️ 这里的 resources **对 executor 无效**：Spark 建 executor pod 时会把
           # 这个容器的 resources 整个覆盖成 `spark.executor.memory + memoryOverhead`
           # ——requests 和 limits 都写成同一个值（实测：EXEC_MEM=8g / overhead=2g
@@ -181,8 +161,6 @@ data:
               cpu: "4"
               memory: 16Gi
       volumes:
-        - name: s3-jars
-          emptyDir: {}
         - name: shim
           emptyDir: {}
         - name: sparkdist
@@ -190,62 +168,9 @@ data:
         - name: s3conf
           configMap:
             name: spark-s3-conf
-        - name: fetchjars
-          configMap:
-            name: spark-fetch-jars
-            # 必须写成 **493**（= 0755）。两条都不能省：
-            #  * 别写 `0755`：Spark 用 Jackson 读 pod template，会把它当十进制 755，
-            #    超过 0777 上限，API server 422 直接拒掉整个 pod；
-            #  * 别省掉：init 容器里是 `sh -c "/fetchjars/fetch-jars.sh"`，即把脚本
-            #    当**可执行文件**跑，缺执行位就是 exit 126 Permission denied。
-            #  （driver 模板里同样的 0755 由 kubectl 解析、走的是八进制，没问题。）
-            defaultMode: 493
 ---
-# 拉 hadoop-aws + aws-java-sdk-bundle 的脚本。抽成 ConfigMap 是因为 **driver pod 和
-# executor pod 要拉同一份**：原来这段 25 行 shell 在文件里抄了两遍，改一处漏一处
-# 的后果是 executor 侧拿的是旧版本 jar，症状（NoClassDefFoundError）出现在一个
-# 和配置毫无关系的地方。
-apiVersion: v1
-kind: ConfigMap
-metadata:
-  name: spark-fetch-jars
-  namespace: advisor-bbt
-data:
-  fetch-jars.sh: |
-    #!/bin/bash
-    set -e
-    # 取包顺序：先 S3（每个节点都通），失败再回退内网 Nexus —— 部分节点到不了 Nexus
-    # （curl: (7) Failed connect to repo.bbt.sspu.edu.cn:80; No route to host），
-    # 而同一节点上用 hadoop CLI 从 S3 拉 410MB 的 Spark 发行包是成功的。
-    NEXUS=http://mirrors.bbt.sspu.edu.cn/repository/maven-public
-    mkdir -p /s3jars /tmp/s3cli
-    cat > /tmp/s3cli/core-site.xml <<XML
-    <?xml version="1.0"?>
-    <configuration>
-      <property><name>fs.s3a.endpoint</name><value>http://s3.bbt.sspu.edu.cn</value></property>
-      <property><name>fs.s3a.path.style.access</name><value>true</value></property>
-      <property><name>fs.s3a.connection.ssl.enabled</name><value>false</value></property>
-      <property><name>fs.s3a.access.key</name><value>${S3_ACCESS_KEY}</value></property>
-      <property><name>fs.s3a.secret.key</name><value>${S3_SECRET_KEY}</value></property>
-    </configuration>
-    XML
-    export HADOOP_CLASSPATH=/opt/hadoop/share/hadoop/tools/lib/*
-    hadoop --config /tmp/s3cli fs -copyToLocal -f s3a://db-course/jars/hadoop-aws-3.3.4.jar /s3jars/ \
-      || curl -fsSkL -o /s3jars/hadoop-aws-3.3.4.jar "$NEXUS/org/apache/hadoop/hadoop-aws/3.3.4/hadoop-aws-3.3.4.jar"
-    hadoop --config /tmp/s3cli fs -copyToLocal -f s3a://db-course/jars/aws-java-sdk-bundle-1.12.262.jar /s3jars/ \
-      || curl -fsSkL -o /s3jars/aws-java-sdk-bundle-1.12.262.jar "$NEXUS/com/amazonaws/aws-java-sdk-bundle/1.12.262/aws-java-sdk-bundle-1.12.262.jar"
-    # Spark 侧的 S3A committer 桥接类（org.apache.spark.internal.io.cloud.PathOutputCommitProtocol）。
-    # 官方 Spark 发行包里**没有**它（是独立发布的 spark-hadoop-cloud 模块），缺了的表现是
-    # 写数据时 `ClassNotFoundException: ...PathOutputCommitProtocol` —— 而读/计算全部正常，
-    # 所以只在第一个写到 s3a 的 stage 上炸。Hadoop 侧的 org.apache.hadoop.fs.s3a.commit.*
-    # 已经在 hadoop-aws 里，不需要额外的 hadoop-cloud-storage（那个 jar 其实是空的）。
-    # 版本必须与发行版一致（3.5.9），CI 里不会带它，所以单独放在 S3 的 jars/ 前缀里。
-    hadoop --config /tmp/s3cli fs -copyToLocal -f s3a://db-course/jars/spark-hadoop-cloud_2.13-3.5.9.jar /s3jars/ \
-      || curl -fsSkL -o /s3jars/spark-hadoop-cloud_2.13-3.5.9.jar "$NEXUS/org/apache/spark/spark-hadoop-cloud_2.13/3.5.9/spark-hadoop-cloud_2.13-3.5.9.jar"
-    chmod 0644 /s3jars/*.jar
-    ls -l /s3jars
----
-# s3a 连接配置（initContainer 里的 `hadoop fs` 与 driver 共用；executor 模板也挂它）。
+# 取产物用的 s3a 连接配置（executor 模板里的 spark-dist initContainer 挂它）。
+# 只管"从 S3 取文件"这一件事 —— 数仓已经在本机路径上，不在这个 scope 里。
 # 凭据用 ${env.S3_ACCESS_KEY} 占位符而不是明文：这个 ConfigMap 会进 kubectl get -o yaml
 # 的输出，明文等于把密钥贴在任何一个有 get configmap 权限的人的终端上。
 apiVersion: v1
@@ -257,7 +182,8 @@ data:
   core-site.xml: |
     <?xml version="1.0"?>
     <configuration>
-      <property><name>fs.defaultFS</name><value>s3a://db-course</value></property>
+      <!-- 不设 fs.defaultFS：这里的每条命令都用 s3a://db-course/... 全限定 URL，
+           而默认文件系统是"本机路径"（file:///）才是对的 —— 数仓就在本机路径上。 -->
       <property><name>fs.s3a.endpoint</name><value>http://s3.bbt.sspu.edu.cn</value></property>
       <property><name>fs.s3a.path.style.access</name><value>true</value></property>
       <property><name>fs.s3a.connection.ssl.enabled</name><value>false</value></property>

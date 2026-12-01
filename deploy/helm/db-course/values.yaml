@@ -2,17 +2,36 @@
 infraNamespace: advisor-bbt
 clusterDomain: sspu.local
 
-# ===== 存储基座：S3 对象存储（Hadoop 兼容文件系统层）=====
-# 所有 Hive / Spark / Flink 的 warehouse 与 checkpoint 都落 s3a://。
-# 外部 HDFS(10.100.1.114) 已下线，集群里**没有** NameNode/DataNode —— 见
-# docs/architecture/data-flow.md 的存储一节：这一层由 S3A 连接器提供，
-# 对上层（Hive 外表 / Spark DataFrame）就是同一个 hadoop FileSystem 接口。
-# HBase 不能用 S3 当 rootdir（S3 没有 rename/append 语义，BulkLoad 会失败），
-# 所以 HBase 走 standalone 单进程 + PVC 本地盘，见 templates/infra/hbase.yaml。
+# ===== 存储基座 =====
+# 三个卷三种用途，别混：
+#   warehouse —— 数仓本体（Hive 的 ods/dwd/dws/ads 全部落这里），NFS 共享盘
+#   dataset   —— 下载下来的数据集，只读
+#   s3        —— 作业产物分发（jar / Spark 发行包 / Flink checkpoint），对象存储
+#
+# 数仓为什么**不在** S3 上：对象存储没有目录、没有 rename、没有 append，语义是"每个对象
+# 一次网络往返"；而 Hive 外表 + Spark 的写法（建目录、改名、扫小文件、按分区覆盖）恰好
+# 全落在它不擅长的动作上 —— 提交阶段逐个 rename 更是直接卡在元数据操作上。
+# 换到 NFS 之后是普通 POSIX 文件系统语义：rename 就是 rename，没有 committer、
+# 没有小文件、没有 SlowDown。
+# 代价写在明处，两条：
+#   1) **每个用到数仓的 pod 都必须把这个 PVC 挂在同一个绝对路径上** —— 表 LOCATION
+#      写的是 `file:///warehouse/...`，那是个"本机路径"，只有大家挂的份儿一样才指向
+#      同一份数据。新增一个要读写数仓的 workload 时，这是最容易漏的一步。
+#   2) **写数仓的进程必须开 fs.permissions.umask-mode=000**。同一个卷上，各镜像的默认
+#      用户并不一样：hive 镜像 1000、spark 镜像 185（它的 entrypoint 会主动 gosu 到
+#      spark，root 也压不住）、Flink 是 root。NFS 又不做 uid 映射，于是"uid 1000 建的
+#      目录、uid 185 写不进去"这种 EACCES 会挑作业挑得莫名其妙。解法不是统一 uid
+#      （spark 镜像不让），而是让新建目录一律 777：Hadoop 的 umask 是显式 chmod 出来的，
+#      配了就等于目录建出来就对所有人可写。实测：不配 → drwxr-xr-x，配了 → drwxrwxrwx。
 storage:
   storageClass: nfs-client
+  # 数仓本体的落点。URI 是表 LOCATION 里用的前缀，mountPath 是挂载点，两者必须对应。
+  warehouse:
+    claim: warehouse-nfs
+    mountPath: /warehouse
+    uri: file:///warehouse
   # 数据集本体的落点（deploy/k8s/offline-dataset-pvc.yaml，200Gi RWX）。
-  # 回放器与 Spark 装载作业**只读挂载**它，不往对象存储拷副本：
+  # 回放器与 Spark 装载作业**只读挂载**它，不往别处拷副本：
   # 8,629 个小 parquet 走 S3 网关要按「每对象一次往返」计费（约 1.5 个/秒封顶），
   # 直接读 NFS 卷是 850 MB/s 量级。
   dataset:

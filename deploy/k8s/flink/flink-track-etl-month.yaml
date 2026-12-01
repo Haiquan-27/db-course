@@ -1,33 +1,36 @@
 # =============================================================================
-# Flink 月度回算提交（把一个月的事件重新"流"一遍，补上 MySQL 侧的两个聚合表）
+# Flink 月度回算提交（把一个月的事件重新"流"一遍，补上 MySQL 侧的实时聚合表）
 # =============================================================================
 # 为什么需要它：
 #   回灌的一个月数据在 Kafka 里是"存量"，而 Flink 这条流作业启动后是从 group-offsets
-#   续读的 —— 它只会算到**新**事件。于是 MySQL 里这两个由**窗口聚合**产出的表一直是空的：
-#     - db_course_analytics.t_track_stats_daily（→ dining 看板 /stats/overview、/stats/pages，
-#       crowd 看板的 today_events / active_devices / event-trend）
-#     - db_course_analytics.t_heatmap_grid / t_heatmap_element（→ 点击热力图页面）
-#   注意这两个 sink 是 EventTime 窗口的，所以只要让它把一个月的事件重读一遍，
-#   聚合结果会按事件的 event_time 落到**各自的 dt**上 —— 不需要改代码就能得到
-#   跨 30 天的聚合（TrackStatsAggregator/HeatmapAggregator 都是用 event_time 算 dt）。
+#   续读的 —— 它只会算到**新**事件。于是 MySQL 里由**窗口聚合**产出的三张实时表一直是空的：
+#     - db_course_analytics.t_rt_event_stats_daily（dt × event_name）
+#     - db_course_analytics.t_rt_event_stats_hourly（dt × hour × event_name）
+#     - db_course_analytics.t_rt_online_devices（dt × 分钟 → 分钟级在线设备数）
+#   这三张表的数字都来自窗口，重读一个月的事件就是让窗口把它认真数一遍。
+#   **dt / hour 取自事件本身，不取自窗口**（TrackStatsAggregator 从 event_time 里取，
+#   窗口只决定"什么时候落盘"），所以一次提交就能把跨 30 天的聚合算出来 ——
+#   不需要按天分次提交，也不需要改代码。
 #
 # 两个关键参数：
 #   --start-position earliest + 新的 --group-id：忽略已提交位点，从 topic 开头重读，
 #     否则续读只会算到存量的尾部。（单独一个 group-id 也让"常规 ETL 作业"的位点
 #     不受影响，两个作业各读各的互不干扰。）
-#   -p 4：常规那份是 -p 1（单任务扛 source + 4 个 sink，实测被背压拖住）。
+#   -p 4：常规那份是 -p 1（单任务扛 source + 六个 sink，实测被背压拖住）。
 #     回算要吞掉 8900 万条存量，用满 TM 的 4 个 slot。要更高就先把
 #     deploy/k8s/infra/flink-deploy.yaml 里 flink-taskmanager 的 replicas 调上去。
 #
 # 代价：track-clean 会被追加一遍（重复消息，演示用 topic，无下游依赖）；
-#       S3 上 Flink 那份非 Hive 形态的 ODS 文件会再写一份（Hive 看不见，不影响
-#       数仓 —— 真正给 Hive 用的是 Spark 的 spark-ods-load 作业）。
+#       数仓那份 ODS 会为这个月再写一份 Parquet —— ods.track_stream 与常规作业
+#       指同一个目录（file:///warehouse/ods/track_stream）。这**不是脏数据**：
+#       DWD 合并批腿与实时腿时按 event_id 去重、**同 id 批腿赢**（见 DwdBuildJob），
+#       重放出来的那一份顶多被丢掉。路径写成显式的，是为了说明它确实会写、写到哪里。
 #
 # 用法：
 #   kubectl apply -f deploy/k8s/flink/flink-track-etl-month.yaml
 #   kubectl -n advisor-bbt logs -f job/flink-track-etl-month
 # 提交后看进度：JM UI :8081 → Running Jobs，或 MySQL：
-#   select dt, sum(event_count) from db_course_analytics.t_track_stats_daily group by dt order by dt;
+#   select dt, sum(cnt) from db_course_analytics.t_rt_event_stats_daily group by dt order by dt;
 # 跑完后这个 Job 会自动 Completed（客户端 -d 提交完即退出，作业留在 Flink 集群里跑）。
 # =============================================================================
 apiVersion: batch/v1
@@ -76,13 +79,16 @@ spec:
           volumeMounts:
             - name: app
               mountPath: /app
+        # 兜底建 clean topic：正常路径是 chart 的 hook（helm upgrade 时建 track-raw 16 /
+        # track-clean 8，带 retention 与压缩参数），那边先建过的话这里 --if-not-exists
+        # 直接跳过。参数保持与 hook 一致 —— 兜底也不该产出 1 分区的 topic。
         - name: ensure-sink-topic
           image: confluentinc/cp-kafka:7.5.0
           command:
             - bash
             - -c
             - /usr/bin/kafka-topics --bootstrap-server kafka-svc:9092 --create
-              --if-not-exists --topic track-clean --partitions 1 --replication-factor 1
+              --if-not-exists --topic track-clean --partitions 8 --replication-factor 1
       containers:
         - name: flink-submit
           image: harbor.bbt.sspu.edu.cn/sspu/flink-hadoop:1.13.6-p3
@@ -105,7 +111,10 @@ spec:
             - --sink-topic
             - track-clean
             - --output-path
-            - s3a://db-course/warehouse/ods/track_event
+            # 与常规作业同一个目录：ods.track_stream 的 LOCATION 就是这里
+            # （config/hive-ddl.sql）。重放会往 dt= 分区里再落一批文件，
+            # DWD 按 event_id 去重时批腿优先，不会变成重复计数。
+            - file:///warehouse/ods/track_stream
             - --start-position
             # earliest：忽略已提交位点，从 topic 开头重读整个月的存量
             - earliest
@@ -115,7 +124,9 @@ spec:
             - --redis-host
             - redis-svc
             - --mysql-url
-            - jdbc:mysql://mysql-svc:3306/db_course_analytics?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Shanghai
+            # serverTimezone 与常规那份、与 Spark/API 一致钉 UTC：数据集全程 UTC，
+            # 落库的 dt/hour 也是按 UTC 算出来的，连接串换个时区只会让两边对不上。
+            - jdbc:mysql://mysql-svc:3306/db_course_analytics?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
             - --mysql-user
             - root
             - --mysql-password

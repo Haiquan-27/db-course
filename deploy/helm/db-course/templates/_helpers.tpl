@@ -7,10 +7,14 @@ namespace: 单实例部署，直接用 release namespace。
 
 {{/*
 warehouse 根：所有 Hive/Spark/Flink 落库的地方。
-storage.type=s3 → s3a://<bucket>/warehouse
-（旧的 hdfs:// 路径已随外部 HDFS 下线一起废弃。）
+storage.warehouse.uri = file:///warehouse —— 数仓在 NFS 共享盘上，见 values.yaml 的
+storage 注释（为什么不在 S3、以及"每个 pod 都要挂同一个路径"这个约束）。
+
+Hive DDL 里写的是 `hdfs:///warehouse/...` 这个**占位形状**，由 hooks/hive-init.yaml 的
+sed 替换成这里的值。DLL 里不直接写 file://，是为了让同一份 DDL 在本地
+(docker-compose 的 HDFS) 与集群 (NFS) 上都能用 —— 见 hive-init.yaml 的注释。
 */}}
-{{- define "db-course.warehouseRoot" -}}s3a://{{ .Values.storage.s3.bucket }}/warehouse{{- end -}}
+{{- define "db-course.warehouseRoot" -}}{{ .Values.storage.warehouse.uri }}{{- end -}}
 
 {{/* S3A 客户端属性块（core-site.xml 内共用），值来自 values.storage.s3。
    凭据不写进 ConfigMap：留 __S3_ACCESS_KEY__/__S3_SECRET_KEY__ 占位符，

@@ -9,11 +9,11 @@
 #   bash scripts/jobs/run-all.sh --dt-from today-30 --dt-to today-1     # 按依赖顺序全跑
 #
 # ---------------------------------------------------------------------------
-# 为什么是"一个模板 + 一张 stage 表"，而不是六个 Job
+# 为什么是"一个模板 + 一张 stage 表"，而不是七个 Job
 # ---------------------------------------------------------------------------
 # 上一版是 5 个 Job 各写一遍完整 pod spec（1150 行），差异只在 3 处：类名、参数、
 # 资源规格。改一次底座的代价是改五遍，漏一遍的症状是"某个作业用着两年前的 conf"。
-# 现在底座只有这一份，六条 stage 的参数集中在 run-stage.sh 顶部的 case 里 ——
+# 现在底座只有这一份，七条 stage 的参数集中在 run-stage.sh 顶部的 case 里 ——
 # 一眼看完"哪个作业吃什么参数、给多少资源"。
 #
 # ---------------------------------------------------------------------------
@@ -28,17 +28,24 @@
 # 少数几天补数时区间就填那几天，语义不变。
 #
 # 依赖顺序（不能并发，后面的读前面的产物）：
-#   dataset-to-ods → dim-to-hbase → dwd-build → dws-build → ads-build → ads-to-mysql
-#   （dim-to-hbase 与 dataset-to-ods 无依赖关系，但 HBase 富化要在 Flink 实时腿之前
-#     就绪，所以摆在前面，顺序上不亏。）
+#   dataset-to-ods → id-map → dim-to-hbase → dwd-build → dws-build → ads-build → ads-to-mysql
+#   （id-map 同时物化 Hive 的 dwd.dwd_id_map 与 HBase 的 dim:id_map，dwd-build 和
+#     Flink 实时腿都要用它补 device→user；dim-to-hbase 与 dataset-to-ods 无依赖
+#     关系，但 HBase 富化要在 Flink 实时腿之前就绪，所以摆在前面，顺序上不亏。）
 #
 # ---------------------------------------------------------------------------
 # 前置
 # ---------------------------------------------------------------------------
 #   kubectl apply -f deploy/k8s/spark/spark-batch-common.yaml
-# 那份文件提供 ServiceAccount/RBAC `spark`、executor pod 模板、S3A 配置、
-# driver 包装脚本（run-driver.sh，把 driver host 钉成 POD_IP）。**本模板不重复这些**，
-# 也别往这里抄 —— 抄一份就会有两份迟早不一致的底座。
+# 那份文件提供 ServiceAccount/RBAC `spark`、executor pod 模板、取产物用的 S3
+# core-site.xml、driver 包装脚本（run-driver.sh，把 driver host 钉成 POD_IP）。
+# **本模板不重复这些**，也别往这里抄 —— 抄一份就会有两份迟早不一致的底座。
+#
+# 数仓本体（Hive 的 ods/dwd/dws/ads + HMS 的 hive-warehouse）在 NFS 共享盘上，
+# PVC warehouse-nfs 挂到 /warehouse。driver 侧的挂载写在本模板里，executor 侧用
+# Spark 的 volumes API 加（见下面脚本的 WAREHOUSE_ARGS）。**两边的挂载点必须一致**：
+# 表 LOCATION 是 `file:///warehouse/...` 这种本机路径，只有大家挂的份儿一样才指向
+# 同一份数据（chart values.yaml 的 storage 一节写了这个取舍）。
 # =============================================================================
 apiVersion: v1
 kind: ConfigMap
@@ -96,40 +103,13 @@ data:
       )
     fi
 
-    # S3A committer。
-    #
-    # 默认行为是 Hadoop 经典 FileOutputCommitter：任务先写 `_temporary/0/task_*/`，
-    # job 提交时**逐个文件 rename** 到 `.spark-staging-<uuid>/`，最后再逐个 rename 到
-    # 表根。HDFS 上 rename 是元数据改名（毫秒），但在 S3 上 rename = 服务端 COPY +
-    # DELETE 真拷；这台集群的 S3 是 rustfs（NFS 数据盘 + 纠删集跨两个 pod），元数据
-    # 操作还特别慢：实测整月 ODS 装载（744 个分区 / 561 个文件）两轮 rename 花了
-    # 40+ 分钟，而读+写本身只有 22 分钟。
-    #
-    # S3A_COMMITTER=magic：任务直接写最终 key 的 `.pending` 分片上传，提交时用
-    # **最终 key** 完成 multipart（CompleteMultipartUpload），**没有任何 copy/rename**。
-    #   A/B（120 分区，同数据）：245s → 45s，落盘结果一致（120 文件 / 5 个 dt /
-    #   0 个 .pending 残留）。前提是对象存储支持"用另一个 key 完成 MPU"（S3 语义，
-    #   rustfs 实测可用）。
-    # S3A_COMMITTER=directory：把暂存目录放在目标桶里，提交时仍是一次 copy ——
-    #   只省掉中间那一轮，比 magic 保守。
-    #
-    # ⚠️ magic 不能用于"按 dt 分区的表"：它属于 PathOutputCommitter 系，
-    #   Spark 的 partitionOverwriteMode=dynamic 和它互斥，写分区表时直接抛
-    #     IOException: PathOutputCommitter does not support dynamicPartitionOverwrite
-    #   所以 dwd/dws/ads 三个 stage 都传空（走上面的经典 committer）；
-    #   只有 dataset-to-ods（非分区大表）和 id-map（单表快照）用 magic。
-    COMMITTER_ARGS=()
-    case "${S3A_COMMITTER:-}" in
-      magic|directory)
-        COMMITTER_ARGS=(
-          --conf "spark.hadoop.mapreduce.outputcommitter.factory.scheme.s3a=org.apache.hadoop.fs.s3a.commit.S3ACommitterFactory"
-          --conf "spark.hadoop.fs.s3a.committer.name=${S3A_COMMITTER}"
-          --conf "spark.hadoop.fs.s3a.committer.magic.enabled=true"
-        )
-        echo " s3a committer: ${S3A_COMMITTER}";;
-      "") ;;
-      *) echo "!!! S3A_COMMITTER=${S3A_COMMITTER} 不认识（只认 magic / directory），按默认走";;
-    esac
+    # 数仓卷挂给 executor。**所有 stage 都要**（读写 ods/dwd/dws/ads 全在里面），
+    # 所以没有开关。用 Spark 的 volumes API 而不是再维护一份 executor pod 模板：
+    # 模板是共享底座（spark-batch-common.yaml），而挂载点跟 stage 表是一件事。
+    WAREHOUSE_ARGS=(
+      --conf "spark.kubernetes.executor.volumes.persistentVolumeClaim.warehouse.options.claimName=${WAREHOUSE_CLAIM:-warehouse-nfs}"
+      --conf "spark.kubernetes.executor.volumes.persistentVolumeClaim.warehouse.mount.path=/warehouse"
+    )
 
     # 数据集所在的 NFS 卷挂给 executor。只有读 parquet 本体的作业需要（见下面的
     # DATASET_PVC=1）；用 Spark 的 volumes API 而不是再维护一份 executor pod 模板。
@@ -158,14 +138,20 @@ data:
     #     （TTransportException: Cannot write to null outputStream，出现在
     #     InsertIntoHadoopFsRelationCommand.run → listPartitions），那条 INSERT 直接中止 →
     #     当天写 0 行而作业仍记 OK（JobRunStatsWriter in=1352700 out=0）。默认只重试 1 次。
-    # 凭据从 Secret 来的环境变量读（**不写死**）：这一行会进 pod 的
-    # `kubectl describe pod`，明文等于把密钥印在任何一个能 describe 的人的终端上。
+    #
+    # 数仓已经是本机路径（file:///warehouse），所以下面**没有任何 s3a 配置**：没有
+    # endpoint、没有凭据、也没有 committer —— POSIX 文件系统上 rename 就是 rename，
+    # `_temporary` 落在表目录里，经典 FileOutputCommitter 直接可用（SparkSupport 里
+    # 那段 magic committer 的取舍随之删掉）。
+    # fs.permissions.umask-mode=000 不是可选项：同一个卷上 hive 镜像（uid 1000）建的
+    # 目录要让 spark 镜像（uid 185，它的 entrypoint 会主动 gosu 过去）写得进去，
+    # 而 NFS 不做 uid 映射（chart values.yaml 的 storage 一节）。
     /bin/bash /opt/sparkctl/run-driver.sh \
       --master k8s://https://kubernetes.default.svc \
       --deploy-mode client \
       --class "$JOB_CLASS" \
       "${IVY_ARGS[@]}" \
-      "${COMMITTER_ARGS[@]}" \
+      "${WAREHOUSE_ARGS[@]}" \
       "${PVC_ARGS[@]}" \
       --conf spark.kubernetes.namespace=advisor-bbt \
       --conf spark.kubernetes.container.image=harbor.bbt.sspu.edu.cn/dockerhub/library/eclipse-temurin:17-jre \
@@ -174,17 +160,8 @@ data:
       --conf spark.kubernetes.executor.podTemplateFile=/opt/spark/podtemplate/executor.yaml \
       --conf spark.kubernetes.executor.podTemplateContainerName=spark-kubernetes-executor \
       --conf spark.kubernetes.executor.deleteOnTermination=true \
-      --conf spark.driver.extraClassPath=/s3jars/* \
-      --conf spark.executor.extraClassPath=/s3jars/* \
-      --conf spark.hadoop.fs.defaultFS=s3a://db-course \
-      --conf spark.hadoop.fs.s3a.endpoint=http://s3.bbt.sspu.edu.cn \
-      --conf spark.hadoop.fs.s3a.path.style.access=true \
-      --conf spark.hadoop.fs.s3a.connection.ssl.enabled=false \
-      --conf spark.hadoop.fs.s3a.aws.credentials.provider=org.apache.hadoop.fs.s3a.SimpleAWSCredentialsProvider \
-      --conf "spark.hadoop.fs.s3a.access.key=${S3_ACCESS_KEY}" \
-      --conf "spark.hadoop.fs.s3a.secret.key=${S3_SECRET_KEY}" \
-      --conf spark.hadoop.fs.s3a.impl=org.apache.hadoop.fs.s3a.S3AFileSystem \
-      --conf spark.hadoop.fs.s3a.multiobjectdelete.enable=false \
+      --conf spark.hadoop.fs.defaultFS=file:/// \
+      --conf spark.hadoop.fs.permissions.umask-mode=000 \
       --conf spark.hadoop.hive.metastore.uris=thrift://hive-metastore-svc:9083 \
       --conf spark.hadoop.hive.metastore.failure.retries=5 \
       --conf spark.hadoop.hive.metastore.client.connect.retry.delay=2 \
@@ -222,8 +199,8 @@ metadata:
     stage: __STAGE__
 spec:
   backoffLimit: 0
-  # 不设默认的 6 小时上限：ODS 全量装载要重写 71GB / 8629 个小文件，删 + 写在
-  # rustfs 上比正常对象存储慢一个量级。各 stage 自己给 deadline（见 run-stage.sh）。
+  # 不设默认的 6 小时上限：ODS 全量装载要写 71GB / 8629 个文件，光体量就超出。
+  # 各 stage 自己给 deadline（见 run-stage.sh）。
   activeDeadlineSeconds: __DEADLINE__
   # 跑完（成功或失败）留着 pod 好查日志；重复 apply 同 stage 时脚本会先删旧的。
   ttlSecondsAfterFinished: 86400
@@ -236,26 +213,10 @@ spec:
       serviceAccountName: spark
       restartPolicy: Never
       initContainers:
-        # 三个 initContainer 的顺序有意为之：先把 jar 备齐，再拉 410MB 的 Spark
-        # 发行包（最慢的一步），最后拉 body jar。任何一个失败，pod 直接
-        # Init:Error 而不会跑半个作业。
-        - name: s3-aws-jars
-          image: apache/hadoop:3.3.6
-          env:
-            - name: S3_ACCESS_KEY
-              valueFrom: { secretKeyRef: { name: db-course-secrets, key: s3-access-key } }
-            - name: S3_SECRET_KEY
-              valueFrom: { secretKeyRef: { name: db-course-secrets, key: s3-secret-key } }
-          command: ["sh", "-c", "/fetchjars/fetch-jars.sh"]
-          volumeMounts:
-            - name: s3-jars
-              mountPath: /s3jars
-            # ⚠️ 不能挂 /opt：apache/hadoop 镜像的 HADOOP_HOME 就是 /opt/hadoop，
-            # 挂一个只读的 ConfigMap 到 /opt 会把它整个盖掉 —— 容器**建都建不起来**
-            # （runc: mkdir /opt/hadoop: read-only file system），就算建起来脚本里的
-            # `hadoop` CLI 也没了。换个与镜像不冲突的目录。
-            - name: fetchjars
-              mountPath: /fetchjars
+        # 两个 initContainer：先拉 410MB 的 Spark 发行包（最慢的一步），再拉作业 jar。
+        # 专干一件事，任何一个失败 pod 直接 Init:Error，不会跑半个作业。
+        # 两个都从 S3 取 —— 数仓搬到 NFS 之后，对象存储上只剩"产物分发"这一件事
+        # （见 spark-batch-common.yaml 开头）。
         - name: spark-dist
           image: apache/hadoop:3.3.6
           command: ["sh", "-c", "set -e; export HADOOP_CLASSPATH=/opt/hadoop/share/hadoop/tools/lib/*; hadoop --config /tmp/s3conf fs -copyToLocal -f s3a://db-course/spark/spark-3.5.9-bin-hadoop3-scala2.13.tgz /tmp/dist.tgz && tar -xzf /tmp/dist.tgz -C /opt/sparkdist && rm -f /tmp/dist.tgz"]
@@ -312,14 +273,16 @@ spec:
             # "冒号后跟空格被当成映射键"这类规则把它切开或截断，而且截断得很安静。
             - name: JOB_ARGS
               value: "__JOB_ARGS__"
-            - name: S3A_COMMITTER
-              value: "__S3A_COMMITTER__"
             - name: PACKAGES
               value: "__PACKAGES__"
             - name: DATASET_PVC
               value: "__DATASET_PVC__"
             - name: DATASET_CLAIM
               value: "offline-dataset-nfs"
+            # executor 侧的数仓卷（脚本里拼成 Spark volumes API 的 --conf）。driver 侧
+            # 的挂载在下面 volumes 段，两处必须指同一个 claim、同一个 mountPath。
+            - name: WAREHOUSE_CLAIM
+              value: "warehouse-nfs"
             # 8 个 executor × 4 core = 32 并行槽位。别按小规模跑通的数字无脑调大：
             # 命名空间 LimitRange 的默认 limits 是 cpu=2 / memory=4Gi，Spark 只设
             # requests，一旦 --executor-cores>2 或 memory>4g，建 executor pod 就会
@@ -336,10 +299,6 @@ spec:
               value: "__EXEC_OVERHEAD__"
             - name: DRIVER_MEM
               value: "__DRIVER_MEM__"
-            - name: S3_ACCESS_KEY
-              valueFrom: { secretKeyRef: { name: db-course-secrets, key: s3-access-key } }
-            - name: S3_SECRET_KEY
-              valueFrom: { secretKeyRef: { name: db-course-secrets, key: s3-secret-key } }
             # driver 广播给 executor 的地址：client 模式下 Spark 默认填 pod 名
             # （spark://CoarseScheduler@<pod-name>:port），而集群里没有同名 Service、
             # pod 也没设 subdomain ⇒ executor 解析不到 driver，永远注册不上，
@@ -349,23 +308,21 @@ spec:
               valueFrom:
                 fieldRef:
                   fieldPath: status.podIP
-            - name: HADOOP_CLASSPATH
-              value: /s3jars/*:/opt/spark/jars/*
           volumeMounts:
             - name: app
               mountPath: /app
-            - name: s3-jars
-              mountPath: /s3jars
             - name: sparkdist
               mountPath: /opt/sparkdist
-            - name: s3conf
-              mountPath: /tmp/s3conf
             - name: podtemplates
               mountPath: /opt/spark/podtemplate
             - name: drvscripts
               mountPath: /opt/sparkctl
             - name: stagescripts
               mountPath: /opt/sparkstage
+            # 数仓本体。**driver 侧永远挂上，且是可写的**：job 提交时要把
+            # _temporary 里的文件 rename 到表目录，driver 不参与读写的话这一步直接失败。
+            - name: warehouse
+              mountPath: /warehouse
             # 数据集本体（parquet 源）。**driver 侧永远挂上**，即使这个 stage 不读它：
             # 挂一个只读的 NFS 目录本身不花钱，而"某个 stage 忘了挂"的排查成本很高
             # （DatasetToOdsJob 会报"源目录不存在: /data/parquet/users（PVC 挂上了吗？）"，
@@ -385,17 +342,11 @@ spec:
       volumes:
         - name: app
           emptyDir: {}
-        - name: s3-jars
-          emptyDir: {}
         - name: sparkdist
           emptyDir: {}
         - name: s3conf
           configMap:
             name: spark-s3-conf
-        - name: fetchjars
-          configMap:
-            name: spark-fetch-jars
-            defaultMode: 0755
         - name: podtemplates
           configMap:
             name: spark-pod-templates
@@ -405,6 +356,9 @@ spec:
         - name: stagescripts
           configMap:
             name: spark-stage-scripts
+        - name: warehouse
+          persistentVolumeClaim:
+            claimName: warehouse-nfs
         - name: dataset
           persistentVolumeClaim:
             claimName: offline-dataset-nfs

@@ -1,6 +1,10 @@
 {{- if .Values.app.enabled }}
-# S3A 客户端配置（core-site.xml），给所有需要读写 s3a:// 的 Job/hook 用。
-# 应用侧（hive-metastore）自带一份同内容的 core-site.xml（见 app/hive-metastore.yaml）。
+# S3A 客户端配置（core-site.xml），给需要从对象存储**取文件**的 Job/hook 用
+# （当前只有 hooks/storage-init.yaml：建 jars / flink-checkpoint 前缀）。
+#
+# 数仓不在这里：ods/dwd/dws/ads 全是 NFS 共享盘上的本机路径，读它们的 workload
+# 挂的是 warehouse PVC，配的是 fs.defaultFS=file:///（见 hive-metastore、spark-thrift）。
+#
 # 凭据不写进 ConfigMap：留占位符，容器启动时用 Secret 里的环境变量替换。
 apiVersion: v1
 kind: ConfigMap
@@ -13,7 +17,9 @@ data:
   core-site.xml: |
     <?xml version="1.0"?>
     <configuration>
-      <property><name>fs.defaultFS</name><value>s3a://{{ .Values.storage.s3.bucket }}</value></property>
+      <!-- 不设 fs.defaultFS：这个 ConfigMap 的每个用点都写全限定 URL（s3a://<bucket>/...），
+           而"默认文件系统是本机路径"才是这份配置之外的常态 —— 数仓就在本机路径上。
+           设成 s3a://<bucket> 会让任何一条裸路径悄悄落到对象存储上。 -->
       {{- include "db-course.s3aPropsXml" . | nindent 6 }}
     </configuration>
 {{- end }}

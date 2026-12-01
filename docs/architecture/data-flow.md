@@ -99,25 +99,37 @@ flowchart TB
 
 ## 存储基座
 
-**这套系统没有 HDFS。** 数仓的物理位置是 S3：
+**数仓在一块 NFS 共享盘上。** 它是 PVC `warehouse-nfs`，每个要碰数仓的 pod 都把它挂在
+**同一个绝对路径** `/warehouse` 上，于是表的 LOCATION 就是一个本机路径：
 
 ```
-s3a://db-course/warehouse/{ods,dwd,dws,ads}     ← Hive 外表 + Spark 作业的产出
-s3a://db-course/{jars,flink-checkpoint}         ← 作业 jar 分发、Flink 检查点
+file:///warehouse/{ods,dwd,dws,ads}              ← Hive 外表 + Spark 作业的产出
+file:///warehouse/hive-warehouse                 ← Hive Metastore 的库目录
+s3a://db-course/{spark,jars,flink-checkpoint}    ← 产物分发：Spark 发行包、作业 jar、Flink 检查点
 ```
 
-S3 网关是集群内的 `http://s3.bbt.sspu.edu.cn`（只有 80 端口，所以 `fs.s3a.connection.ssl.enabled=false`；
-非 AWS 网关必须开 `fs.s3a.path.style.access`）。凭据在 Secret `db-course-secrets`，
-容器启动时用 `sed` 把 `core-site.xml` 里的 `__S3_ACCESS_KEY__` / `__S3_SECRET_KEY__` 换掉 ——
+**"同一个路径"不是风格问题，是硬约束。** 表 LOCATION 就是一个字符串，写在里面的路径，
+读写它的进程必须能在那个路径上看到数据。`file:///...` 没有网关可以兜底：卷没挂上**不会报错**，
+只会看到空目录 —— Spark Thrift Server 漏挂那一次的表现就是"表都在、查询也返回，只是每张表都是空的"。
+所以 `values.yaml` 的 `storage` 一节把这条写在最前面。
+
+**写入权限**：这块盘上会有三种身份建目录 —— hive 镜像 uid 1000、spark 镜像（entrypoint
+`gosu` 之后 uid 185）、Flink（root）；NFS 不做 uid 映射。规则只有一条：**每个写数仓的进程
+都设 `fs.permissions.umask-mode=000`**（Hadoop 的 LocalFileSystem 认这个键，新建目录即 777），
+建库建表那一侧再补一次 `chmod 0777`。
+
+对象存储没有退役，但它只承担**产物分发**：网关是集群内的 `http://s3.bbt.sspu.edu.cn`
+（只有 80 端口，所以 `fs.s3a.connection.ssl.enabled=false`；非 AWS 网关必须开
+`fs.s3a.path.style.access`）。凭据在 Secret `db-course-secrets`，容器启动时用 `sed` 把
+`core-site.xml` 里的 `__S3_ACCESS_KEY__` / `__S3_SECRET_KEY__` 换掉 ——
 这是 chart 里统一的凭据注入模式（"ConfigMap 带占位符 + 容器启动 sed"）。
 
-**为什么 HBase 是例外**：S3 没有 rename / append 语义，HBase 的 BulkLoad 和 WAL 都会失败，
-所以它跑成单进程 + 本地 PVC 盘。
+**为什么 HBase 是例外**：BulkLoad 要往 RegionServer 的本机路径写 HFile（对象存储没有
+rename / append 语义），所以它跑成单进程 + 本地 PVC 盘。
 
-**为什么数据集不拷一份进 S3**：数据集就是 71 GB，而这块卷在同一个 namespace 里，
-Spark driver/executor 可以直接只读挂载它。更要紧的是集群的 S3 网关在**小文件**上是瓶颈
-（每个对象一次往返，约 1.5 个/秒封顶），把两万多个文件走网关拷一遍是纯粹的浪费。
-同一块 NFS 直接读写是 850 MB/s 量级 —— 差三个数量级。
+**为什么数据集不拷一份进数仓盘**：数据集在同一个 namespace 的另一块只读 PVC 上
+（`offline-dataset-nfs` → `/data`），Spark 作业与回放器都直接只读挂载它。
+拷一份 71 GB 的副本只会多出一个需要同步的副本 —— 没有任何一步需要它。
 
 ## 批腿：ODS → DWD → DWS → ADS
 
@@ -158,9 +170,9 @@ bash scripts/jobs/run-stage.sh ads-to-mysql --dry-run             # 只看会写
 
 1. **输出文件数按源数据字节数算**，不是拍脑袋定的
 2. **events 按 `dt` 重分区** ⇒ 每个 dt 恰好 1 个文件（而不是"一天一个 task 各写一份"）
-3. **S3 上用 magic committer + 关掉 multi-object delete** —— 默认 committer 逐文件 rename
-   在 NFS 后端上等于 copy+delete，实测 245s → 45s；而 overwrite 时的批量删除会挂在
-   multi-object delete 上，必须 `fs.s3a.multiobjectdelete.enable=false`
+3. **提交器用默认的**：数仓在本机路径上，`_temporary` 就落在表目录里，job 提交时 rename 到表根 ——
+   POSIX 上这一步就是改名，不需要 S3A 时代的 magic / directory committer
+   （为它们注入 `/s3jars` 那一套已经随数仓搬离对象存储一起删掉了）
 
 **对账**：装完逐表 `count(*)` 必须等于 `manifest.json` 里 `tables.<t>.rows`，九张表都要过。
 注意数据集本身有 ~0.3% 的事件是**重复上报**的（同一 `event_id` 出现两次），所以
@@ -196,13 +208,14 @@ flowchart LR
    用 `restaurant_id` 取餐厅属性（菜系），**盖章到每条事件上**。
    这就是"用户属性和用户行为的 id-mapping"：原始事件里只有 `user_id`，
    富化之后每条事件才自带"这个用户是哪个城市的"。
-2. **四个 sink 分流** —— Parquet 写 `ods.track_stream`（实时 ODS）、窗口聚合写 MySQL 实时表
-   （`t_rt_event_stats_daily` / `t_rt_event_stats_hourly`）、按分钟去重写
-   `t_rt_online_devices`（分钟级在线设备数，窗口内精确去重）、HyperLogLog 计数写 Redis
-   （小时级在线量）。
+2. **六个出口分流** —— 富化后的 JSON 写回 Kafka `track-clean`；Parquet 写 `ods.track_stream`
+   （实时 ODS）；窗口聚合写 MySQL 实时表（`t_rt_event_stats_daily` / `t_rt_event_stats_hourly`）；
+   按分钟去重写 `t_rt_online_devices`（分钟级在线设备数，窗口内精确去重）；
+   HyperLogLog 计数写 Redis（小时级在线量）。
 
-> **这个作业依赖 `dim-to-hbase` 已经跑过。** HBase 维表不存在时，富化查不到不会报错，
-> 只是所有富化列都是 `null` —— 作业显示 RUNNING、数据也在流，但 `user_city` 全空。
+> **这个作业依赖 `id-map` 与 `dim-to-hbase` 都已经跑过。** 少了 `dim:id_map`，匿名事件的
+> `user_id` 永远补不回来（`user_id_mapped` 恒为 null，累加器一直停在 0）；少了维表，
+> 富化查不到**不报错**，只是所有富化列都是 `null` —— 作业照样 RUNNING、数据照样在流。
 > 这是最难查的一类故障，所以排查清单里专门有一条。
 
 > **MySQL 那两个 sink 是 best-effort + 定时 flush。** 窗口是**处理时间** 5 分钟（不这么做
@@ -304,7 +317,7 @@ STS 默认是关的（`profiles/app.yaml` 的 `app.sparkThrift.enabled` 为 `fal
 | `hive-metastore-svc` | 9083 | Hive 元数据服务 |
 | `analytics-api-svc` | 8081 | 分析 API |
 | `analytics-frontend-svc` | 80 | 前端（nginx） |
-| `spark-thrift-svc` | 10000 | 单用户点查（默认关） |
+| `spark-thrift-svc` | 10000 | 单用户点查（app profile 默认开） |
 
 对外入口是 nginx ingress，host `test2.bbt.sspu.edu.cn`（`ingress.analyticsHost`）。
 spark / flink 的作业本身**不部署成常驻服务**：批作业由 `scripts/jobs/run-stage.sh`
@@ -316,14 +329,14 @@ spark / flink 的作业本身**不部署成常驻服务**：批作业由 `script
 | 对象 | hook |
 |---|---|
 | Hive `ods/dwd/dws/ads` 四库 + ODS 各表 | `db-course-hive-init` |
-| S3 上的三个前缀 + 凭据自检 | `db-course-storage-init` |
+| 数仓卷上的 `ods` / `hive-warehouse` 两个目录 + S3 上的 `jars` / `flink-checkpoint` 前缀 | `db-course-storage-init` |
 | HBase `dim:user` / `dim:restaurant` / `dim:item` / `dim:id_map` | `db-course-hbase-init` |
 | MySQL `db_course_analytics` + ADS 表 | `db-course-mysql-init` |
 
-> Hive DDL 由 **hive 镜像**执行而不是 `spark-sql`：Spark 发行包里没有
-> `hadoop-aws` / `aws-java-sdk-bundle`，用 `spark-sql` 建 S3 上的外表会 ClassNotFound。
-> hive 镜像自带这两支 jar。Spark 作业侧靠 initContainer 把 jar 注入 `/s3jars` 解决同一个问题 ——
-> 两条路都存在，因为两边的镜像不是同一个。
+> Hive DDL 由 **hive 镜像**执行而不是 `spark-sql`：那个镜像才带 Hive CLI、metastore 配置，
+> 也挂了数仓卷。DDL 里的 LOCATION 写成 `hdfs:///warehouse/...` 只是**占位形状**，
+> hook 会把前缀替换成 chart 的 `warehouseRoot`（集群上就是 `file:///warehouse`），
+> 所以同一份 DDL 也能在本地 docker-compose 的 HDFS 上跑。
 
 ## 时效与调度
 

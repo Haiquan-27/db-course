@@ -34,14 +34,17 @@
 | **Flink** | 流式 ETL + HBase id-mapping 富化 |
 | **HBase** | 维表（用户/餐厅/菜品）+ 设备→用户映射 `dim:id_map`，供实时腿做 id-mapping |
 | **Spark** | 批处理四层：ODS → DWD → DWS → ADS |
-| **Hive** | 数仓（外表，元数据在 MySQL），存储基座是 S3 |
+| **Hive** | 数仓（外表，元数据在 MySQL），数据在 NFS 共享盘上 |
 | **Spark Thrift Server** | 单用户点查（JDBC 现算） |
 | **MySQL** | ADS 结果表 + 实时表（前端直接查表） |
 | **Redis** | 缓存 + 实时计数 |
 | **Vue 3 + ECharts** | 7 个分析页面 |
 
-> 存储基座是 **S3**（`s3a://db-course/warehouse`），集群里没有 HDFS。
-> HBase 是例外：S3 没有 rename/append 语义，BulkLoad 会失败，所以它走本地盘。
+> 数仓的存储基座是 **NFS 共享盘**（PVC `warehouse-nfs`，每个要碰数仓的 pod 都挂在
+> `/warehouse`，表 LOCATION 写 `file:///warehouse/...`）—— 批腿与实时腿读写的是同一份盘。
+> 对象存储只承担**产物分发**：Spark 发行包、CI 产出的作业 jar、Flink 检查点/保存点。
+> HBase 是例外：BulkLoad 要往本机路径写 HFile（对象存储没有 rename/append 语义），
+> 所以它单进程 + 本地 PVC。
 
 ## 🚀 快速开始
 

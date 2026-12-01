@@ -1,0 +1,41 @@
+---
+# =============================================================================
+# 数仓本体的落点：一块 RWX 的 NFS PVC
+# =============================================================================
+# 谁在用它：Hive 的 ods/dwd/dws/ads 四层 + HMS 的 hive-warehouse 目录。
+# 表的 LOCATION 全是 `file:///warehouse/...` —— 那是**本机路径**，所以每个要碰数仓的
+# pod 都必须把这块卷挂到同一个绝对路径 /warehouse，否则它看到的是自己容器里的空目录
+# （不会报错，只是每张表都没数据）。挂载点由 chart 的 storage.warehouse.mountPath 给出，
+# k8s 那几份 YAML 里写死 /warehouse，两处必须一致。
+#
+# 为什么不是 S3：对象存储没有目录、没有 rename、没有 append，语义是"每个对象一次
+# 网络往返"。Hive 外表 + Spark 的写法（建目录、改名、按分区覆盖、扫小文件）恰好全是
+# 它不擅长的动作，提交阶段逐个 rename 更是直接卡在元数据操作上。换到 NFS 之后是普通
+# POSIX 语义：rename 就是 rename，没有 committer、没有小文件。对象存储仍用于**产物
+# 分发**（Spark 发行包、作业 jar、Flink 检查点/保存点），那几件事与数仓无关。
+#
+# RWX 是硬要求：Spark driver/executor、Flink JM/TM、HMS、Spark Thrift、建表 hook 与
+# 建目录 hook 会同时挂它。
+#
+# 容量：数仓重建后 ods 71 GB 上下、dwd/dws/ads 数十 GB 合计约 90 GB。单块 PVC 的上限
+# 是 200Gi（命名空间的 LimitRange 卡的，见 offline-dataset-pvc.yaml 的同一段说明），
+# 所以这里请求到顶。
+#
+# reclaimPolicy 是 Delete（nfs-client 这个 SC 的属性）—— **别删这块 PVC**：
+# PV 一旦回收，整个数仓连同 30 天分区一起没，只能重跑七个 stage 从数据集重建。
+# =============================================================================
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: warehouse-nfs
+  namespace: advisor-bbt
+  labels:
+    app: db-course
+    role: warehouse
+spec:
+  accessModes:
+    - ReadWriteMany
+  storageClassName: nfs-client
+  resources:
+    requests:
+      storage: 200Gi

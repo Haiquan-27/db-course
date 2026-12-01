@@ -1,6 +1,6 @@
 # 公用层: 启用全部 infra 组件 (首次部署/灾备重建时用)
-# 注：存储基座是 S3（values.yaml 的 storage.s3.*），chart 里没有 hdfs/yarn；
-#     HBase 走 standalone 单进程 + PVC。
+# 注：数仓的存储基座是 NFS 共享卷（values.yaml 的 storage.warehouse.*），chart 里没有 hdfs/yarn；
+#     对象存储只承担产物分发。HBase 走 standalone 单进程 + PVC。
 infra:
   kafka:            {enabled: true, brokers: 1}
   hbase:            {enabled: true, storage: 100Gi}

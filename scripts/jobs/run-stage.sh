@@ -88,11 +88,13 @@ DT_TO="$(norm_dt "$DT_TO")"
 # stage 表
 # ---------------------------------------------------------------------------
 # 字段：JOB_CLASS / ARGS / DEADLINE / 资源 /
-#       PACKAGES（空=不需要 --packages 现拉）/ S3A_COMMITTER / DATASET_PVC
+#       PACKAGES（空=不需要 --packages 现拉）/ DATASET_PVC
+#
+# 数仓卷（warehouse-nfs → /warehouse）**不在这个表里**：每个 stage 都要，没有开关。
+# 驱动侧的挂载写在模板的 pod spec 里，executor 侧由模板里的 WAREHOUSE_ARGS 加。
 #
 # 资源规格的取值理由（都是实测出来的，不是拍的）：
-#   dataset-to-ods  —— 全量 71GB。executor 多给（重写文件是纯 I/O），deadline 12h
-#                      （写 8629 个文件的 commit 在 rustfs 上慢一个量级）。
+#   dataset-to-ods  —— 全量 71GB。executor 多给（重写文件是纯 I/O），deadline 12h。
 #   id-map          —— 整窗口 events ∪ orders 按 (device, user) 聚合再按设备取最新，
 #                      是一次大 shuffle；规模落在 dwd 之下、dws 之上，所以给 8。
 #                      结果只有几百万行（设备数），一次跑完两处物化（Hive + HBase）。
@@ -106,8 +108,8 @@ DT_TO="$(norm_dt "$DT_TO")"
 # ⚠️ executor 最多能用多少内存 = **EXEC_MEM + EXEC_OVERHEAD** 这一个和，别的都不是旋钮。
 #    Spark 建 executor pod 时会把 pod 模板里那个容器的 resources 整个覆盖成
 #    heap+overhead（requests 和 limits 都写同一个值），所以模板里写多少都不生效，
-#    LimitRange 的比值约束也就不适用（恒为 1）。堆外（S3A 的 disk buffer、ORC 写入的
-#    列式/编码缓冲、shuffle 读的 direct buffer）只有 EXEC_OVERHEAD 这么多。
+#    LimitRange 的比值约束也就不适用（恒为 1）。堆外（ORC 写入的列式/编码缓冲、
+#    shuffle 读的 direct buffer、JVM 自身的 non-heap）只有 EXEC_OVERHEAD 这么多。
 #    默认 overhead 是 max(384Mi, 0.1×heap)，8g 堆只剩 0.9g 给堆外 —— 写大表必被杀
 #    （2026-11-30 装 ad_impressions 时实测：容器 10Gi，写盘 stage 开跑一分钟就 exit 137）。
 #    driver 的 requests/limits 走下面的 DRIVER_*，仍受 LimitRange 的 memory 比值 ≤ 4 约束。
@@ -116,11 +118,11 @@ case "$STAGE" in
     JOB_CLASS=com.db.course.spark.DatasetToOdsJob
     DEADLINE=43200
     # overhead 12g：写 11.6 亿行、52 个 256MB 文件时，4 个并发 task 的堆外
-    # （S3A disk buffer + ORC 编码 + shuffle direct buffer）实测超过 2g（默认值）就被
+    # （ORC 编码 + shuffle direct buffer + JVM 自身）实测超过 2g（默认值）就被
     # 容器 OOMKilled。堆 8g 不动，堆外给到 12g ⇒ 容器 20Gi。
     EXEC_INSTANCES=10; EXEC_CORES=4; EXEC_MEM=8g; EXEC_OVERHEAD=12g; DRIVER_MEM=8g
     DRIVER_REQ_CPU=4; DRIVER_REQ_MEM=6Gi; DRIVER_LIM_MEM=12Gi
-    DATASET_PVC=1; S3A_COMMITTER=magic; PACKAGES=""
+    DATASET_PVC=1; PACKAGES=""
     ARGS="--dataset-root /data --target-file-mb 256"
     # 没有 @DT@ —— 这一条 stage 默认整份装载，且**不会**因为命令行给了窗口就变小
     # （传了也无效，脚本会打提醒）。理由：ODS 是数据集的镜像，末尾要对 manifest 的
@@ -135,7 +137,7 @@ case "$STAGE" in
     DEADLINE=10800
     EXEC_INSTANCES=8; EXEC_CORES=4; EXEC_MEM=8g; EXEC_OVERHEAD=6g; DRIVER_MEM=8g
     DRIVER_REQ_CPU=4; DRIVER_REQ_MEM=6Gi; DRIVER_LIM_MEM=12Gi
-    DATASET_PVC=0; S3A_COMMITTER=magic; PACKAGES=""
+    DATASET_PVC=0; PACKAGES=""
     ARGS="@DT@ --ods-db ods --dwd-db dwd --hbase-zk-quorum hbase-master-svc:2181"
     # 不开数据集 PVC：从 ods.* 读（事件已装进 Hive）。窗口既决定 dwd.dwd_id_map
     # 的覆盖率，也决定实时腿能补回多少匿名事件 —— 跑 "今天-1" 就只有昨天的设备。
@@ -145,7 +147,7 @@ case "$STAGE" in
     DEADLINE=7200
     EXEC_INSTANCES=4; EXEC_CORES=2; EXEC_MEM=4g; EXEC_OVERHEAD=2g; DRIVER_MEM=4g
     DRIVER_REQ_CPU=2; DRIVER_REQ_MEM=4Gi; DRIVER_LIM_MEM=8Gi
-    DATASET_PVC=0; S3A_COMMITTER=""; PACKAGES=""
+    DATASET_PVC=0; PACKAGES=""
     ARGS="--ods-db ods --hbase-zk-quorum hbase-master-svc:2181"
     ;;
   dwd-build)
@@ -153,8 +155,7 @@ case "$STAGE" in
     DEADLINE=21600
     EXEC_INSTANCES=12; EXEC_CORES=4; EXEC_MEM=8g; EXEC_OVERHEAD=8g; DRIVER_MEM=8g
     DRIVER_REQ_CPU=4; DRIVER_REQ_MEM=6Gi; DRIVER_LIM_MEM=12Gi
-    # 不用 magic：dwd 全是按 dt 分区的表，magic 不支持动态分区覆盖（见 SparkSupport.session 的注释）。
-    DATASET_PVC=0; S3A_COMMITTER=""; PACKAGES=""
+    DATASET_PVC=0; PACKAGES=""
     ARGS="@DT@ --ods-db ods --dwd-db dwd"
     ;;
   dws-build)
@@ -162,8 +163,7 @@ case "$STAGE" in
     DEADLINE=14400
     EXEC_INSTANCES=10; EXEC_CORES=4; EXEC_MEM=8g; EXEC_OVERHEAD=6g; DRIVER_MEM=8g
     DRIVER_REQ_CPU=4; DRIVER_REQ_MEM=6Gi; DRIVER_LIM_MEM=12Gi
-    # 同上：dws 也是分区表，走 Spark 默认 committer。
-    DATASET_PVC=0; S3A_COMMITTER=""; PACKAGES=""
+    DATASET_PVC=0; PACKAGES=""
     ARGS="@DT@ --dwd-db dwd --dws-db dws"
     ;;
   ads-build)
@@ -171,8 +171,7 @@ case "$STAGE" in
     DEADLINE=10800
     EXEC_INSTANCES=8; EXEC_CORES=4; EXEC_MEM=8g; EXEC_OVERHEAD=4g; DRIVER_MEM=8g
     DRIVER_REQ_CPU=4; DRIVER_REQ_MEM=6Gi; DRIVER_LIM_MEM=12Gi
-    # 同上：ads 也是分区表，走 Spark 默认 committer。
-    DATASET_PVC=0; S3A_COMMITTER=""; PACKAGES=""
+    DATASET_PVC=0; PACKAGES=""
     ARGS="@DT@ --dws-db dws --dwd-db dwd --ads-db ads"
     ;;
   ads-to-mysql)
@@ -180,7 +179,7 @@ case "$STAGE" in
     DEADLINE=3600
     EXEC_INSTANCES=2; EXEC_CORES=2; EXEC_MEM=4g; EXEC_OVERHEAD=2g; DRIVER_MEM=4g
     DRIVER_REQ_CPU=2; DRIVER_REQ_MEM=4Gi; DRIVER_LIM_MEM=8Gi
-    DATASET_PVC=0; S3A_COMMITTER=""; PACKAGES=""
+    DATASET_PVC=0; PACKAGES=""
     ARGS="@DT@ --ads-db ads --mysql-url jdbc:mysql://mysql-svc:3306/db_course_analytics?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC --mysql-user root --mysql-password root"
     ;;
   *) echo "未知 stage: $STAGE" >&2; usage ;;
@@ -234,7 +233,6 @@ rendered="$(sed \
   -e "s|__DRIVER_REQ_CPU__|$(subst "$DRIVER_REQ_CPU")|g" \
   -e "s|__DRIVER_REQ_MEM__|$(subst "$DRIVER_REQ_MEM")|g" \
   -e "s|__DRIVER_LIM_MEM__|$(subst "$DRIVER_LIM_MEM")|g" \
-  -e "s|__S3A_COMMITTER__|$(subst "$S3A_COMMITTER")|g" \
   -e "s|__PACKAGES__|$(subst "$PACKAGES")|g" \
   -e "s|__DATASET_PVC__|$(subst "$DATASET_PVC")|g" \
   "$TEMPLATE")"

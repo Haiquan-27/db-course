@@ -1,6 +1,6 @@
 {{- if .Values.app.hiveMetastore.enabled }}
-# Hive Metastore — uses ConfigMap for hive-site.xml + core-site.xml
-# Password injected via envsubst at startup
+# Hive Metastore —— hive-site.xml 里放 MySQL 连接（元数据），core-site.xml 里放 fs.defaultFS。
+# 密码/凭据不写进 ConfigMap：留占位符，启动时用 Secret 里的环境变量替换。
 ---
 apiVersion: v1
 kind: ConfigMap
@@ -22,13 +22,19 @@ data:
       <property><name>datanucleus.schema.autoCreateAll</name><value>true</value></property>
       <property><name>hive.metastore.schema.verification</name><value>false</value></property>
       <property><name>hive.metastore.uris</name><value>thrift://0.0.0.0:9083</value></property>
+      <!-- 新建库的 DB_LOCATION_URI 从这里派生（客户端的 HiveConf 同值，见 hooks/hive-init.yaml）。 -->
       <property><name>hive.metastore.warehouse.dir</name><value>{{ include "db-course.warehouseRoot" . }}/hive-warehouse</value></property>
     </configuration>
   core-site.xml: |
     <?xml version="1.0"?>
     <configuration>
-      <property><name>fs.defaultFS</name><value>s3a://{{ .Values.storage.s3.bucket }}</value></property>
-      {{- include "db-course.s3aPropsXml" . | nindent 6 }}
+      <!-- 默认文件系统 = 本机路径。数仓挂在 NFS 卷上，表 LOCATION 写的是
+           file:///warehouse/...，所以 HMS 自己也要以本机路径去看它 ——
+           托管表的目录创建、DROP TABLE 的清理都是 HMS 干的活。 -->
+      <property><name>fs.defaultFS</name><value>file:///</value></property>
+      <!-- 建目录时不要收权限：HMS 以 uid 1000 建库表目录，而写数据的是 spark 镜像的
+           uid 185 —— 收了就是 drwxr-xr-x，185 写不进去。见 values.yaml 的 storage 一节。 -->
+      <property><name>fs.permissions.umask-mode</name><value>000</value></property>
     </configuration>
 ---
 apiVersion: apps/v1
@@ -60,7 +66,7 @@ spec:
                       - cpu
       initContainers:
         - name: init-mysql-driver
-          # 只是个 MySQL JDBC driver 载体（alpine + connector jar），与 DolphinScheduler 无关。
+          # 只是个 MySQL JDBC driver 载体（alpine + connector jar），与调度平台无关。
           # registry 里仍是旧镜像名；来源见 docker/mysql-driver/Dockerfile。
           image: harbor.bbt.sspu.edu.cn/sspu/dolphinscheduler-init:3.2.0
           imagePullPolicy: Always
@@ -79,15 +85,12 @@ spec:
             - -c
             - |
               sed -e "s/__PASSWORD_PLACEHOLDER__/${MYSQL_PASSWORD}/g" \
-                  -e "s/__S3_ACCESS_KEY__/${S3_ACCESS_KEY}/g" \
-                  -e "s/__S3_SECRET_KEY__/${S3_SECRET_KEY}/g" \
                   /opt/hive-config/hive-site.xml > /tmp/hive-site.xml
               cp /opt/hive-config/core-site.xml /tmp/core-site.xml
-              sed -i -e "s/__S3_ACCESS_KEY__/${S3_ACCESS_KEY}/g" -e "s/__S3_SECRET_KEY__/${S3_SECRET_KEY}/g" /tmp/core-site.xml
               export HIVE_CONF_DIR=/tmp
               export HADOOP_CONF_DIR=/tmp
-              # hive 镜像自带 hadoop-aws / aws-java-sdk-bundle，但不在默认 classpath 上
-              export HADOOP_CLASSPATH=/opt/hadoop/share/hadoop/tools/lib/*
+              # hive 镜像里的 JVM 不认 cgroup 限额（见记忆 hadoop-image-jvm-ignores-cgroup），
+              # 不钉堆的话它按宿主机内存开堆，这个 512Mi/1Gi 的容器会被 OOMKilled。
               export HADOOP_CLIENT_OPTS="-Xmx1G"
               export SERVICE_NAME=metastore
               # 首次启动时建 metastore 表结构（幂等：-info 成功就跳过）。
@@ -108,22 +111,16 @@ spec:
                 secretKeyRef:
                   name: db-course-secrets
                   key: mysql-password
-            - name: S3_ACCESS_KEY
-              valueFrom:
-                secretKeyRef:
-                  name: db-course-secrets
-                  key: s3-access-key
-            - name: S3_SECRET_KEY
-              valueFrom:
-                secretKeyRef:
-                  name: db-course-secrets
-                  key: s3-secret-key
           volumeMounts:
             - name: mysql-driver
               mountPath: /opt/hive/lib/mysql-connector-java.jar
               subPath: mysql-connector-java.jar
             - name: hive-config
               mountPath: /opt/hive-config
+            # 数仓本体。缺了它，托管表的目录创建/DROP 清理会静默落到容器本地 ——
+            # 表现为"表建好了，但没有数据，重启后表还在路径却是空的"。
+            - name: warehouse
+              mountPath: {{ .Values.storage.warehouse.mountPath }}
           resources:
             requests:
               cpu: 250m
@@ -149,6 +146,9 @@ spec:
         - name: hive-config
           configMap:
             name: hive-metastore-config
+        - name: warehouse
+          persistentVolumeClaim:
+            claimName: {{ .Values.storage.warehouse.claim }}
 ---
 apiVersion: v1
 kind: Service
