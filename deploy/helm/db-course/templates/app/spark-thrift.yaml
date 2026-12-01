@@ -198,9 +198,19 @@ spec:
               # SPARK_CONF_DIR 让 start-thriftserver.sh 用拷出来的那份，
               # 而不是镜像自带的 $SPARK_HOME/conf。
               export SPARK_CONF_DIR=/tmp/spark-conf
-              # start-thriftserver.sh 是 spark-submit 的壳：它启动的是常驻的
-              # HiveThriftServer2 应用，前台运行直到被信号杀死。
-              exec /opt/spark/sbin/start-thriftserver.sh --name spark-thrift-server
+              # start-thriftserver.sh 走的是 sbin/spark-daemon.sh，而它默认
+              # `nohup ... &` **后台**拉起 spark-submit 就自己退出 —— PID 1 一退，
+              # 容器整组被杀，服务一次都没起来过。症状是"3 秒后 exitCode=0 的
+              # CrashLoopBackOff"，容器日志里只有一行
+              # "starting ..., logging to ...out"，真正的异常在那个 .out 里，
+              # 而它随容器一起没了。
+              # SPARK_NO_DAEMONIZE 正是 Spark 给这种场景留的开关：
+              # spark-daemon.sh 的 execute_command 见到它就不 nohup，直接前台
+              # 跑那条 spark-submit --class HiveThriftServer2。
+              # 不加 --name：脚本自己会传 --name "Thrift JDBC/ODBC Server"，
+              # 再传一次是重复选项，没必要去赌解析器的行为。
+              export SPARK_NO_DAEMONIZE=1
+              exec /opt/spark/sbin/start-thriftserver.sh
           ports:
             - containerPort: 10000
               name: thrift
