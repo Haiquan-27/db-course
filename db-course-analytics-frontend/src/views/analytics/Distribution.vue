@@ -37,24 +37,14 @@
         <ChartPanel
           :title="`按 ${currentDimension?.dimensionCn || dimension || '区间'} 的用户分布`"
           :subtitle="snapshotDt ? `快照日期 ${snapshotDt} · 窗口 ${windowDays} 天` : ''"
+          :help="rollupHelp"
           :option="barOption"
           :loading="loading"
           :error="error"
           :height="340"
           @chart-click="onBarClick"
           @chart-hover="onBarHover"
-        >
-          <!--
-            图被截过就必须说，否则"城市只剩 11 个 + 其他"会被当成"就这么多城市"。
-          -->
-          <template v-if="rolledUpCount > 0" #footer>
-            <div class="footnote">
-              这个维度有 {{ chartRows.length }} 个非空区间，画不下 ——
-              柱图只画前 {{ CHART_MAX_BUCKETS - 1 }} 项，其余 {{ rolledUpCount }} 项并成灰色的
-              「其他 {{ rolledUpCount }} 项」。<b>明细表里是全量</b>，用那里的「#」（bucket_order）排序看完整分布。
-            </div>
-          </template>
-        </ChartPanel>
+        />
       </el-col>
       <el-col :md="24" :lg="10">
         <ChartPanel
@@ -74,7 +64,7 @@
       <template #header>
         <div class="panel-head">
           <span class="panel-title">区间明细</span>
-          <el-tag size="small" type="info" effect="plain">按 bucket_order 升序</el-tag>
+          <el-tag size="small" type="info" effect="plain">按区间顺序</el-tag>
         </div>
       </template>
       <el-alert v-if="error" type="error" :closable="false" show-icon :title="error" />
@@ -114,14 +104,6 @@
           </el-table-column>
         </el-table>
       </template>
-
-      <div class="footnote">
-        <b>排序用 bucket_order，不能用 bucket 字符串</b> —— "8" 按字典序小于 "4"，
-        直接排字符串会把区间顺序打乱（图看着没错、数据是错的，最容易漏掉的一类问题）。
-        另外这是一个<b>跨日快照</b>而非趋势：窗口指标本身随时间滑动，
-        把它画成按天的曲线会得到一个"每天都在变但不是趋势"的假趋势，
-        所以这里锚定区间内最新的 dt。
-      </div>
     </el-card>
   </div>
 </template>
@@ -218,6 +200,14 @@ const rolledUpCount = computed(() =>
   chartRows.value.length > CHART_MAX_BUCKETS
     ? chartRows.value.length - (CHART_MAX_BUCKETS - 1)
     : 0
+)
+
+/** 只在真的合并了区间时才提示，且说明柱图与明细表的行数为何不同。 */
+const rollupHelp = computed(() =>
+  rolledUpCount.value > 0
+    ? `共 ${chartRows.value.length} 个区间，柱图只画前 ${CHART_MAX_BUCKETS - 1} 项，`
+      + `其余 ${rolledUpCount.value} 项合并为「其他」。完整数据见下方明细表。`
+    : ''
 )
 
 /** 明细交互：柱/扇区与表格行双向高亮。 */
@@ -440,5 +430,4 @@ watch(() => store.windowParams, load, { deep: true })
 .focus-metric b { color: #409EFF; }
 :deep(.el-table .is-focused) td { background: #ECF5FF !important; }
 :deep(.el-table .is-linked) td { background: #F5F7FA !important; }
-.footnote { margin-top: 12px; font-size: 12px; line-height: 1.8; color: #909399; }
 </style>

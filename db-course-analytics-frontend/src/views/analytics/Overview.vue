@@ -17,6 +17,7 @@
         <ChartPanel
           title="核心指标日趋势"
           :subtitle="trendSubtitle"
+          help="两条线量级差 5 倍，各用一根纵轴（左：活跃用户，右：PV）。"
           :option="trendOption"
           :loading="loadingTrend"
           :error="errorTrend"
@@ -25,46 +26,28 @@
           <template #extra>
             <AxisScaleSwitch v-model="trendScale" />
           </template>
-          <template #footer>
-            <div class="footnote">
-              纵轴默认<b>从 0 起</b>：两条线都近似平直，那正是数据的真实形状{{ flatnessText }}。
-              把轴截断到数据区间（"按数据缩放"）能把这点波动放大给看清 ——
-              但那样画出来的锯齿是<b>被放大的</b>，不是业务在剧烈震荡。
-              两条线量级差 5 倍，所以各用一根纵轴（左：活跃用户，右：PV）。
-            </div>
-          </template>
         </ChartPanel>
       </el-col>
       <el-col :md="24" :lg="8">
         <ChartPanel
           title="实时事件量"
-          :subtitle="realtime?.available ? `dt=${realtime.dt} · 回放累计` : '实时层（Flink 直写）'"
+          :subtitle="realtime?.available ? `截至 ${realtime.dt} · 实时累计` : '实时'"
+          help="实时累计值：同一批数据重复导入时会偏高，当天准确值见「事件分析」页。"
           :option="realtimeOption"
           :loading="loadingHome"
           :error="errorHome"
           :note="realtimeNote"
           :height="330"
-        >
-          <template #footer>
-            <div class="footnote">
-              事件名比事件分析页少，不是漏数：这里只统计<b>走 Kafka 的</b>事件 ——
-              数据集原生的 10 类，加上回放器补投的 <code>order</code>（共 11 类）。
-              <code>login</code> 是 DWD 批处理派生出来的，根本不进实时链路，
-              所以这条图里永远不会出现它（要看 12 类事件全集去事件分析页）。
-              另外实时链路是<b>逐条消费</b>的，画的是 Flink 已经处理完的那部分：
-              回放器的投递速度高于作业的处理速度，积压没排完之前，排在每天回放末尾的
-              <code>order</code> 会比其它事件晚很多才出现。
-            </div>
-          </template>
-        </ChartPanel>
+        />
       </el-col>
     </el-row>
 
     <el-row :gutter="16" class="mt16">
-      <el-col :md="24" :lg="16">
+      <el-col :span="24">
         <ChartPanel
           title="分钟级在线设备数"
-          subtitle="Flink 按分钟精确去重 → MySQL，每 30 秒自动刷新"
+          subtitle="每 30 秒自动刷新"
+          help="按分钟统计的当前在线设备数，单位是设备。"
           :option="onlineOption"
           :loading="loadingOnline"
           :error="errorOnline"
@@ -73,53 +56,7 @@
           <template #extra>
             <AxisScaleSwitch v-model="onlineScale" />
           </template>
-          <template #footer>
-            <div class="footnote">
-              这是 Flink 在每个分钟窗口里对 <code>device_id</code> 精确去重后的结果
-              （不是 Redis HLL 的估计值）；单位是<b>设备</b>不是人。
-              它与上面那条 T+1 的曲线并排：一条是"截至昨日"，一条是"此刻"。
-              横轴是事件时间的分钟刻度（UTC，与数据分区口径一致）；浏览器在 UTC+8，
-              所以轴上 12:00 对应本地 20:00 —— 这条曲线只用来读形状，不当作本地钟点。
-            </div>
-          </template>
         </ChartPanel>
-      </el-col>
-      <el-col :md="24" :lg="8">
-        <el-card shadow="never" class="path-card">
-          <template #header>
-            <div class="path-head">数据从哪来</div>
-          </template>
-          <div class="path-item">
-            <el-tag size="small" type="success" effect="plain">预聚合</el-tag>
-            <div>
-              <div class="path-title">T+1 图表（指标卡、日趋势）</div>
-              <div class="path-desc">
-                Spark 批处理把指标提前聚合进 <code>ads_*</code> 表（MySQL），
-                查询只是按主键取一段行；前面还有 Redis 缓存。
-              </div>
-            </div>
-          </div>
-          <div class="path-item">
-            <el-tag size="small" type="info" effect="plain">实时</el-tag>
-            <div>
-              <div class="path-title">右侧两个面板</div>
-              <div class="path-desc">
-                回放器 → Flume → Kafka → Flink 实时写入 MySQL/Redis；
-                在线设备曲线每 30 秒自动刷新。
-              </div>
-            </div>
-          </div>
-          <div class="path-item">
-            <el-tag size="small" type="warning" effect="plain">口径</el-tag>
-            <div>
-              <div class="path-title">日期与去重</div>
-              <div class="path-desc">
-                分区按 UTC 切、整体时效 T+1；顶栏的"数据截至"是最新有数据的那一天，
-                不一定等于查询窗口的结束日。去重用户数不能跨事件/跨天相加。
-              </div>
-            </div>
-          </div>
-        </el-card>
       </el-col>
     </el-row>
   </div>
@@ -133,7 +70,7 @@ import AxisScaleSwitch from '../../components/AxisScaleSwitch.vue'
 import { getOnlineDevices, getOverview, getOverviewHome } from '../../api/analytics'
 import { useAnalyticsStore } from '../../stores/analytics'
 import { CATEGORY_AXIS, GRID, TOOLTIP, VALUE_AXIS, axisRange, barSeries, compactAxisLabel, emptyOption, lineSeries } from '../../utils/charts'
-import { compactNumber, deltaPercent, moneyCompact, spreadText } from '../../utils/format'
+import { compactNumber, deltaPercent, moneyCompact } from '../../utils/format'
 
 const store = useAnalyticsStore()
 
@@ -157,40 +94,20 @@ const errorHome = ref('')
 const errorOnline = ref('')
 
 const realtime = computed(() => home.value?.realtime || null)
-/**
- * 实时层没数据不是错误，是一句提示 —— 见 ChartPanel 对 error/note 的区分。
- *
- * 有数据时也要说清口径：Flink 的计数是"每 5 分钟窗口的新增量累加"，回放器
- * 重复回放同一日时会继续累加，所以这张图的数会大于该日的真实总量。
- * 真实日总量看上面那条 T+1 趋势（或事件分析页），这里只回答"实时链路此刻收到了多少"。
- */
+/** 实时层没数据不是错误，是一句状态提示。口径见面板标题旁的 ?。 */
 const realtimeNote = computed(() => {
   const r = realtime.value
   if (!r) return ''
   if (!r.available) return r.note || '实时层还没有数据'
-  return '实时计数按 (dt, 事件) 累加写入（至少一次语义）：回放器重复回放同一日时会大于该日真实总量，真实日总量以 T+1 预聚合为准。'
+  return ''
 })
 
 const latest = computed(() => trend.value.at(-1) || null)
 const previous = computed(() => (trend.value.length > 1 ? trend.value.at(-2) : null))
 
-/**
- * 脚注里那句"波动有多大"必须从数据算，不能写死（原来写的是"都在 ±0.3% 以内"，
- * 实测极差 0.32% —— 按"±0.3%"= 半幅读还算对（半幅 0.16%），按"波动 0.3%"= 区间读
- * 就已经是假话，而这句中文两种读法都成立。数字贴着自己的声称边界，窗口一换就翻。
- * 见 utils/format.js 的 spreadText：它同时报极差和半幅，避免"±0.3%"到底指哪个的歧义。
- * 数据没到位时返回空串，脚注整段不渲染，而不是印出一对空括号。
- */
-const flatnessText = computed(() => {
-  const dau = spreadText(trend.value.map((d) => d.dau), 'DAU')
-  const pv = spreadText(trend.value.map((d) => d.pv), 'PV')
-  const parts = [dau, pv].filter(Boolean)
-  return parts.length ? `（窗口内 ${parts.join('；')}）` : ''
-})
-
 const trendSubtitle = computed(() => {
-  if (!latest.value) return 'Spark 预聚合到 MySQL（T+1）'
-  return `截至 ${latest.value.dt} · Spark 预聚合到 MySQL，前端只做取行`
+  if (!latest.value) return ''
+  return `截至 ${latest.value.dt}`
 })
 
 /** 环比只在"前一天确实在区间里"时才算 —— 否则拿上个月的最后一天冒充昨天。 */
@@ -227,7 +144,7 @@ const cards = computed(() => {
   return [
     {
       label: '活跃用户数',
-      hint: 'login 事件由 DWD 派生（每个用户每天一条），口径 = 当天有会话（session_id）的用户，也就是这里的 DAU。',
+      hint: '当天访问过平台的用户数。',
       value: r.dau,
       change: changeOf('dau'),
       color: '#409EFF',
@@ -249,7 +166,7 @@ const cards = computed(() => {
     },
     {
       label: '支付用户数',
-      hint: '支付口径 = orders.pay_time 非空（不是 status="paid"）。',
+      hint: '完成支付的用户数。',
       value: r.payUsers,
       change: changeOf('payUsers'),
       color: '#F56C6C',
@@ -442,19 +359,4 @@ watch(() => store.windowParams, loadTrend, { deep: true })
 .card-row { margin-bottom: 16px; }
 .card-row .el-col { margin-bottom: 16px; }
 .mt16 { margin-top: 16px; }
-
-.path-card { border-radius: 10px; border: 1px solid #EBEEF5; height: 100%; }
-.path-head { font-size: 15px; font-weight: 600; color: #303133; }
-.path-item { display: flex; gap: 10px; padding: 10px 0; border-bottom: 1px dashed #F2F3F5; }
-.path-item:last-child { border-bottom: none; }
-.path-title { font-size: 13px; font-weight: 600; color: #303133; margin-bottom: 4px; }
-.path-desc { font-size: 12px; line-height: 1.6; color: #909399; }
-.path-desc code {
-  background: #f5f7fa;
-  padding: 1px 4px;
-  border-radius: 3px;
-  font-size: 11px;
-  color: #606266;
-}
-.footnote { font-size: 12px; line-height: 1.6; color: #909399; }
 </style>

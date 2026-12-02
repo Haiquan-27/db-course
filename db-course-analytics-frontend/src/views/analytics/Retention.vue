@@ -22,7 +22,8 @@
       <el-col :md="24" :lg="14">
         <ChartPanel
           title="队列留存曲线"
-          subtitle="day0 = 该队列用户的首次活跃日；留存率 = 第 N 日仍活跃 / 队列规模"
+          subtitle="留存率 = 第 N 日仍活跃 ÷ 队列规模"
+          help="队列以用户的首次活跃日为第 0 天。"
           :option="curveOption"
           :loading="loadingCohort"
           :error="errorCohort"
@@ -34,13 +35,6 @@
             <el-select v-model="maxDayN" size="small" class="w130" @change="loadCohort">
               <el-option v-for="d in dayOptions" :key="d" :label="`看前 ${d} 日`" :value="d" />
             </el-select>
-          </template>
-          <template #footer>
-            <div class="footnote">
-              队列日 0 取的是 <code>first_active_date</code>（首次活跃），不是注册日 ——
-              用注册日当起点会把"注册了但当天没来"的用户也算进队列规模，
-              第 0 日留存率就永远不会是 100%。
-            </div>
           </template>
         </ChartPanel>
       </el-col>
@@ -64,7 +58,7 @@
         <div class="panel-head">
           <div class="head-left">
             <span class="panel-title">单用户点查</span>
-            <el-tag size="small" type="warning" effect="dark" class="path-tag">Spark SQL · 无预聚合</el-tag>
+            <el-tag size="small" type="warning" effect="dark" class="path-tag">即时查询</el-tag>
           </div>
           <el-tag v-if="pointElapsed !== null" size="small" :type="pointElapsed > 1000 ? 'warning' : 'success'" effect="plain">
             实测 {{ duration(pointElapsed) }}
@@ -82,8 +76,8 @@
         type="warning"
         :closable="false"
         show-icon
-        title="Spark Thrift Server 当前不可达，单用户点查不可用"
-        description="上面两张队列留存图读 MySQL 预聚合表，不受影响；下方只读 SQL 控制台同样走 STS，当前也不显示。"
+        title="查询服务暂不可用，单用户点查不可用"
+        description="上方留存曲线不受影响。"
       />
 
       <template v-else-if="store.meta">
@@ -108,24 +102,21 @@
 
         <template v-if="userData">
           <div class="slow-note">
-            这条查询由 Spark 对 Hive 里的 <code>dws</code>/<code>dwd</code> 现算
-            （4 条 SQL：画像、留存、逐日明细、最近订单），耗时
-            <b>{{ duration(userData.elapsedMs) }}</b>。
-            这条查询没有预聚合，耗时随扫描量增长。
+            即时查询，本次耗时 <b>{{ duration(userData.elapsedMs) }}</b>。
           </div>
 
           <el-row :gutter="16" class="mt12">
             <el-col :md="24" :lg="12">
-              <div class="sub-title">用户画像（dws_user_profile）</div>
+              <div class="sub-title">用户画像</div>
               <el-descriptions v-if="profileRow" :column="2" border size="small" class="kv">
                 <el-descriptions-item v-for="(v, k) in profileRow" :key="k" :label="String(k)">
                   {{ v === null || v === '' ? '-' : v }}
                 </el-descriptions-item>
               </el-descriptions>
-              <el-empty v-else description="没有这个用户的画像记录（ID 是否正确？）" :image-size="60" />
+              <el-empty v-else description="没有该用户的画像记录" :image-size="60" />
             </el-col>
             <el-col :md="24" :lg="12">
-              <div class="sub-title">留存标记（dws_user_retention）</div>
+              <div class="sub-title">留存明细</div>
               <el-descriptions v-if="retentionRow" :column="2" border size="small" class="kv">
                 <el-descriptions-item v-for="(v, k) in retentionRow" :key="k" :label="String(k)">
                   {{ v === null || v === '' ? '-' : v }}
@@ -174,7 +165,7 @@
         <div class="panel-head">
           <div class="head-left">
             <span class="panel-title">只读 SQL 控制台</span>
-            <el-tag size="small" type="info" effect="plain">dws / dwd / ads</el-tag>
+            <el-tag size="small" type="info" effect="plain">只读</el-tag>
           </div>
           <el-tag v-if="sqlResult" size="small" type="success" effect="plain">
             {{ duration(sqlResult.elapsedMs) }} · {{ sqlResult.rows?.length || 0 }} 行<template v-if="sqlResult.truncated">（已截断）</template>
@@ -183,10 +174,7 @@
       </template>
 
       <div class="sql-hint">
-        走的还是 Spark Thrift Server。护栏是服务端强制的：只允许 <b>SELECT</b>，
-        库名必须写成 <code>库.表</code> 且限定在 <code>dws</code>/<code>dwd</code>/<code>ads</code>，
-        没写 <code>LIMIT</code> 会被补上，写操作/多语句/注释一律拒绝。
-        这些不是前端校验 —— 前端校验挡不住 curl。
+        只读查询：仅支持 <b>SELECT</b>，未写 <code>LIMIT</code> 时自动补上。
       </div>
 
       <el-input
@@ -218,7 +206,7 @@
           />
         </el-table>
         <div class="sql-meta">
-          来源 {{ sqlResult.source }} · 服务端执行 {{ duration(sqlResult.elapsedMs) }}
+          耗时 {{ duration(sqlResult.elapsedMs) }}
           <span v-if="sqlResult.sql" class="sql-echo">· 实际执行：{{ sqlResult.sql }}</span>
         </div>
       </template>
@@ -606,13 +594,5 @@ watch(() => store.windowParams, loadCohort, { deep: true })
   font-family: 'SF Mono', Menlo, Consolas, monospace;
   font-size: 11px;
   color: #B1B3B8;
-}
-.footnote { font-size: 12px; line-height: 1.8; color: #909399; }
-.footnote code {
-  background: #f5f7fa;
-  padding: 1px 4px;
-  border-radius: 3px;
-  font-size: 11px;
-  color: #606266;
 }
 </style>

@@ -2,7 +2,7 @@
   <div class="page">
     <el-card shadow="never" class="filter-card">
       <div class="filter-row">
-        <span class="filter-label">榜单</span>
+        <FilterLabel text="榜单" />
         <el-select v-model="board" class="w260" @change="onBoardChange">
           <el-option
             v-for="b in store.boards"
@@ -15,33 +15,22 @@
           </el-option>
         </el-select>
 
-        <span class="filter-label">周期</span>
+        <FilterLabel text="周期" />
         <el-select v-model="period" class="w120" @change="onPeriodChange">
           <el-option label="日榜" value="day" />
           <el-option label="周榜" value="week" />
           <el-option label="月榜" value="month" />
         </el-select>
 
-        <span class="filter-label">期次</span>
+        <FilterLabel text="期次" :tip="periodHint + ' 本页按期次统计，不受顶栏时段影响。'" />
         <el-select v-model="dt" class="w180" clearable placeholder="最新一期" @change="load">
           <el-option v-for="d in dates" :key="d" :label="periodLabel(d)" :value="d" />
         </el-select>
 
-        <span class="filter-label">Top N</span>
+        <FilterLabel text="Top N" />
         <el-select v-model="topN" class="w110" @change="load">
           <el-option v-for="n in [10, 20, 50, 100]" :key="n" :label="n" :value="n" />
         </el-select>
-      </div>
-      <div class="filter-hint">
-        {{ periodHint }}
-        <!--
-          顶栏那个日期区间是全局的，但排行榜的接口按 board/period/dt 取"期次"，
-          根本没有 from/to 参数（见 LeaderboardController）。不说明的话，用户改了
-          顶栏区间、这页纹丝不动，会以为页面坏了。
-        -->
-        <span class="hint-window">
-          本页取的是<b>期次</b>（周榜一期=一周），不读顶栏的查询窗口 —— 改顶栏区间不会影响这里。
-        </span>
       </div>
     </el-card>
 
@@ -63,7 +52,10 @@
         <el-card shadow="never" class="table-card" v-loading="loading">
           <template #header>
             <div class="panel-head">
-              <span class="panel-title">榜单明细</span>
+              <span class="panel-title">
+                榜单明细
+                <HelpIcon tip="「变化」= 上期名次 − 本期名次：空值表示新上榜，0 表示名次未变。" />
+              </span>
               <div class="head-tools">
                 <el-input
                   v-model="keyword"
@@ -129,25 +121,14 @@
         </el-card>
       </el-col>
     </el-row>
-
-    <el-card shadow="never" class="footnote-card mt16">
-      <div class="footnote">
-        <b>名次变化由服务端算好（<code>rank_delta = prev_rank - rank</code>），前端不重算。</b>
-        前端重算的版本在"上一期这个人不在榜上"时会得到 null 参与减法，
-        结果是"整列变成 null"或"新上榜被显示成下降 N 名"。空值表示<b>新上榜</b>，
-        0 表示持平，两者是不同的含义。
-        <br />
-        周榜的期次 dt 是那一周的<b>周一</b>、月榜是 1 号 —— 所以"上周的榜单"
-        不能按"今天是几号减 7 天"算，那个日期在 ADS 里根本不存在，
-        查询会返回空。这里由服务端解析期次并在响应里回显。
-      </div>
-    </el-card>
   </div>
 </template>
 
 <script setup>
 import { computed, nextTick, onMounted, ref } from 'vue'
 import ChartPanel from '../../components/ChartPanel.vue'
+import FilterLabel from '../../components/FilterLabel.vue'
+import HelpIcon from '../../components/HelpIcon.vue'
 import { getLeaderboard } from '../../api/analytics'
 import { useAnalyticsStore } from '../../stores/analytics'
 import { CATEGORY_AXIS, TOOLTIP, VALUE_AXIS, barSeries, compactAxisLabel, emptyOption, hexToRgba, PALETTE } from '../../utils/charts'
@@ -187,7 +168,7 @@ const boardTitle = computed(() => boardMeta.value?.boardCn || board.value)
 const periodHint = computed(() => {
   if (period.value === 'week') return '周榜的期次日期是那一周的周一。'
   if (period.value === 'month') return '月榜的期次日期是该月 1 号。'
-  return '日榜的期次日期就是当天（T+1，UTC 切分区）。'
+  return '日榜的期次日期就是当天。'
 })
 
 /** 金额类指标显示两位小数，计数类显示整数。 */
@@ -354,9 +335,6 @@ onMounted(async () => {
 .filter-card { border-radius: 10px; border: 1px solid #EBEEF5; margin-bottom: 16px; }
 .filter-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .filter-label { font-size: 13px; color: #606266; font-weight: 500; }
-.filter-hint { margin-top: 10px; font-size: 12px; color: #909399; line-height: 1.6; }
-.hint-window { display: block; margin-top: 2px; color: #C0C4CC; }
-.hint-window b { color: #909399; }
 .w110 { width: 110px; }
 .w120 { width: 120px; }
 .w160 { width: 160px; }
@@ -384,15 +362,6 @@ onMounted(async () => {
 .table-card { border-radius: 10px; border: 1px solid #EBEEF5; }
 .panel-head { display: flex; align-items: center; justify-content: space-between; }
 .panel-title { font-size: 15px; font-weight: 600; color: #303133; }
-.footnote-card { border-radius: 10px; border: 1px solid #EBEEF5; }
-.footnote { font-size: 12px; line-height: 1.9; color: #909399; }
-.footnote code {
-  background: #f5f7fa;
-  padding: 1px 4px;
-  border-radius: 3px;
-  font-size: 11px;
-  color: #606266;
-}
 
 .rank-badge {
   display: inline-flex;
