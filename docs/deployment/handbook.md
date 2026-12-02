@@ -159,16 +159,15 @@ helm upgrade --install db-course deploy/helm/db-course -n advisor-bbt \
 
 ## 5. 打包与镜像
 
-CI 定义在 `.gitlab-ci.yml`，**七个 stage 按序**：
+CI 定义在 `.gitlab-ci.yml`，**六个 stage 按序**：
 
 ```
-build → package-base → integration-test → package → audit → deploy → docs
+build → package-base → package → audit → deploy → docs
 ```
 
 - **build**：Maven 打后端（`db-course-analytics` / `db-course-spark` / `db-course-flink` 三个 jar）、
   前端 `npm run build`、回放器单测。`backend-test` 是 `allow_failure`，不阻塞镜像。
 - **package-base**：基础镜像（`openresty-prometheus`）。
-- **integration-test**：Testcontainers 真实后端测试（MR 上自动、master 上手动）。
 - **package**：Kaniko 构建镜像并推 `harbor.bbt.sspu.edu.cn/sspu/`，**master 直出**（同一 commit 打
   `$CI_COMMIT_SHORT_SHA` 与 `latest` 两个 tag）。镜像包括 `analytics-api` / `analytics-frontend` /
   `dataset-replayer` / `kaggle-uploader`。

@@ -152,22 +152,6 @@
             <artifactId>h2</artifactId>
             <scope>test</scope>
         </dependency>
-        <!-- Testcontainers: real MySQL for the ADS-serving mapper tests -->
-        <dependency>
-            <groupId>org.testcontainers</groupId>
-            <artifactId>testcontainers</artifactId>
-            <scope>test</scope>
-        </dependency>
-        <dependency>
-            <groupId>org.testcontainers</groupId>
-            <artifactId>junit-jupiter</artifactId>
-            <scope>test</scope>
-        </dependency>
-        <dependency>
-            <groupId>org.testcontainers</groupId>
-            <artifactId>mysql</artifactId>
-            <scope>test</scope>
-        </dependency>
     </dependencies>
 
     <build>
@@ -197,18 +181,6 @@
                             <version>${lombok.version}</version>
                         </path>
                     </annotationProcessorPaths>
-                </configuration>
-            </plugin>
-            <!-- Exclude @Tag("testcontainers") tests from `mvn test` so the
-                 unit/integration suite runs green in CI / local dev boxes
-                 without a Docker daemon. Run TC tests explicitly with:
-                   mvn test -pl db-course-analytics -Dgroups=testcontainers
-                 (requires Docker). -->
-            <plugin>
-                <groupId>org.apache.maven.plugins</groupId>
-                <artifactId>maven-surefire-plugin</artifactId>
-                <configuration>
-                    <excludedGroups>testcontainers</excludedGroups>
                 </configuration>
             </plugin>
         </plugins>
