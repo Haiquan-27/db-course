@@ -22,8 +22,8 @@
       <el-col :md="24" :lg="14">
         <ChartPanel
           title="队列留存曲线"
-          subtitle="留存率 = 第 N 日仍活跃 ÷ 队列规模"
-          help="队列以用户的首次活跃日为第 0 天。"
+          :subtitle="cohortSubtitle"
+          help="队列以用户的首次活跃日为第 0 天；留存率 = 第 N 日仍活跃 ÷ 队列规模。"
           :option="curveOption"
           :loading="loadingCohort"
           :error="errorCohort"
@@ -41,7 +41,8 @@
       <el-col :md="24" :lg="10">
         <ChartPanel
           title="队列规模"
-          subtitle="每个队列日有多少用户（分母）· 点柱子选中队列"
+          subtitle="点柱子选中该队列"
+          help="各队列日的用户数，也就是留存率的分母。"
           :option="sizeOption"
           :loading="loadingCohort"
           :error="errorCohort"
@@ -275,6 +276,12 @@ const byCohort = computed(() => {
       size: Number(rs[0]?.cohortSize || 0),
       points: [...rs].sort((a, b) => Number(a.dayN) - Number(b.dayN))
     }))
+})
+
+/** 副标题只放数据事实（队列条数与最近队列日）；口径在标题旁的 ? 里。 */
+const cohortSubtitle = computed(() => {
+  const list = byCohort.value
+  return list.length ? `${list.length} 个队列 · 最新 ${list[0].date}` : ''
 })
 
 /** 曲线最多画 6 条队列：再多颜色分不出来，图例也会盖住图。按队列规模取前 6。 */
