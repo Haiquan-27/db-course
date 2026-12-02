@@ -789,10 +789,10 @@ object AdsBuildJob {
     c.spark.sql("""
       SELECT 'user' AS subject, 'active_days' AS dimension, '活跃天数' AS dimension_cn,
              '天' AS bucket_unit, '窗口内活跃天数：1 / 2-3 / 4-7 / 8-14 / 15-30 / 30+' AS remark
-      UNION ALL SELECT 'user', 'event_cnt', '事件次数', '次', '窗口内事件总数（12 类，含派生的 login/order）：1-10 / 11-50 / 51-200 / 201-1000 / 1000+'
+      UNION ALL SELECT 'user', 'event_cnt', '事件次数', '次', '窗口内事件总数：1-10 / 11-50 / 51-200 / 201-1000 / 1000+'
       UNION ALL SELECT 'user', 'amount', '消费金额', '元', '窗口内支付金额：0 / 1-50 / 50-200 / 200-500 / 500-1000 / 1000+'
-      UNION ALL SELECT 'user', 'active_hour', '活跃时段', '时', '按活跃天数取主导小时，0-23（UTC）'
-      UNION ALL SELECT 'user', 'device_type', '设备类型', '', '用户设备类型（mobile/desktop/tablet）'
+      UNION ALL SELECT 'user', 'active_hour', '活跃时段', '时', '出现次数最多的那个小时（0-23 时）'
+      UNION ALL SELECT 'user', 'device_type', '设备类型', '', '手机 / 电脑 / 平板'
       UNION ALL SELECT 'user', 'city', '城市', '', '用户所在城市'
       UNION ALL SELECT 'user', 'register_channel', '注册渠道', '', '注册来源渠道'
       UNION ALL SELECT 'user', 'age_band', '年龄区间', '', '按出生年份推算的年龄段'
