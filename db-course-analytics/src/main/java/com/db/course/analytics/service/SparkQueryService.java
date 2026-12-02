@@ -268,8 +268,7 @@ public class SparkQueryService {
         out.put("recentOrders", orders.getRows());
         out.put("elapsedMs", elapsedMs);
         out.put("source", "spark");
-        out.put("note", "这条路径没有预聚合，Spark 对 Hive 里的 dws/dwd 现算；"
-                + "耗时随扫描量增长");
+        out.put("note", "即时查询：结果现查现算，耗时随查询范围增加");
         return out;
     }
 

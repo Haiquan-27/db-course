@@ -244,7 +244,7 @@ public class AdsQueryService {
         Map<String, Object> out = new LinkedHashMap<>();
         if (dt == null) {
             out.put("available", false);
-            out.put("note", "实时层还没有数据 —— 回放器（dataset-replayer）与 Flink 作业起了吗？");
+            out.put("note", "实时数据尚未接入");
             return out;
         }
         List<RealtimeEventStat> daily = mapper.selectRealtimeDaily(dt);
