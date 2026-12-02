@@ -178,25 +178,17 @@ const windowTip = computed(() => {
   const from = store.from || w.from
   const to = store.to || w.to
   const through = store.dataThrough
-  const behind = through && to > through ? `（窗口结束日 ${to} 还没有分区）` : ''
-  return `查询窗口：${from} ~ ${to}${behind}。最新有数据的一天：${through || to}。分区按 UTC 切，整体时效 T+1。`
+  const behind = through && to > through ? `（${to} 暂无数据）` : ''
+  return `统计时段：${from} ~ ${to}${behind}。数据更新至 ${through || to}。`
 })
 
 /** Grafana 只在部署时配了才显示链接 —— 写死一个打不开的地址比不显示更糟。 */
 const grafanaUrl = import.meta.env.VITE_GRAFANA_URL || ''
 
-/** 浏览器所在时区（形如 UTC+8）。 */
-const tzLabel = computed(() => {
-  const off = -Math.round(new Date().getTimezoneOffset() / 60)
-  return `UTC${off >= 0 ? '+' : ''}${off}`
-})
-
 const clockTip = computed(() => {
   const off = -Math.round(new Date().getTimezoneOffset() / 60)
-  const gap = off === 0
-    ? '本地时区就是 UTC，读数可以直接与图表横轴对齐。'
-    : `本地比 UTC 快 ${off} 小时，换算到分区口径要减掉这个差值。`
-  return `浏览器本地时间（${tzLabel.value}）。数据分区与图表横轴按 UTC 切 —— ${gap}`
+  if (off === 0) return '本机时间，与图表横轴一致。'
+  return `本机时间${off > 0 ? '，比图表横轴快 ' + off : '，比图表横轴慢 ' + -off} 小时。`
 })
 
 function updateTime() {

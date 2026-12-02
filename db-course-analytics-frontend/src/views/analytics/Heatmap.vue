@@ -2,15 +2,14 @@
   <div class="page">
     <el-card shadow="never" class="filter-card">
       <div class="filter-row">
-        <span class="filter-label">投放位 / 页面区域</span>
+        <FilterLabel
+          text="投放位 / 页面区域"
+          tip="点击坐标已按屏幕比例归一化，不同分辨率的设备可以直接对比。"
+        />
         <el-select v-model="placement" class="w240" clearable placeholder="全部" @change="load">
           <el-option v-for="p in placements" :key="p" :label="p" :value="p" />
         </el-select>
         <el-button :icon="Refresh" size="small" :loading="loading" @click="load">刷新</el-button>
-        <span class="filter-hint">
-          坐标先按视口归一化到 0~1 再分桶，所以不同分辨率的点击落在同一个格子里 ——
-          否则 1440 宽的屏幕会把所有点击挤在左上角。
-        </span>
       </div>
     </el-card>
 
@@ -19,25 +18,14 @@
         <ChartPanel
           title="点击热力网格"
           :subtitle="gridSubtitle"
+          help="颜色越深 = 点击数越多。不选投放位时，同一格子的多个投放位合并展示；去重用户按各投放位分别去重后相加。"
           :option="heatmapOption"
           :loading="loading"
           :error="error"
           :height="440"
           @chart-click="onCellClick"
           @chart-hover="onCellHover"
-        >
-          <template #footer>
-            <div class="footnote">
-              颜色越深 = 点击数越多（色带从浅蓝到深蓝）。<code>dt</code> 锚定区间内最新一天（点击分布是快照不是趋势）。
-              点格子可在右侧明细里定位；点右侧某一行，格子上会标出选中框。
-              数据来自 Spark 预聚合的 <code>ads_click_grid</code>（MySQL），
-              坐标已按视口归一化并分桶。
-              不选投放位时，同一格子上的多个投放位先<b>按格子把点击数相加</b>再画 ——
-              否则后一个投放位会整片盖住前一个，图上只剩其中一个（<b>去重用户</b>是各投放位
-              分别去重后相加，同一用户在同一格点过两个投放位会重复计一次；点击数不受影响）。
-            </div>
-          </template>
-        </ChartPanel>
+        />
       </el-col>
       <el-col :md="24" :lg="9">
         <el-card shadow="never" class="table-card" v-loading="loading">
@@ -94,6 +82,7 @@
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { Refresh } from '@element-plus/icons-vue'
 import ChartPanel from '../../components/ChartPanel.vue'
+import FilterLabel from '../../components/FilterLabel.vue'
 import { getHeatmap, getPlacements } from '../../api/analytics'
 import { useAnalyticsStore } from '../../stores/analytics'
 import { TOOLTIP, emptyOption } from '../../utils/charts'
@@ -382,7 +371,6 @@ watch(() => store.windowParams, load, { deep: true })
 .filter-card { border-radius: 10px; border: 1px solid #EBEEF5; margin-bottom: 16px; }
 .filter-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .filter-label { font-size: 13px; color: #606266; font-weight: 500; }
-.filter-hint { font-size: 12px; color: #909399; line-height: 1.6; max-width: 620px; }
 .w240 { width: 240px; }
 .table-card { border-radius: 10px; border: 1px solid #EBEEF5; }
 .panel-head { display: flex; align-items: center; justify-content: space-between; }
@@ -403,12 +391,4 @@ watch(() => store.windowParams, load, { deep: true })
 .focus-metric b { color: #409EFF; }
 :deep(.el-table .is-focused) td { background: #ECF5FF !important; }
 :deep(.el-table .is-linked) td { background: #F5F7FA !important; }
-.footnote { font-size: 12px; line-height: 1.8; color: #909399; }
-.footnote code {
-  background: #f5f7fa;
-  padding: 1px 4px;
-  border-radius: 3px;
-  font-size: 11px;
-  color: #606266;
-}
 </style>

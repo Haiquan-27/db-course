@@ -2,14 +2,13 @@
   <div class="page">
     <el-card shadow="never" class="filter-card">
       <div class="filter-row">
-        <span class="filter-label">归因窗口</span>
+        <FilterLabel
+          text="归因窗口"
+          tip="从第一步起，允许在多少天内走完后续步骤。窗口越大转化率越高，比较时请固定同一窗口。"
+        />
         <el-select v-model="windowDays" class="w160" @change="load">
           <el-option v-for="w in windowOptions" :key="w" :label="`${w} 天`" :value="w" />
         </el-select>
-        <span class="filter-hint">
-          窗口 = 从第一步开始，最多允许多少天内走完后续步骤。窗口越大转化率越高
-          （同一批用户有更多时间走完），所以比较转化率时窗口必须固定。
-        </span>
       </div>
     </el-card>
 
@@ -17,7 +16,8 @@
       <el-col :md="24" :lg="14">
         <ChartPanel
           title="注册 → 登录 → 浏览 → 下单 → 支付"
-          :subtitle="snapshot ? `快照日期 ${snapshot.dt}（区间内最新一天）` : '区间内最新一天'"
+          :subtitle="snapshot ? `快照日期 ${snapshot.dt}` : ''"
+          help="第 1 步为累计注册用户（非当日新增）；第 2 步「登录」= 当日活跃用户；「支付」= 已完成支付。"
           :option="funnelOption"
           :loading="loading"
           :error="error"
@@ -36,7 +36,8 @@
       <el-col :md="24" :lg="10">
         <ChartPanel
           title="整体转化率趋势"
-          subtitle="首步 → 末步的用户留存比，按 dt"
+          subtitle="首步 → 末步的用户留存比"
+          help="纵轴默认从 0 起；切换到「按数据缩放」可放大窄区间内的波动。"
           :option="trendOption"
           :loading="loading"
           :error="error"
@@ -44,13 +45,6 @@
         >
           <template #extra>
             <AxisScaleSwitch v-model="trendScale" />
-          </template>
-          <template #footer>
-            <div class="footnote">
-              纵轴默认<b>从 0 起</b>。当前窗口内整体转化率{{ trendRangeText }}，
-              从 0 起是一条平线 —— 那说明"没有趋势"，本身就是结论；
-              "按数据缩放"能看清它在窄区间里怎么动，但那样的起伏是被放大的。
-            </div>
           </template>
         </ChartPanel>
       </el-col>
@@ -61,7 +55,7 @@
         <div class="panel-head">
           <span class="panel-title">逐步明细</span>
           <el-tag size="small" type="info" effect="plain">
-            用户数沿步骤单调不增 —— 这是链式交集（S<sub>k</sub> = S<sub>k-1</sub> ∩ T<sub>k</sub>）的结果
+            用户逐级取交集，人数不递增
           </el-tag>
         </div>
       </template>
@@ -106,13 +100,6 @@
           </el-table-column>
         </el-table>
 
-        <div class="footnote">
-          <b>口径：</b>第 2 步的 <code>login</code> 事件由 DWD 派生（每个用户每天一条），
-          判定条件 = 当天有会话（按 <code>session_id</code> 去重）的用户，也就是活跃用户；
-          "支付" = <code>orders.pay_time</code> 非空（不是 <code>status='paid'</code>）。
-          步骤 1 是<strong>截至当日已注册的全部用户</strong>（不是当日新注册），所以首步用户数
-          远大于当日 DAU —— 漏斗看的是"注册用户里有多少人走完后续步骤"，DAU 是另一个口径。
-        </div>
       </template>
     </el-card>
   </div>
@@ -121,6 +108,7 @@
 <script setup>
 import { computed, onMounted, ref, watch } from 'vue'
 import ChartPanel from '../../components/ChartPanel.vue'
+import FilterLabel from '../../components/FilterLabel.vue'
 import AxisScaleSwitch from '../../components/AxisScaleSwitch.vue'
 import { getFunnel, getFunnelWindows } from '../../api/analytics'
 import { useAnalyticsStore } from '../../stores/analytics'
@@ -242,8 +230,8 @@ const funnelOption = computed(() => {
 })
 
 /**
- * 整体转化率序列（按 dt 升序）。趋势图和它的脚注读同一份 —— 脚注里再抄一遍口径，
- * 抄出来的那份早晚会跟数据走散（下面 trendRangeText 的由来）。
+ * 整体转化率序列（按 dt 升序）：每天取末步的 overall_rate，
+ * 即"首步 → 末步"的整体转化率。
  */
 const overallTrend = computed(() => {
   if (!rows.value.length) return { dates: [], overall: [] }
@@ -259,23 +247,6 @@ const overallTrend = computed(() => {
     return Number(last?.overallRate || 0)
   })
   return { dates: entries.map(([dt]) => dt), overall }
-})
-
-/**
- * 脚注里报的区间必须**从数据算**，不能写死。
- *
- * 这里原来写的是"15%~25%"，而首步是累计注册用户（100 万）、末步是支付 ——
- * 当前口径实测在 38%~39%，脚注和图上那条线差着 15 个百分点，读者只会以为图是错的。
- * 区间随窗口/数据滑动，写死的数字没有能一直对的那天。
- */
-const trendRangeText = computed(() => {
-  const list = overallTrend.value.overall.filter((v) => Number.isFinite(v))
-  if (!list.length) return ''
-  const lo = Math.min(...list)
-  const hi = Math.max(...list)
-  const mid = list.reduce((s, v) => s + v, 0) / list.length
-  // 波动小到读不出区间时，报一个数比报一个 0.05 个百分点宽的区间更清楚。
-  return hi - lo < 0.005 ? `稳定在 ${percent(mid)} 上下` : `在 ${percent(lo)}~${percent(hi)} 之间波动`
 })
 
 const trendOption = computed(() => {
@@ -334,7 +305,6 @@ watch(() => store.windowParams, load, { deep: true })
 .filter-card { border-radius: 10px; border: 1px solid #EBEEF5; margin-bottom: 16px; }
 .filter-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .filter-label { font-size: 13px; color: #606266; font-weight: 500; }
-.filter-hint { font-size: 12px; color: #909399; line-height: 1.6; max-width: 640px; }
 .w160 { width: 160px; }
 .mt16 { margin-top: 16px; }
 .table-card { border-radius: 10px; border: 1px solid #EBEEF5; }
@@ -364,17 +334,4 @@ watch(() => store.windowParams, load, { deep: true })
 .focus-loss b { color: #F56C6C; }
 :deep(.el-table .is-focused) td { background: #ECF5FF !important; }
 :deep(.el-table .is-linked) td { background: #F5F7FA !important; }
-.footnote {
-  margin-top: 12px;
-  font-size: 12px;
-  line-height: 1.8;
-  color: #909399;
-}
-.footnote code {
-  background: #f5f7fa;
-  padding: 1px 4px;
-  border-radius: 3px;
-  font-size: 11px;
-  color: #606266;
-}
 </style>

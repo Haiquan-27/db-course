@@ -2,15 +2,13 @@
   <div class="page">
     <el-card shadow="never" class="filter-card">
       <div class="filter-row">
-        <span class="filter-label">事件</span>
+        <FilterLabel
+          text="事件"
+          tip="选「全部事件」时只有 PV 可以跨事件相加 —— 去重用户数和会话数不能：同一个用户会同时出现在多个事件里。看单个事件的 UV 请选中该事件。"
+        />
         <el-select v-model="eventName" clearable placeholder="全部事件" class="w220" @change="load">
           <el-option v-for="n in store.eventNames" :key="n" :label="n" :value="n" />
         </el-select>
-        <span class="filter-hint">
-          选"全部事件"时只有 <b>PV</b> 可以跨事件相加 —— <b>去重用户数和会话数都不能</b>：
-          同一个用户 / 同一次会话会同时出现在多个事件里。总趋势里的会话数取
-          <code>ads_overview_daily</code> 的平台级去重值。要看单个事件的 UV 就选那个事件。
-        </span>
       </div>
     </el-card>
 
@@ -30,7 +28,8 @@
       <el-col :md="24" :lg="16">
         <ChartPanel
           :title="eventName ? `「${eventName}」的趋势` : '全部事件的总量趋势'"
-          subtitle="ads_event_daily · 一天一行"
+          subtitle=""
+          help="选单个事件时，PV / UV / 设备数三条线共用一根轴。"
           :option="trendOption"
           :loading="loading"
           :error="error"
@@ -38,14 +37,6 @@
         >
           <template #extra>
             <AxisScaleSwitch v-model="trendScale" />
-          </template>
-          <template #footer>
-            <div class="footnote">
-              纵轴默认<b>从 0 起</b>。{{ volatilityText }}"按数据缩放"
-              能把它放大看清 —— 代价是把这点波动画成看起来很大的锯齿。
-              选单个事件时三条线（PV / UV / 设备数）共用一根轴：量级差一个数量级，
-              从 0 起才能看出谁比谁大多少。
-            </div>
           </template>
         </ChartPanel>
       </el-col>
@@ -138,11 +129,12 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import ChartPanel from '../../components/ChartPanel.vue'
 import StatCard from '../../components/StatCard.vue'
+import FilterLabel from '../../components/FilterLabel.vue'
 import AxisScaleSwitch from '../../components/AxisScaleSwitch.vue'
 import { getEventDaily, getFunnel, getOverview } from '../../api/analytics'
 import { useAnalyticsStore } from '../../stores/analytics'
 import { CATEGORY_AXIS, GRID, TOOLTIP, VALUE_AXIS, axisRange, barSeries, compactAxisLabel, emptyOption, lineSeries } from '../../utils/charts'
-import { compactNumber, plainNumber, spreadText } from '../../utils/format'
+import { compactNumber, plainNumber } from '../../utils/format'
 
 const store = useAnalyticsStore()
 
@@ -182,7 +174,7 @@ const cards = computed(() => {
   return [
     {
       label: '登录用户数',
-      hint: 'login 事件由 DWD 派生（每个用户每天一条），口径 = 当天有会话（session_id 去重）的用户，等于活跃用户数（DAU）。',
+      hint: '当天访问过平台的用户数。',
       value: r.dau,
       color: '#409EFF',
       icon: 'User'
@@ -190,21 +182,21 @@ const cards = computed(() => {
     // 漏斗接口失败时不渲染这张卡，而不是拿 newUsers 顶替 —— 0 和"没拿到"是两回事。
     cumulativeRegistered.value === null ? null : {
       label: '累计注册用户',
-      hint: '注册时间不晚于该日的去重用户（ads_funnel_daily 第 1 步）。数据集在 2026-09 之后没有新注册，所以"当日新增"会是 0，这里用累计口径。',
+      hint: '注册时间不晚于该日的用户数（累计口径）。',
       value: cumulativeRegistered.value,
       color: '#67C23A',
       icon: 'Plus'
     },
     {
       label: '下单用户数',
-      hint: '当天有订单（orders.create_time 落在当天）的去重用户。',
+      hint: '当天有下单的用户数。',
       value: r.orderUsers,
       color: '#E6A23C',
       icon: 'ShoppingCart'
     },
     {
       label: '购买用户数',
-      hint: '支付口径 = orders.pay_time 非空（不是 status="paid"）。',
+      hint: '完成支付的用户数。',
       value: r.payUsers,
       color: '#F56C6C',
       icon: 'Wallet'
@@ -232,17 +224,6 @@ const trendPv = computed(() =>
       : rs.reduce((s, r) => s + Number(r.pv || 0), 0)
   )
 )
-
-/**
- * 脚注里"日间波动有多大"从数据算，不写死。
- * 原来写的是"通常不到 1%" —— 那是句凭印象的话：它没说清是极差还是 ±，
- * 换到单事件下钻（某个事件一天的量可能只有几百）就未必成立，而读者没法核。
- * spreadText 把极差和半幅都报出来（见 utils/format.js）。
- */
-const volatilityText = computed(() => {
-  const t = spreadText(trendPv.value, '窗口内事件量的')
-  return t ? `${t} —— ` : ''
-})
 
 /** 事件合计（窗口内），按 PV 降序。 */
 const byEvent = computed(() => {
@@ -471,7 +452,6 @@ watch(() => store.windowParams, load, { deep: true })
 .filter-card { border-radius: 10px; border: 1px solid #EBEEF5; margin-bottom: 16px; }
 .filter-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .filter-label { font-size: 13px; color: #606266; font-weight: 500; }
-.filter-hint { font-size: 12px; color: #909399; line-height: 1.6; }
 .w220 { width: 220px; }
 .w200 { width: 200px; }
 .mt16 { margin-top: 16px; }

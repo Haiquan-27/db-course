@@ -4,6 +4,9 @@
       <div class="panel-head">
         <div class="panel-title-wrap">
           <span class="panel-title">{{ title }}</span>
+          <el-tooltip v-if="help" :content="help" placement="top">
+            <el-icon class="panel-help"><QuestionFilled /></el-icon>
+          </el-tooltip>
           <span v-if="subtitle" class="panel-subtitle">{{ subtitle }}</span>
         </div>
         <div class="panel-extra">
@@ -49,18 +52,24 @@
 
 <script setup>
 import { computed } from 'vue'
+import { QuestionFilled } from '@element-plus/icons-vue'
 import { emptyOption } from '../utils/charts'
 
 /**
  * 图表卡片：标题 + 加载态 + 错误/提示 + 图表，四处都在用的同一套外壳。
  *
- * 特意把 error 与 note 分开：error 是"这次请求失败了"，note 是"请求成功了但
- * 这件事本身有话说"（例如实时层还没有数据 —— 那不是故障，是回放器没起）。
- * 混成一个的话，就没法区分"链路断了"和"这一层本来就没开"。
+ * error 与 note 分开：error 是"这次请求失败了"，note 是"请求成功了但状态要说一句"
+ * （例如实时层还没起 —— 那不是故障）。混成一个就没法区分"链路断了"和"这一层没开"。
+ *
+ * help 是**口径**（"这个指标怎么算的"），一句话，收在标题旁的 ? 里。
+ * 口径不铺在画布上：卡片上留长段说明，读的人第一眼看到的就不是数据了。
+ * 展开的推导、取舍、为什么这么定 —— 那些属于 docs/，不属于看板。
  */
 const props = defineProps({
   title: { type: String, required: true },
   subtitle: { type: String, default: '' },
+  /** 口径说明，一句话，渲染成标题旁的 ?。 */
+  help: { type: String, default: '' },
   option: { type: Object, default: null },
   loading: { type: Boolean, default: false },
   error: { type: String, default: '' },
@@ -120,6 +129,7 @@ function onChartHover(params) {
   font-size: 12px;
   color: #909399;
 }
+.panel-help { font-size: 14px; color: #C0C4CC; cursor: help; align-self: center; }
 .panel-extra {
   display: flex;
   align-items: center;
