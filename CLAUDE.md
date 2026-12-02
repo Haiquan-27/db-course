@@ -191,6 +191,14 @@ writes/multi-statements/comments. Frontend validation can't stop `curl`, so it i
   `uv(login) ≡ dau`; `order` = one event per `dwd_order` row, `event_id = order:<order_id>`.
   Event analysis therefore has **12** event names (10 native + `login` + `order`).
   注册 = `users.register_time` in window; 支付 = `orders.pay_time` non-null.
+- **`event_id` is not unique in the dataset.** ~0.3% of events are reported twice, and a few hundred
+  per day are the *same* `event_id` on **two different devices/users** (different `user_id` and
+  `device_id`, identical `event_time`). DWD's two-leg merge therefore dedups on
+  **`(event_id, device_id)`** with a **total** order (`_prio, event_time, session_id, user_id`).
+  Keying on `event_id` alone breaks two things: the arbitrariness of the tie means the *same input
+  run twice* yields different output, and — because `__ev_dedup` is a lazy view read twice (once to
+  derive `login`, once to write) — the two reads can pick different owners, silently reassigning a
+  real user's event and breaking `uv(login) ≡ dau`.
 - **~15% of events have no `user_id`.** `id-map` builds `dwd.dwd_id_map` (Hive) + `dim:id_map`
   (HBase) — per `device_id`, the window's **most recent** session with a non-empty `user_id`
   (global-latest: early events can borrow later login info; documented simplification). DWD uses

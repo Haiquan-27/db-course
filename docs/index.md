@@ -20,7 +20,7 @@
                   └──────────────────────────────────────────────────┘
                           │
                           ▼
-        dwd.*（两腿按 event_id 去重合并）→ dws.*（用户/餐厅粒度汇总）
+        dwd.*（两腿按 event_id + device_id 去重合并）→ dws.*（用户/餐厅粒度汇总）
                           │
                           ▼
         ads.*（九张分析结果表）──> MySQL db_course_analytics（+Redis 缓存）

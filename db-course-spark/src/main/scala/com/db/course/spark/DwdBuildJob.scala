@@ -385,12 +385,26 @@ object DwdBuildJob {
       c.notes += "track_stream 表不存在，仅批腿"
     }
 
-    // 去重：按 event_id 留 _prio 最小的一条；同来源内再按 event_time 取最早 ——
-    // 保证同一份输入跑两次得到同一份输出，否则 dt 分区会"抖动"，前后两次没法对比。
+    // 去重：按 (event_id, device_id) 留 _prio 最小的一条；同一来源内再按 event_time 取最早，
+    // 再用 session_id / user_id 定序 —— 排序键必须是**全序**，有它才谈得上幂等。这个视图是 lazy
+    // 的，被 login 派生和 INSERT OVERWRITE 各读一次；只按 (_prio, event_time) 排的话，平局由
+    // shuffle 决定，两次读会各自选出不同的赢家（实测 11-25 有 6 条事件就这样被劈成两半：赢的那次
+    // 拿走了事件行，输的那次没看到会话证据 —— 于是 uv(login) 比 DAU 少 2 人，且同一天重跑两次
+    // dt 分区会"抖动"，前后不能比）。
+    //
+    // 分区键里带 device_id：数据集的 event_id **不唯一**（约 0.3% 的事件重复上报），其中一小撮
+    // （实测 362 起/天）是两台设备共用了同一个 event_id —— user_id / device_id 都不同，event_time
+    // 还相同。只按 event_id 去重会把其中一个人的事件判给另一个人（那个人当天的事件整段消失）；
+    // 带上 device_id 各留各的。而同一份事件的**两腿重复** device_id 必然相同（批腿读 CSV、实时腿
+    // 原样透传），照样收敛到 _prio 更小的批腿。不用 user_id 当键，是因为它两腿各自 coalesce 出来
+    // （批腿查 Hive id_map、实时腿查 HBase id_map），映射快照不一致时会漏收敛、把一条事件算两次。
     val unionAll = legs.map(l => s"SELECT * FROM $l").mkString(" UNION ALL ")
     s.sql(s"""
       SELECT ${EVENT_COLS.map(x => s"`$x`").mkString(", ")}, dt FROM (
-        SELECT b.*, row_number() OVER (PARTITION BY event_id ORDER BY _prio, event_time) AS rn
+        SELECT b.*, row_number() OVER (
+          PARTITION BY event_id, device_id
+          ORDER BY _prio, event_time, session_id NULLS LAST, user_id
+        ) AS rn
         FROM ($unionAll) b
       ) x
       WHERE rn = 1

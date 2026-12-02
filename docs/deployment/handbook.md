@@ -392,7 +392,8 @@ mkdocs serve     # 本地预览（源码在 docs/，配置 mkdocs.yml）
 | 回放器 pod `ImagePullBackOff`，容器名 `flume` | `sspu/flume:1.11.0` 没构建/没推 | CI 的 `flume-image` job 是否绿；harbor 里 `sspu/flume` 的 tag 是否等于 `values.image.flume` |
 | 作业报 `schema drift` / 列数不符 | `dws_user_daily`（12 列）或 `ods.track_stream`（29 列）没按新 DDL 重建 | 按 §6.1 的 warning 先 DROP / ALTER，再重跑 |
 | 数字不对但接口不报错 | stage 顺序错，读到了上一次的旧分区 | 间隔一天以上重跑某层，要**从它往上把受影响的 `dt` 一起重跑**（只补 DWS 不补 DWD，DWS 会拿旧分区算新结果） |
-| ODS 对账"行数对不上" | 数据集本身约 0.3% 事件重复上报（同一 `event_id` 两次） | ODS 行数必须等于 manifest 的 `tables.<t>.rows`；**去重是 DWD 层的事** |
+| ODS 对账"行数对不上" | 数据集本身约 0.3% 事件重复上报（同一 `event_id` 两次） | ODS 行数必须等于 manifest 的 `tables.<t>.rows`；**去重是 DWD 层的事**，键是 `event_id` + `device_id`（其中 ~362 起/天是两台设备共用同一 id，按 `event_id` 单键去重会判错人） |
+| `uv(login)` 比 `dau` 少几个人（1~6 人/天） | `dwd_event` 去重键退化成只按 `event_id`（平局随机 + 没带 `device_id`）：同一条事件在"派生 login"和"写表"两次读里归了不同的人 | 断言 `COUNT(DISTINCT user_id) WHERE event_name='login'` ≡ `COUNT(DISTINCT user_id) WHERE session_id<>''`；不相等就说明 `__ev_dedup` 的 `PARTITION BY` / `ORDER BY` 不是全序，按 §5 重跑 DWD 起 |
 | 所有时间指标差 8 小时 | 数据集全程 UTC，浏览器/容器默认 UTC+8 | 分区是 UTC；前端用服务端返回的窗口，不在客户端算"昨天" |
 | 所有表都是空的 / 查询返回 0 行 | 数仓卷没挂上（`file:///warehouse` 是本机路径，没有网关兜底） | `kubectl -n advisor-bbt exec <pod> -- ls /warehouse`；对比别的 pod。表也在、查询也不报错，只是没数据 |
 | 写数仓目录报 `Permission denied` / `EACCES` | 写进程没设 `fs.permissions.umask-mode=000`（这块盘上 hive uid 1000、spark uid 185、flink root 混着建目录，NFS 不做 uid 映射） | 看报错目录的属主与权限；建库建表那侧还有一次 `chmod 0777`（`storage-init` hook） |

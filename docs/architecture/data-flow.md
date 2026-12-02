@@ -12,7 +12,7 @@ flowchart TB
     subgraph batch["批腿 —— 权威副本，T+1"]
         direction TB
         ODS["ods.*&nbsp;&nbsp;ORC<br/>events 按 dt 分区"]
-        DWD["dwd.*&nbsp;&nbsp;明细<br/>两腿按 event_id 去重合并"]
+        DWD["dwd.*&nbsp;&nbsp;明细<br/>两腿按 event_id + device_id 去重合并"]
         DWS["dws.*&nbsp;&nbsp;用户/餐厅粒度汇总"]
         ADS["ads.*&nbsp;&nbsp;九张分析结果表"]
         ODS --> DWD --> DWS --> ADS
@@ -52,7 +52,12 @@ flowchart TB
     API --> FE
 ```
 
-两条腿的汇合点是 **DWD**：批腿是权威副本，实时腿补当天的增量，两边按 `event_id` 去重合并。
+两条腿的汇合点是 **DWD**：批腿是权威副本，实时腿补当天的增量，两边按 `(event_id, device_id)`
+去重合并，`_prio` 更小的批腿优先。**键里必须带 `device_id`**：数据集的 `event_id` 并不唯一
+（约 0.3% 的事件重复上报，其中少数是两台设备共用了同一个 `event_id`），只按 `event_id` 去重会把
+其中一个人的事件判给另一个人。排序键还必须是全序（`_prio, event_time, session_id, user_id`），
+否则平局由 shuffle 决定 —— 这个视图被 `login` 派生和 `INSERT OVERWRITE` 各读一次，两次读会选出
+不同的赢家，`uv(login) ≡ DAU` 这条断言就会随机破掉。
 这个结构是工业界的常规做法 —— 离线链路保证"历史数据一定准"，实时链路保证"今天的数据现在就有"。
 
 ## 数据集
@@ -175,8 +180,11 @@ bash scripts/jobs/run-stage.sh ads-to-mysql --dry-run             # 只看会写
    （为它们注入 `/s3jars` 那一套已经随数仓搬离对象存储一起删掉了）
 
 **对账**：装完逐表 `count(*)` 必须等于 `manifest.json` 里 `tables.<t>.rows`，九张表都要过。
-注意数据集本身有 ~0.3% 的事件是**重复上报**的（同一 `event_id` 出现两次），所以
-**行数相等才是对的** —— 去重是 DWD 层的职责，ODS 层去重会让对账永远对不上。
+注意数据集本身有 ~0.3% 的事件是**重复上报**的（同一 `event_id` 出现两次），其中一小撮
+（实测 ~362 起/天）是**两台设备共用了同一个 `event_id`** —— `user_id`/`device_id` 都不同、
+`event_time` 还相同。所以
+**行数相等才是对的** —— 去重是 DWD 层的职责（键 = `event_id` + `device_id`），ODS 层去重会让
+对账永远对不上。
 
 ## 实时腿：回放器 → Flume → Kafka → Flink
 
