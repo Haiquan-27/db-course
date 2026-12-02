@@ -240,14 +240,13 @@ Remote: `git@git.bbt.sspu.edu.cn:jxy1/db-course.git`. Pipeline in `.gitlab-ci.ym
 1. **build** — `backend-build` (Maven package, 3 attempts to survive Nexus cold-cache 404s),
    `backend-test` (unit tests, `allow_failure: true`), `replayer-test`, `analytics-frontend-build`
 2. **package-base** — base images (`openresty-base-image`, `kaggle-uploader-image`)
-3. **integration-test**
-4. **package** — build images from `Dockerfile.ci.*` (artifact copy, single stage) and push to
+3. **package** — build images from `Dockerfile.ci.*` (artifact copy, single stage) and push to
    `harbor.bbt.sspu.edu.cn/sspu/` tagged `$CI_COMMIT_SHORT_SHA` + `latest`:
    `analytics-api`, `analytics-frontend`, `replayer-image`, and `upload-jars-to-s3` (job/flink jars → `s3://db-course/jars/`)
-5. **audit** — `guard-no-legacy-refs`. **Read the warning below.**
-6. **deploy** — manual on master: `deploy-chart-infra`, `deploy-chart-app`, plus
+4. **audit** — `guard-no-legacy-refs`. **Read the warning below.**
+5. **deploy** — manual on master: `deploy-chart-infra`, `deploy-chart-app`, plus
    `kubectl set image` for `analytics-api` / `analytics-frontend`
-7. **docs** — `docs-test` (MR) and `pages` (master)
+6. **docs** — `docs-test` (MR) and `pages` (master)
 
 `audit` sits *after* `package` on purpose: images still build on master (push-to-deploy), but leftover
 references block the manual deploy button — a half-migrated tree shouldn't reach the cluster.

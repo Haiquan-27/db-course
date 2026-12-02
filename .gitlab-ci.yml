@@ -62,7 +62,6 @@ cache:
 stages:
   - build
   - package-base
-  - integration-test
   - package
   # audit 排在 package 之后: 镜像照常构建（推 master 直出镜像），但残留引用会挡住
   # 手动 deploy —— 半迁移的树不该装进集群。
@@ -192,7 +191,7 @@ backend-test:
       for i in 1 2 3; do
         echo "=== mvn test attempt $i ==="
         find .m2/repository -name '*.lastUpdated' -delete 2>/dev/null || true
-        mvn test $MAVEN_CLI_OPTS -DexcludedGroups=testcontainers -U \
+        mvn test $MAVEN_CLI_OPTS -U \
           -Dmaven.wagon.http.retryHandler.count=3 && exit 0
         echo "attempt $i failed (nexus cold-cache 404?), retry in 20s"; sleep 20
       done
@@ -561,41 +560,3 @@ pages:
         - mkdocs.yml
         - requirements.txt
         - scripts/mkdocs/lunr.zh.js
-
-# =============================================================================
-# Stage: INTEGRATION-TEST — Testcontainers real-backend tests
-# MR 上自动跑；master 上手动跑；allow_failure 不阻塞 build
-# =============================================================================
-integration-test:
-  stage: integration-test
-  image: $MAVEN_IMAGE
-  needs: ["backend-build"]
-  services:
-    - name: docker:dind
-      alias: docker
-  variables:
-    DOCKER_HOST: tcp://docker:2375
-    DOCKER_TLS_CERTDIR: ""
-    DOCKER_DRIVER: overlay2
-  before_script:
-    - apt-get update -y && apt-get install -y docker.io
-  script:
-    - mvn -B $MAVEN_CLI_OPTS verify
-        -pl db-course-analytics
-        -DfailIfNoTests=false
-        -Dgroups=testcontainers
-  rules:
-    - if: $CI_MERGE_REQUEST_IID
-      when: on_success
-    - if: $CI_COMMIT_BRANCH == "master"
-      when: manual
-  allow_failure: true
-  timeout: 15m
-  cache:
-    key:
-      files:
-        - pom.xml
-      prefix: integration-test
-    paths:
-      - .m2/repository/
-    policy: pull
