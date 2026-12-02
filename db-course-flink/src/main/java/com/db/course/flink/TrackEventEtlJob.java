@@ -10,7 +10,6 @@ import org.apache.flink.streaming.api.datastream.DataStream;
 import org.apache.flink.streaming.api.environment.CheckpointConfig;
 import org.apache.flink.streaming.api.environment.StreamExecutionEnvironment;
 import org.apache.flink.streaming.api.functions.sink.filesystem.StreamingFileSink;
-import org.apache.flink.streaming.api.functions.sink.filesystem.bucketassigners.DateTimeBucketAssigner;
 import org.apache.flink.streaming.api.windowing.assigners.TumblingProcessingTimeWindows;
 import org.apache.flink.streaming.api.windowing.time.Time;
 import org.apache.flink.streaming.connectors.kafka.FlinkKafkaConsumer;
@@ -135,9 +134,14 @@ public class TrackEventEtlJob {
         //   TrackEventRow 为什么只有公开字段、没有 getter，见那个类的注释 ——
         //   有 getter 会让 Parquet 列名从 event_id 变成 eventId。
         //
-        // 分桶用 DateTimeBucketAssigner 直接产生 Hive 风格的分区目录 dt=YYYY-MM-DD
-        // （事件时间是 UTC，所以桶也按 UTC 切），配合 MSCK REPAIR TABLE
-        // 让 ods.track_stream 认出分区。
+        // 分桶按**事件时间**切出 Hive 风格的分区目录 dt=YYYY-MM-DD，配合
+        // MSCK REPAIR TABLE 让 ods.track_stream 认出分区。
+        //
+        // 刻意不用 DateTimeBucketAssigner：它按 currentProcessingTime() 分桶，
+        // 而回放器是倍速补历史的，那样会把某一整天的数据写进"今天"的分区；
+        // dwd-build 又是按事件日分区读的，于是那批数据永远读不到 ——
+        // 作业照样 RUNNING，实时腿却一行都进不了 dwd_event。
+        // 详见 EventTimeBucketAssigner 的类注释。
         //
         // 文件只在 checkpoint 完成时才 finalize 可见（bulk sink 的固有语义），
         // 所以刚起作业的头两分钟目录里看不到东西 —— 那是正常的，不是没写。
@@ -150,7 +154,7 @@ public class TrackEventEtlJob {
 
         StreamingFileSink<TrackEventRow> odsSink = StreamingFileSink
                 .forBulkFormat(new Path(outputPath), ParquetAvroWriters.forReflectRecord(TrackEventRow.class))
-                .withBucketAssigner(new DateTimeBucketAssigner<>("'dt='yyyy-MM-dd", EVENT_TIME_ZONE))
+                .withBucketAssigner(new EventTimeBucketAssigner())
                 .build();
 
         cleaned.map(new TrackEventToRowMapper())
