@@ -30,11 +30,12 @@ import java.util.Properties;
  *   5. MySQL 实时小时统计 —— t_rt_event_stats_hourly
  *   6. MySQL 分钟级在线设备 —— t_rt_online_devices（窗口内精确去重）
  *
- * 存储基座是 NFS 共享盘（file:///warehouse/...），与批腿同源：ods.track_stream
- * 就是数仓里的一张外表，LOCATION 指向那份共享盘。检查点/保存点仍走对象存储 ——
- * 那是作业自身的运行状态，不是数仓的数据（见 deploy/k8s/infra/flink-deploy.yaml
- * 的 flink-conf.yaml）。JM/TM 都必须把那个卷挂在 /warehouse，否则 sink 会安静地
- * 写进容器本地盘。
+ * VM 3-host 默认值（可用命令行参数覆盖）：
+ *   --bootstrap-servers n2:9092
+ *   --output-path       hdfs://n1:9000/warehouse/ods/track_stream
+ *   --redis-host        n1
+ *   --mysql-url         jdbc:mysql://n1:3306/db_course_analytics?...
+ *   --hbase-zk-quorum   n3:2181
  */
 public class TrackEventEtlJob {
 
@@ -64,7 +65,7 @@ public class TrackEventEtlJob {
         // === Source: Kafka consumer ===
         Properties kafkaProps = new Properties();
         kafkaProps.setProperty("bootstrap.servers",
-                params.get("bootstrap-servers", "kafka-svc:9092"));
+                params.get("bootstrap-servers", "n2:9092"));
 
         kafkaProps.setProperty("group.id",
                 params.get("group-id", "flink-track-etl"));
@@ -146,11 +147,10 @@ public class TrackEventEtlJob {
         // 文件只在 checkpoint 完成时才 finalize 可见（bulk sink 的固有语义），
         // 所以刚起作业的头两分钟目录里看不到东西 —— 那是正常的，不是没写。
         //
-        // 路径是本机路径：数仓在 NFS 共享盘上，JM/TM 都把它挂在 /warehouse。
-        // 与批腿、Spark Thrift Server 一致，最终以表 LOCATION 为准
-        // （file:///warehouse/ods/track_stream，见 config/hive-ddl.sql）。
+        // 路径默认指向 VM 的 HDFS 仓库。与 Hive DDL 的 ods.track_stream LOCATION 保持一致。
+        // 仍可通过 --output-path 覆盖（例如本地调试时用 file:///tmp/...）。
         String outputPath = params.get("output-path",
-                "file:///warehouse/ods/track_stream");
+                "hdfs://n1:9000/warehouse/ods/track_stream");
 
         StreamingFileSink<TrackEventRow> odsSink = StreamingFileSink
                 .forBulkFormat(new Path(outputPath), ParquetAvroWriters.forReflectRecord(TrackEventRow.class))
@@ -166,13 +166,13 @@ public class TrackEventEtlJob {
 
         // === Sink 3: Redis counters ===
         cleaned.map(new TrackEventToCounterMapper())
-                .addSink(new RedisCounterSink(params.get("redis-host", "redis-svc")))
+                .addSink(new RedisCounterSink(params.get("redis-host", "n1")))
                 .name("Redis Counter Sink")
                 .uid("redis-sink");
 
         // === Sink 4/5: MySQL 实时看板 ===
         String mysqlUrl = params.get("mysql-url",
-                "jdbc:mysql://mysql-svc:3306/db_course_analytics?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC");
+                "jdbc:mysql://n1:3306/db_course_analytics?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC");
         String mysqlUser = params.get("mysql-user", "root");
         String mysqlPassword = params.get("mysql-password", "root");
 

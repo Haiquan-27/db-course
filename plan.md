@@ -46,22 +46,22 @@
 ## 3. 执行阶段
 
 ### Phase 0 — 分支与骨架
-- [ ] 从 `origin/master` 创建本地 `vm-3host-master`。
-- [ ] 新增 `deploy/vm/`（env/hosts/install/configure/init/start/stop/verify/cleanup/systemd/README）。
-- [ ] 新增 VM 作业脚本（`scripts/jobs/vm-*.sh`）与 Hive DDL VM 版。
+- [x] 从 `origin/master` 创建本地 `vm-3host-master`。
+- [x] 新增 `deploy/vm/`（env/hosts/init/cleanup/lib/schema + 作业脚本骨架，待继续补齐 start/stop/verify/systemd/README）。
+- [x] 新增 VM 作业脚本（`scripts/jobs/vm-run-stage.sh` / `vm-run-all.sh`）与 Hive DDL VM 渲染初始化（`deploy/vm/init-hive.sh`）。
 
 ### Phase 1 — VM 旧项目清理（备份后删）
-- [ ] N1 备份 `/opt/db-course`、旧 repo、nginx/systemd/env、MySQL 全量备份、HDFS 清单。
-- [ ] 停旧 db-course/nginx 业务/dining/crowd/data-generator/遗留进程。
-- [ ] 删除旧项目代码/产物/systemd/nginx 业务配置（保留基础设施）。
-- [ ] MySQL：删除旧业务库（保留系统库），重建 `db_course_analytics` + metastore 需要库/用户。
-- [ ] HDFS：清理旧 `/db-course`、旧 warehouse/Hive 业务库、ml-100k、测试垃圾；重建 master 所需目录。
+- [x] N1 备份 `/opt/db-course`、旧 repo、nginx/systemd/env、MySQL 备份、HDFS 清单（`/home/admin1/backup/db-course-native-manual-2026-12-06-221548/`）。
+- [x] 停旧 db-course/nginx 业务/dining/crowd/data-generator/遗留进程。
+- [x] 删除旧项目代码/产物/systemd/nginx 业务配置（保留基础设施）。
+- [x] MySQL：删除旧业务库与旧 hive_metastore（仅保留系统库）；`db_course_analytics`/metastore 重建待 init 脚本执行。
+- [x] HDFS：清理旧 `/db-course`、旧 warehouse/Hive 业务库、ml-100k、测试垃圾；master 目录重建待 `init-hdfs.sh`。
 - [ ] Redis FLUSHALL（确认仅项目用途）；Kafka topics 重建；HBase 旧表清理。
-- [ ] N3 删除 `mongodb`/`mongo-data`/`neo4j`/`neo4j-parallel-download.sh`（全节点扫描）。
+- [x] N3/N2/N1 扫描并删除 mongo/neo4j 目录（不再需要）。
 
 ### Phase 2 — master VM 适配
-- [ ] 存储路径：`file:///warehouse`/S3A 数仓假设 -> HDFS；Flink/Spark/Hive DDL 默认路径改为 VM。
-- [ ] 去 K8s 提交：新增 `vm-run-stage.sh`/`vm-run-all.sh`（spark-submit on YARN）。
+- [~] 存储路径：Flink 默认参数已改为 VM HDFS/N1-N3；Spark 作业通过 VM 脚本传参（代码本身保持参数化），Hive DDL 用渲染脚本替换 warehouse 前缀。
+- [x] 去 K8s 提交：新增 `vm-run-stage.sh`/`vm-run-all.sh`（spark-submit on YARN）。
 - [ ] Flink：standalone REST 提交脚本；默认 kafka/output/checkpoint 参数 VM 化。
 - [ ] Flume/replayer：VM 配置与 systemd。
 - [ ] analytics-api/frontend：VM env/nginx/systemd。

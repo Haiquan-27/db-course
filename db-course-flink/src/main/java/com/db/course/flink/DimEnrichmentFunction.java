@@ -107,7 +107,7 @@ public class DimEnrichmentFunction extends RichMapFunction<TrackEvent, TrackEven
         // 不硬编码 ZK 地址：同一份 jar 要能对着不同环境跑。
         ParameterTool params = (ParameterTool)
                 getRuntimeContext().getExecutionConfig().getGlobalJobParameters();
-        zkQuorum = params.get("hbase-zk-quorum", "hbase-master-svc:2181");
+        zkQuorum = params.get("hbase-zk-quorum", "n3:2181");
         znodeParent = params.get("hbase-znode-parent", "/hbase");
         userTableName = params.get("hbase-user-table", "dim:user");
         restaurantTableName = params.get("hbase-restaurant-table", "dim:restaurant");

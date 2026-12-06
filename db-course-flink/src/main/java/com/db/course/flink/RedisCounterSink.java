@@ -27,9 +27,8 @@ public class RedisCounterSink extends RichSinkFunction<TrackEventCounter> {
 
     private static final long serialVersionUID = 1L;
 
-    // 应用与 Redis 同 namespace，短服务名即可（原为写死的 redis-svc.bigdata-infra-mxk...，
-    // 换 namespace 后就连不上了）。可用 --redis-host 覆盖。
-    private static final String DEFAULT_REDIS_HOST = "redis-svc";
+    // VM 默认指向 N1 Redis；可用 --redis-host 覆盖。
+    private static final String DEFAULT_REDIS_HOST = "n1";
     private static final int REDIS_PORT = 6379;
     private static final int TOTAL_COUNTER_TTL = 604800;        // 7 days
     private static final int TYPE_COUNTER_TTL = 604800;         // 7 days
