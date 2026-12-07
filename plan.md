@@ -123,9 +123,13 @@
 - [ ] **M2 — 订单/评价**
   - `DatasetToOdsJob` 的 orders/order_items/reviews 增加日期过滤（当前平铺 parquet 全量读）。
   - 补 `funnel`/`distribution`/`leaderboard` 的 chunk 逻辑。
+  - [x] events 分块管道从第 3 块起加入 `dws-build(user_daily)`，`dws_user_daily` 按 dt 持久保留；cleanup 仍只删 ODS/DWD。
+  - [x] `AdsBuildJob` 新增 `--lookback-from`：分布表分批判量时，30 天窗口可以回溯到本批起点之前。
+  - [x] 新增 `scripts/jobs/vm-finalize-distribution.sh`：回填结束后补建缺失的 `dws_user_daily`，再按 7 天批次重算 `ads_distribution` 并写入 MySQL。
 - [ ] **M3 — 最终快照**
   - `dws_user_profile`/`dws_user_retention` 改为从 `dws_user_daily` 全量重算（删除 DWD 前必须完成）。
   - 最后跑 `ads-build(retention,meta)`；`ads_leaderboard` week/month 从日粒度聚合统一算。
+  - 回填完成后执行 `vm-finalize-distribution.sh`（先 dry-run 核对缺失日期和批次）。
 - [ ] **M4 — 广告（可选）**
   - 广告曝光/点击分块与热力图 ADS。
 - [ ] **M5 — 365 天后台回填 + 默认窗口修正**
@@ -156,3 +160,5 @@
 - 2026-12-08：实时腿收尾提交，创建 `feat/chunked-backfill`，开始 M0/M1。
 - 2026-12-08：M0/M1 完成。首次 M1 在 ODS 对账失败：`count(*)` 统计了整表，把 3 天冒烟的 2026-11-23..25 分区也算进来（46,339,925 vs 窗口期望 32,435,911）。改为按 dt 窗口过滤后重跑通过。DWD 阶段又因 N1 root 被 shuffle spill 推到 90% 被判 UNHEALTHY、AM 被杀；搬迁 `anaconda3/backup/downloads/node-v20` 到 `/data` 后重跑，DWD/ADS 全部成功，ODS/DWD 分区清理完成，checkpoint `success`。
 - 2026-12-08：修复“前端只看到 3 天”。根因是 API 默认窗口按服务器“昨天往前 30 天”，只覆盖 2026-11-23..25，M1 的 2025-11-26..12-02 落在窗口外。改为默认 `[MIN(dt), MAX(dt)]`，`/api/analytics/overview` 默认返回 10 天（7 天 M1 + 3 天冒烟）；`vm-cleanup-chunk.sh` 增加 `analytics:*` 缓存失效。365 天回填仍在后台运行（chunk 2 `2025-12-03..12-09`）。
+- 2026-12-08：chunk 2（2025-12-03..12-09）成功，DWD 34,788,415 行。为补齐分布口径，暂停 runner，把 `dws-build(user_daily)` 加入 events 分块管道后重启（chunk 1/2 `[skip]`，chunk 3 重跑）。`dws_user_daily` 持久保留；`ads_distribution` 不放进每块，等回填结束后由 `vm-finalize-distribution.sh` 补建缺失 dws（当前检测到 2025-11-26..12-09 共 14 天）并分批重算。`AdsBuildJob` 增加 `--lookback-from`，避免批次首日 30 天窗口被截断。
+- 2026-12-08：chunk 3（2025-12-10..12-16）用新管道跑通：`dataset-to-ods → dwd-build → dws-build → ads-build → ads-to-mysql → cleanup`；`dws_user_daily` 新增 7 个分区，ODS/DWD 仍被清理；overview/event 累计 24 天。chunk 4 继续后台运行。

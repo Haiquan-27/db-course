@@ -17,8 +17,15 @@
 #   "stage|arg1 arg2;stage2|;stage3|--tables x,y"
 #
 # Default `events` pipeline:
-#   dataset-to-ods(events) -> dwd-build(event) -> ads-build(overview,event)
-#   -> ads-to-mysql -> cleanup(ods.events,dwd.dwd_event)
+#   dataset-to-ods(events) -> dwd-build(event) -> dws-build(user_daily)
+#   -> ads-build(overview,event) -> ads-to-mysql
+#   -> cleanup(ods.events,dwd.dwd_event)
+#
+# `dws_user_daily` is partitioned by dt and is **never** deleted by cleanup: the
+# 30-day distribution windows need it long after the chunk's DWD is gone.
+# `ads_distribution` is deliberately not part of the per-chunk pipeline: it needs
+# 30 days of dws history, so it is computed once after the backfill by
+# scripts/jobs/vm-finalize-distribution.sh.
 #
 # NOTE: dwd-build(event) needs dwd_user/dwd_restaurant/dwd_id_map/dwd_order to
 # exist. On a fresh cluster run with --init-static first (and build the id map
@@ -92,7 +99,7 @@ END="$(date -u -d "$END" +%F)" || die "bad --end"
 
 case "$PIPELINE" in
   events)
-    [ -n "$STAGES_SPEC" ] || STAGES_SPEC='dataset-to-ods|--tables events;dwd-build|--tables event;ads-build|--tables overview,event;ads-to-mysql|'
+    [ -n "$STAGES_SPEC" ] || STAGES_SPEC='dataset-to-ods|--tables events;dwd-build|--tables event;dws-build|--tables user_daily;ads-build|--tables overview,event;ads-to-mysql|'
     [ -n "$CLEANUP_TABLES" ] || CLEANUP_TABLES='ods.events,dwd.dwd_event'
     ;;
   full)

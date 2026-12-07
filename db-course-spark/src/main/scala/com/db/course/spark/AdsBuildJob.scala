@@ -49,6 +49,8 @@ import org.apache.spark.sql.{DataFrame, SparkSession}
  *     --dt-from 2026-11-01 --dt-to 2026-11-30
  *   单日： … --dt 2026-11-15
  *   只建几张： … --tables overview,funnel
+ *   分批判分布： … --tables distribution --dt-from 2026-01-01 --dt-to 2026-01-07 \
+ *                   --lookback-from 2025-12-02   # 窗口可回溯到本批之前
  */
 object AdsBuildJob {
 
@@ -77,6 +79,13 @@ object AdsBuildJob {
       .orElse(a.get("--dt-from").map(_.trim).filter(_.nonEmpty).map(SparkSupport.parseDt))
       .getOrElse(dtTo)
     require(!dtFrom.isAfter(dtTo), s"--dt-from $dtFrom 晚于 --dt-to $dtTo")
+
+    // 分布表要按 30 天回溯打分桶。分批判量时 --dt-from 只是“本批输出起点”，
+    // 若回溯也被截到本批起点，批内第一天就只看得到自己，4-7/8-14/15-30 桶会系统性偏小。
+    // 所以给分布单独一个回溯下界；overview/event/funnel 仍用原来的 __combos。
+    val lookbackFrom = a.get("--lookback-from").map(_.trim).filter(_.nonEmpty)
+      .map(SparkSupport.parseDt).getOrElse(dtFrom)
+    require(!lookbackFrom.isAfter(dtFrom), s"--lookback-from $lookbackFrom 不能晚于 --dt-from $dtFrom")
 
     // 窗口列表同时服务于漏斗与分布（分布表的 window_days 也走它）—— 只有一个窗口参数，
     // 免得前端下拉里出现漏斗没有、分布有的窗口。
@@ -119,6 +128,14 @@ object AdsBuildJob {
         FROM (SELECT explode(sequence(DATE'${c.dtFrom}', DATE'${c.dtTo}', INTERVAL 1 DAY)) AS dt) d
         LATERAL VIEW explode(array($winList)) x AS w
       """).createOrReplaceTempView("__combos")
+
+      // 分布专用：输出区间仍是 [dtFrom, dtTo]，但窗口起点可以回溯到 lookbackFrom。
+      spark.sql(s"""
+        SELECT d.dt AS dt, w AS window_days,
+               greatest(DATE'${lookbackFrom}', date_sub(d.dt, w - 1)) AS start_dt
+        FROM (SELECT explode(sequence(DATE'${c.dtFrom}', DATE'${c.dtTo}', INTERVAL 1 DAY)) AS dt) d
+        LATERAL VIEW explode(array($winList)) x AS w
+      """).createOrReplaceTempView("__combos_dist")
 
       if (want.contains("overview"))     buildOverview(c)
       if (want.contains("event"))        buildEvent(c)
@@ -399,7 +416,7 @@ object AdsBuildJob {
               + COALESCE(d.pay_event_cnt, 0) + COALESCE(d.refund_event_cnt, 0)
               + COALESCE(d.js_error_cnt, 0)
               + COALESCE(d.login_cnt, 0) + COALESCE(d.order_event_cnt, 0)) AS ev_row
-      FROM __combos c
+      FROM __combos_dist c
       JOIN ${c.dwsT("dws_user_daily")} d ON d.dt BETWEEN c.start_dt AND c.dt
     """).createOrReplaceTempView("__pu")
 
@@ -434,7 +451,7 @@ object AdsBuildJob {
       FROM __pop p
       LEFT JOIN (
         SELECT c.dt AS dt, c.window_days AS window_days, od.user_id AS user_id, SUM(od.actual_amount) AS amount
-        FROM __combos c
+        FROM __combos_dist c
         JOIN ${c.dwdT("dwd_order")} od ON od.dt BETWEEN c.start_dt AND c.dt
         WHERE od.is_paid
         GROUP BY c.dt, c.window_days, od.user_id
