@@ -326,3 +326,25 @@ CREATE TABLE IF NOT EXISTS t_job_run_stats (
   KEY idx_job_run (job_name, run_time),
   KEY idx_dt (dt)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='作业运行流水（每次 Spark 作业一行）';
+
+-- -----------------------------------------------------------------------------
+-- 12. 分块回填 checkpoint
+-- -----------------------------------------------------------------------------
+-- 365 天不能一次跑完：ODS/DWD 只做 7 天 staging，ADS 入 MySQL 后立即删。
+-- 这张表记录每个 chunk 是否成功，runner 启动时跳过 status=success 的 chunk。
+-- `row_count` 不用 `rows`：MySQL 8.0 把 ROWS 列进了保留字。
+CREATE TABLE IF NOT EXISTS etl_checkpoint (
+  job_name     VARCHAR(64)  NOT NULL COMMENT '回填任务名，如 events-365d',
+  chunk_start  DATE         NOT NULL COMMENT 'chunk 起始 dt（含）',
+  chunk_end    DATE         NOT NULL COMMENT 'chunk 结束 dt（含）',
+  status       VARCHAR(16)  NOT NULL DEFAULT 'pending' COMMENT 'pending/running/success/failed',
+  row_count    BIGINT       NOT NULL DEFAULT 0 COMMENT 'chunk 产出的 dwd_event 行数',
+  attempts     INT          NOT NULL DEFAULT 0 COMMENT '已尝试次数',
+  note         VARCHAR(512) NOT NULL DEFAULT '' COMMENT '失败原因/备注',
+  started_at   TIMESTAMP    NULL,
+  finished_at  TIMESTAMP    NULL,
+  updated_at   TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (job_name, chunk_start, chunk_end),
+  KEY idx_status (job_name, status),
+  KEY idx_end (job_name, chunk_end)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='365 天分块回填 checkpoint（每 chunk 一行）';

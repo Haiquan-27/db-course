@@ -1,6 +1,6 @@
 # VM 3-Host Master 适配计划（本地执行）
 
-> 状态：`vm-3host-master` 实时腿已验收；准备切 `feat/chunked-backfill` 做 365 天分块回填
+> 状态：`vm-3host-master` 实时腿已验收；`feat/chunked-backfill` 的 M0/M1（7 天分块冒烟）已完成，准备推进全量回填前的基础设施加固
 > 当前分支：`vm-3host-master`（`17b8178` + 实时腿收尾提交，仅本地，不推送）
 > 下一分支：`feat/chunked-backfill`（基于 `vm-3host-master`；不再使用 “mode b” 这种内部代号）
 > 数据窗口：数据集全量 365 天（`2025-11-26` .. `2026-11-25`，UTC）；批处理冒烟窗口 `2026-11-23` .. `2026-11-25`
@@ -111,13 +111,15 @@
 - 前端默认窗口锚定 `dataThrough`，避免默认 30 天大部分为空。
 
 ### 分阶段
-- [ ] **M0 — checkpoint/runner 骨架**
-  - `deploy/vm/schema/analytics.sql` 增加 `etl_checkpoint`（`job_name`、`chunk_start`、`chunk_end`、`status`、`rows`、`updated_at`）。
+- [x] **M0 — checkpoint/runner 骨架**
+  - `deploy/vm/schema/analytics.sql` 增加 `etl_checkpoint`（`job_name`、`chunk_start`、`chunk_end`、`status`、`row_count`、`attempts`、`note`、`started_at`、`finished_at`、`updated_at`）。
   - 新增 `scripts/jobs/vm-run-chunked.sh`（按 7 天切块、串行执行、失败可重入）与 `vm-cleanup-chunk.sh`（删 ODS/DWD 分区）。
-  - `--dry-run` 输出 chunk 计划并核对日期边界。
-- [ ] **M1 — events-only 7 天分块**
+  - `--dry-run` 输出 chunk 计划并核对日期边界；同一 job 成功块自动跳过。
+- [x] **M1 — events-only 7 天分块**
   - `dataset-to-ods(events)` → `dwd-build(event)` → `ads-build(overview,event)` → `ads-to-mysql` → 删 ODS/DWD。
-  - 验证幂等（重复跑同一 chunk 不重复计数）、清理、HDFS/EX_DISK 空间。
+  - 2025-11-26 .. 2025-12-02 实跑通过：`ads_overview_daily` 7 行、`ads_event_daily` 77 行；ODS/DWD 该窗口分区已清理；checkpoint `success`（DWD 行数 34,776,187，含派生 login 事件，高于 ODS 32,435,911 属预期）。
+  - 幂等验证：同一命令重跑直接 `[skip]`，不重复计算。
+  - 修复 `DatasetToOdsJob` 对账：分块模式只统计本次 dt 窗口，避免表内其它天（如 3 天冒烟分区）导致行数对不上。
 - [ ] **M2 — 订单/评价**
   - `DatasetToOdsJob` 的 orders/order_items/reviews 增加日期过滤（当前平铺 parquet 全量读）。
   - 补 `funnel`/`distribution`/`leaderboard` 的 chunk 逻辑。
@@ -143,9 +145,12 @@
 - 6 GB×3 VM 资源紧张：Flink/Spark 并行度 1-2，限制内存。
 - 磁盘：HDFS 108 GB、EX_DISK 27 GB、N1 root 25 GB；重作业前后必须检查。
 - 旧镜像/旧 qcow2 未清理，不能靠“删镜像”解决空间。
+- **N1 root 磁盘（57 GB）是分块回填的最大硬约束**：Spark/YARN 的 shuffle spill 默认落在 `/home/admin1/hadoop-tmp/nm-local-dir`，7 天 DWD 块峰值约 17~18 GB；叠加 HDFS DataNode 写入后曾把 root 推到 90%，触发 NodeManager 判 UNHEALTHY 并杀掉 AM。M1 期间已把 `anaconda3`、`backup`、`downloads`、`node-v20` 搬到 `/data/admin1-offload` 并留软链，root 空闲回到 ~35 GB。**全量回填前应把 `yarn.nodemanager.local-dirs`（及 `log-dirs`）迁到 `/data`**，否则每块都可能复现。
+- `/data` 是独立 234 GB 磁盘（当前约 77 GB 已用），可用于 YARN local dir、Spark 临时目录与离线搬运，不要与 root 混用。
 
 ## 6. 进度记录
 - 2026-12-06：完成 VM/HDFS/数据集元数据检查；确认 3 天冒烟方案；开始执行。
 - 2026-12-07：3 天批处理全阶段成功；ADS 入 MySQL；analytics-api/frontend 200；`init-hbase.sh` 修复提交（`17b8178`）；开始补实时腿（Flink/Kafka/Flume/NDJSON）。
 - 2026-12-07：实时腿验收完成。重建 Flink jar（旧 jar 的 `RedisCounterSink` 硬编码 `n2`）；N1 Redis 绑定 `192.168.122.31`；N2 TM 重启并调至 1536m；50k NDJSON 经 Flume → Kafka → Flink，`t_rt_*`、HDFS `track_stream`、`/api/analytics/overview/online` 均验证；`verify.sh` 6/6。
 - 2026-12-08：实时腿收尾提交，创建 `feat/chunked-backfill`，开始 M0/M1。
+- 2026-12-08：M0/M1 完成。首次 M1 在 ODS 对账失败：`count(*)` 统计了整表，把 3 天冒烟的 2026-11-23..25 分区也算进来（46,339,925 vs 窗口期望 32,435,911）。改为按 dt 窗口过滤后重跑通过。DWD 阶段又因 N1 root 被 shuffle spill 推到 90% 被判 UNHEALTHY、AM 被杀；搬迁 `anaconda3/backup/downloads/node-v20` 到 `/data` 后重跑，DWD/ADS 全部成功，ODS/DWD 分区清理完成，checkpoint `success`。

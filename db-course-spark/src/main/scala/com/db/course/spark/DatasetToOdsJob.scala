@@ -162,7 +162,24 @@ object DatasetToOdsJob {
           writeTable(spark, filtered, target, dataCols, partCols, plan)
           // 对账用 count(*)：ORC 的 count(*) 只读 footer 的行数统计，不扫数据
           // （前提是没有 filter、不需要投影），所以 17 亿行的表也是秒级。
-          val actual = if (skipVerify) -1L else spark.table(target).count()
+          //
+          // 分块回填时必须只数本次写入的 dt 窗口：表里已有别的天（例如上一次
+          // 冒烟留下的分区），全表 count 会把它们算进来，导致对账永远差一截。
+          // dt 是分区列，窗口过滤走分区裁剪，仍然只读 footer，不会扫数据。
+          val actual =
+            if (skipVerify) -1L
+            else {
+              val windowed =
+                partCols.contains("dt") && (dtFrom.nonEmpty || dtTo.nonEmpty)
+              if (!windowed) spark.table(target).count()
+              else {
+                val conds = Seq(
+                  if (dtFrom.nonEmpty) Some(col("dt") >= lit(dtFrom)) else None,
+                  if (dtTo.nonEmpty) Some(col("dt") <= lit(dtTo)) else None
+                ).flatten
+                spark.table(target).filter(conds.reduce(_ && _)).count()
+              }
+            }
           val diff = if (actual < 0) None else Some(actual - expected)
           println(s"[DatasetToOdsJob]   实际   ${if (actual < 0) "(跳过)" else actual.toString} 行" +
             diff.map(d => if (d == 0) "  ✓ 与 manifest 一致" else s"  ✗ 差 $d 行").getOrElse(""))

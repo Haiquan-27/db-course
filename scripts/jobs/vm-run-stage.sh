@@ -30,7 +30,7 @@ MYSQL_PASSWORD="${MYSQL_PASSWORD:-dbcourse123}"
 MYSQL_URL="${MYSQL_URL:-jdbc:mysql://${MYSQL_HOST}:${MYSQL_PORT}/${MYSQL_DATABASE}?useUnicode=true&characterEncoding=utf-8&serverTimezone=UTC&useSSL=false&allowPublicKeyRetrieval=true}"
 HBASE_ZK_QUORUM="${HBASE_ZK_QUORUM:-n3:2181}"
 ZK_ZNODE_PARENT="${ZOOKEEPER_ZNODE_PARENT:-/hbase}"
-DATA_ROOT="${DATA_ROOT:-/data}"
+DATA_ROOT="${DATA_ROOT:-/data/dining-user-behavior}"
 
 SPARK_JAR="${SPARK_JAR:-$HDFS_URI/db-course/jars/db-course-spark.jar}"
 LOCAL_SPARK_JAR="${LOCAL_SPARK_JAR:-$REPO_ROOT/db-course-spark/target/db-course-spark-1.0.0.jar}"
