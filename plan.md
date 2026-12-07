@@ -1,96 +1,151 @@
 # VM 3-Host Master 适配计划（本地执行）
 
-> 状态：执行中  
-> 分支基线：`origin/master` (`365418dcf130b161287b61fff896ec734f7227f9`)  
-> 目标分支：`vm-3host-master`（仅本地，不推送）  
-> 数据窗口：连续 3 天（`D1-D3`，以实际放置到 `/data` 的分区为准；默认按 3 天验证趋势）  
-> 约束：不改 `native-vm-singleton`；不引入 K8s/Helm/NFS/S3 数仓；不推送远端；旧项目代码/旧业务库清理前先备份。
+> 状态：`vm-3host-master` 实时腿已验收；准备切 `feat/chunked-backfill` 做 365 天分块回填
+> 当前分支：`vm-3host-master`（`17b8178` + 实时腿收尾提交，仅本地，不推送）
+> 下一分支：`feat/chunked-backfill`（基于 `vm-3host-master`；不再使用 “mode b” 这种内部代号）
+> 数据窗口：数据集全量 365 天（`2025-11-26` .. `2026-11-25`，UTC）；批处理冒烟窗口 `2026-11-23` .. `2026-11-25`
+> 约束：不改 `native-vm-singleton`；不改 `docs/superpowers/**`；不引入 K8s/Helm/NFS/S3 数仓；不推送 origin；本地 sudo 先询问；VM 内 sudo 用 `echo admin | sudo -S -p ''`。
 
 ## 0. 已确认决策
 
-- [x] 检查 Kaggle `jacksonxiu/dining-user-behavior` 元数据（不下载 70.59G 全量）。
-- [x] 使用 **3 天**切片数据验证，确保图表可见趋势。
-- [x] 现有 HDFS 数据不可复用（仅旧 `track_event/t_order` 等小量旧链路数据）。
-- [x] 主机服务分布按既定方案。
-- [x] 旧数据库全部移除（系统库保留；先备份）。
-- [x] N3 `mongo/neo4j` 目录移除（无用）。
-- [x] 新分支暂不推送，本地完整验证。
+- [x] 数据集全量 365 天：31.1 亿行 / 89.18 GB parquet（events 16.92 亿 / 64.3 GB；ad_impressions 11.61 亿 / 17.6 GB；orders 5,940 万 / 2.50 GB；order_items 1.49 亿 / 2.69 GB；ad_clicks 3,192 万 / 1.40 GB；reviews 1,699 万 / 0.60 GB）。
+- [x] 先用 `2026-11-23` .. `2026-11-25` 三天做批处理冒烟，验证 7 个 batch stage、ADS 入 MySQL、API/前端 200。
+- [x] 全量 365 天全层持久化不可行：全表 ODS+DWD 约 247 GB 逻辑 / 494 GB 物理（rep=2）；仅 events 约 176 GB / 352 GB。
+- [x] 采用“分块回填 + 分层短期保留”：ODS/DWD 只作 staging，ADS 入 MySQL 后删 ODS/DWD；持久保留 ADS、留存/画像状态、日粒度榜单聚合、维表、checkpoint。
+- [x] 新分支名：`feat/chunked-backfill`（明确表达“分块回填”，不使用 mode b）。
+- [x] 批处理窗口固定为 `2026-11-23` .. `2026-11-25`；Flink cancel 用 `PATCH /jobs/{jid}?mode=cancel`；Kafka 压缩 GZIP；HDFS authority `hdfs://n1:9000`。
+- [x] HBase 只使用 N1+N3 quorum ZK（`n1,n3`）；N2 standalone ZK 归 Kafka；HBase CF 压缩用 `NONE`；`init-hbase.sh` 用 `exists(name)`。
+- [x] analytics API 与 Redis 同机 N1，`REDIS_HOST=127.0.0.1`；JDK17 + `-Xmx512m`。
 
 ## 1. 现状检查结论
 
-### Kaggle 数据集（API 元数据）
-- 70,589,376,825 bytes（约 70.59GB Parquet 包）；89.2GB gz CSV / 682.3GB 解压。
-- 365 天：2025-11-26 .. 2026-11-25，UTC。
-- 表：users(1,000,000)、restaurants(20,945)、menu_items(418,975)、orders(59,408,526)、order_items(148,523,988)、reviews(16,987,444)、ad_impressions(1,161,395,367)、ad_clicks(31,918,629)、events(1,692,021,160, 按 `event_date` 分区)。
-- 文件：`parquet/`、`parquet.sql`、`DATA_DICTIONARY.md`、`COLUMN_MAPPING.md`、`manifest.json`、`splits/`、`sample/`。
+### 数据集
+- 365 天：`2025-11-26` .. `2026-11-25`，UTC。
+- 表：users(1,000,000)、restaurants(20,945)、menu_items(418,975)、orders(59,408,526)、order_items(148,523,988)、reviews(16,987,444)、ad_impressions(1,161,395,367)、ad_clicks(31,918,629)、events(1,692,021,160，按 `event_date` 分区)。
+- 文件：`parquet/`（`events/event_date=...`，zstd parquet）、`parquet.sql`、`DATA_DICTIONARY.md`、`COLUMN_MAPPING.md`、`manifest.json`、`splits/`、`sample/`。
+
+### 单日估算
+- events 4.64M 行 / 176 MB parquet，ODS 178 MB，DWD `dwd_event` 304 MB。
+- ad_impressions 3.18M / 48 MB；orders 163K / 6.9 MB；order_items 407K / 7.4 MB；ad_clicks 87K / 3.8 MB；reviews 46.5K / 1.6 MB。
 
 ### VM 现状
-- N1 `192.168.122.31`：MySQL/nginx 运行过；Hadoop/Hive 已安装；存在 `/home/admin1/db-course`(旧分支)、`/opt/db-course`(旧 jar/前端/data-generator)；HDFS 有旧数据（`/warehouse/ods/track_event/20261121`、旧 hive warehouse db、`/db-course/jars`、`/input/ml-100k`）；无 `/data`。
-- N2 `192.168.122.32`：有 hadoop/kafka/flink/hbase/zk 目录，无 mongo/neo4j。
-- N3 `192.168.122.33`：有 hadoop/hbase/hive/zk 目录；有 `mongodb`/`mongo-data`/`neo4j`（待删除）。
+- N1 `192.168.122.31`：MySQL/Redis/Hive Metastore/HDFS NN+DN/YARN RM+NM/analytics-api/nginx；`/data/dining-user-behavior` 只读数据集；`/home/admin1/db-course` 源码与 fat jar；无 Node、无 Flume。
+- N2 `192.168.122.32`：ZK/Kafka/Flink standalone JM+TM/HBase RegionServer/HDFS DN/YARN NM；Flink `1.13.6` / JDK 8；`/home/admin1/flink`、`/home/admin1/hadoop-3.3.6`。
+- N3 `192.168.122.33`：ZK/HBase HMaster+RegionServer/HDFS DN/YARN NM。
+- 旧镜像与旧项目产物保留，未经明确同意不删。
 
-### 复用结论
-- 复用：基础设施安装与 VM。
-- 不复用：旧业务 HDFS/Hive/MySQL 数据、旧 jar/前端/代码部署、mongo/neo4j。
+### 空间
+- HDFS 剩余 ~108 GB；宿主 EX_DISK 剩余 ~27 GB；N1 root 剩余 ~25 GB。
+- qcow2：N1 ~53G/56.7G、N2 ~24G/25.3G、N3 ~21G/21.8G；重作业前后必须检查。
 
 ## 2. 目标架构
 
 | 主机 | 角色 |
 |---|---|
-| N1 192.168.122.31 | MySQL, Redis, Hive Metastore, HDFS NN/DN, YARN RM/NM(按现有), analytics-api, analytics-frontend(nginx) |
-| N2 192.168.122.32 | ZooKeeper, Kafka, Flink standalone JM/TM, Flume, dataset-replayer, HDFS DN, YARN NM |
-| N3 192.168.122.33 | HBase, HDFS DN, YARN NM, Spark Thrift Server(可选) |
+| N1 192.168.122.31 | MySQL, Redis, Hive Metastore, HDFS NN/DN, YARN RM/NM, analytics-api, analytics-frontend(nginx) |
+| N2 192.168.122.32 | ZooKeeper, Kafka, Flink standalone JM/TM, HDFS DN, YARN NM |
+| N3 192.168.122.33 | ZooKeeper, HBase, HDFS DN, YARN NM |
 
-存储：`hdfs://n1:9000`（仓库 `hdfs://n1:9000/warehouse`）；本地 `/data` 只读数据集切片；checkpoint/savepoint 在 HDFS。
+- 存储：`hdfs://n1:9000`（仓库 `hdfs://n1:9000/warehouse`）；本地 `/data` 只读数据集。
+- Serving 层只 HBase/Neo4j/Mongo；pipeline 保留 MySQL/Kafka/Flink/Spark/Hive/Redis/HDFS。
+- 实时链路：回放器/NDJSON → Flume → Kafka `track-raw` → Flink（HBase `dim:id_map` 富化）→ HDFS `ods.track_stream` + Kafka `track-clean` + Redis + MySQL `t_rt_*`。
 
 ## 3. 执行阶段
 
 ### Phase 0 — 分支与骨架
 - [x] 从 `origin/master` 创建本地 `vm-3host-master`。
-- [x] 新增 `deploy/vm/`（env/hosts/init/cleanup/lib/schema + 作业脚本骨架，待继续补齐 start/stop/verify/systemd/README）。
+- [x] 新增 `deploy/vm/`（env/hosts/init/cleanup/lib/schema + 作业脚本骨架）。
 - [x] 新增 VM 作业脚本（`scripts/jobs/vm-run-stage.sh` / `vm-run-all.sh`）与 Hive DDL VM 渲染初始化（`deploy/vm/init-hive.sh`）。
 
 ### Phase 1 — VM 旧项目清理（备份后删）
 - [x] N1 备份 `/opt/db-course`、旧 repo、nginx/systemd/env、MySQL 备份、HDFS 清单（`/home/admin1/backup/db-course-native-manual-2026-12-06-221548/`）。
 - [x] 停旧 db-course/nginx 业务/dining/crowd/data-generator/遗留进程。
 - [x] 删除旧项目代码/产物/systemd/nginx 业务配置（保留基础设施）。
-- [x] MySQL：删除旧业务库与旧 hive_metastore（仅保留系统库）；`db_course_analytics`/metastore 重建待 init 脚本执行。
-- [x] HDFS：清理旧 `/db-course`、旧 warehouse/Hive 业务库、ml-100k、测试垃圾；master 目录重建待 `init-hdfs.sh`。
+- [x] MySQL：删除旧业务库与旧 hive_metastore（仅保留系统库）；`db_course_analytics`/metastore 重建。
+- [x] HDFS：清理旧 `/db-course`、旧 warehouse/Hive 业务库、ml-100k、测试垃圾。
 - [ ] Redis FLUSHALL（确认仅项目用途）；Kafka topics 重建；HBase 旧表清理。
 - [x] N3/N2/N1 扫描并删除 mongo/neo4j 目录（不再需要）。
 
 ### Phase 2 — master VM 适配
-- [~] 存储路径：Flink 默认参数已改为 VM HDFS/N1-N3；Spark 作业通过 VM 脚本传参（代码本身保持参数化），Hive DDL 用渲染脚本替换 warehouse 前缀。
+- [x] 存储路径：Flink 默认参数已改为 VM HDFS/N1-N3；Spark 作业通过 VM 脚本传参；Hive DDL 用渲染脚本替换 warehouse 前缀。
 - [x] 去 K8s 提交：新增 `vm-run-stage.sh`/`vm-run-all.sh`（spark-submit on YARN）。
-- [ ] Flink：standalone REST 提交脚本；默认 kafka/output/checkpoint 参数 VM 化。
-- [ ] Flume/replayer：VM 配置与 systemd。
-- [ ] analytics-api/frontend：VM env/nginx/systemd。
-- [ ] MySQL/HBase/Kafka/Hive 初始化脚本。
+- [x] Flink：`deploy/vm/submit-flink.sh`（standalone REST 提交）；kafka/mysql/redis/hbase/output 参数 VM 化。
+- [x] Flume/replayer：Flume 1.9.0 安装在 N1 `/home/admin1/flume`；`deploy/vm/flume-track.conf` 用 `ByteArraySerializer`；`deploy/vm/start-flume.sh` 覆盖 `FLUME_JAVA_OPTS`；`scripts/jobs/vm-gen-replay.py` 从 parquet 生成 NDJSON，替代只认 CSV.gz 的 Node replayer。
+- [x] analytics-api/frontend：VM env/nginx/systemd（N1:8081 + 静态页 200）。
+- [x] MySQL/HBase/Kafka/Hive 初始化脚本。
 
-### Phase 3 — 3 天数据切片
-- [ ] 准备连续 3 天切片到 N1 `/data`（维表全量 + events 3 天分区 + 事实表同窗口切片 + 元数据）。
-- [ ] 校验目录结构/日期窗口/ID 字符串。
+### Phase 3 — 数据切片
+- [x] 全量 365 天数据集已挂载 N1 `/data/dining-user-behavior`（parquet）。
+- [x] 校验目录结构/日期窗口/ID 字符串；events 分区为 `event_date=YYYY-MM-DD`。
+- [x] 3 天冒烟窗口 `2026-11-23` .. `2026-11-25` 已跑通。
 
 ### Phase 4 — 部署启动
-- [ ] 基础设施启动（ZK/HDFS/YARN/Hive/HBase/Kafka/MySQL/Redis）。
-- [ ] 初始化（MySQL/HBase/Hive/Kafka/HDFS dirs）。
-- [ ] 构建并部署 jars/frontend/api。
-- [ ] 先跑 3 天批处理，再起 replayer+Flume+Flink。
+- [x] 基础设施启动（ZK/HDFS/YARN/Hive/HBase/Kafka/MySQL/Redis）。
+- [x] 初始化（MySQL/HBase/Hive/Kafka/HDFS dirs）。
+- [x] 构建并部署 jars/frontend/api。
+- [x] 先跑 3 天批处理；ADS 落 MySQL（overview 3、event 33、funnel 45、distribution 3546、retention 18、board_meta 5、dimension_meta 8；leaderboard/click_grid 为 0）。
+- [x] 实时腿：Flume → Kafka `track-raw` → Flink 1.13（重建 jar）→ HDFS/Redis/MySQL；`t_rt_*` 有数据。
+- [x] Flink RUNNING，`track_stream` 有事件日分区，`t_rt_*` 有数据。
 
-### Phase 5 — 验收
-- [ ] 旧项目/旧库/ mongo+neo4j 清理完成。
-- [ ] Hive 表 location 正确，3 天分区可查。
-- [ ] 7 个 batch stage 成功，ADS 落 MySQL。
-- [ ] Flink RUNNING，track_stream 有事件日分区。
-- [ ] `/api/health` 200，前端可访问，趋势图显示 3 天。
-- [ ] `verify.sh` + 受影响构建/测试通过。
+### Phase 5 — 验收（当前分支）
+- [x] 旧项目/旧库/mongo+neo4j 清理完成。
+- [x] Hive 表 location 正确，3 天分区可查。
+- [x] 7 个 batch stage 成功，ADS 落 MySQL。
+- [x] `/api/health` 200，前端可访问，overview/events 返回真实 3 天数据。
+- [x] Flink RUNNING，`track_stream` 有事件日分区，`t_rt_event_stats_*`/`t_rt_online_devices` 有数据。
+- [x] `verify.sh` + 受影响构建/测试通过（6/6）。
+- [x] 实时看板 `/api/analytics/overview/online` 返回非空。
 
-## 4. 风险
-- `/data` 3 天切片未就绪会阻塞端到端验收。
-- 6GB*3 VM 资源紧张：Flink/Spark 并行度 1-2，限制内存。
-- MySQL/HDFS/Kafka/HBase 清理具破坏性：必须先备份。
-- master 原生 VM 脚本缺失：需补齐部署层。
+### 实时腿验收记录（2026-12-07）
+- N2 Flink standalone 重启，TM 内存 1536m、2 slots；作业 `40f77399906a2e19a07e347d4ebbf38f` RUNNING、parallelism 1、无异常。
+- 回放 50k 事件：`track-raw` 累计 250k（含前次 200k），`track-clean` 增加 50k；Flume 1.9 用 `FLUME_JAVA_OPTS` 避免 OOM。
+- MySQL：`t_rt_event_stats_daily` 10 行 / 50,000 事件；`t_rt_event_stats_hourly` 10 行 / 50,000；`t_rt_online_devices` 60 个分钟点 / 48,665 UV。
+- HDFS：`/warehouse/ods/track_stream/dt=2026-11-25/part-0-0`（约 4.6 MB），旧 jar 遗留的 `/warehouse/ods/track_stream/20261207` 可忽略。
+- `/api/analytics/overview/online` 200，返回 60 个分钟点；`/api/health`、前端、MySQL、HDFS、Kafka、Flink 全部通过 `verify.sh`。
 
-## 5. 进度记录
+## 4. 新分支 `feat/chunked-backfill`（365 天分块回填）
 
-- 2026-12-06: 完成 VM/HDFS/数据集元数据检查，确认 3 天切片方案；开始执行。
+### 目标
+- 在不扩磁盘的前提下，把 365 天 events（以及可选的订单/评价/广告）跑完。
+- 每块只保留 staging 的 ODS/DWD，ADS 入 MySQL 后立即清理；持久保留 ADS、留存/画像状态、日粒度榜单、维表、checkpoint。
+- 前端默认窗口锚定 `dataThrough`，避免默认 30 天大部分为空。
+
+### 分阶段
+- [ ] **M0 — checkpoint/runner 骨架**
+  - `deploy/vm/schema/analytics.sql` 增加 `etl_checkpoint`（`job_name`、`chunk_start`、`chunk_end`、`status`、`rows`、`updated_at`）。
+  - 新增 `scripts/jobs/vm-run-chunked.sh`（按 7 天切块、串行执行、失败可重入）与 `vm-cleanup-chunk.sh`（删 ODS/DWD 分区）。
+  - `--dry-run` 输出 chunk 计划并核对日期边界。
+- [ ] **M1 — events-only 7 天分块**
+  - `dataset-to-ods(events)` → `dwd-build(event)` → `ads-build(overview,event)` → `ads-to-mysql` → 删 ODS/DWD。
+  - 验证幂等（重复跑同一 chunk 不重复计数）、清理、HDFS/EX_DISK 空间。
+- [ ] **M2 — 订单/评价**
+  - `DatasetToOdsJob` 的 orders/order_items/reviews 增加日期过滤（当前平铺 parquet 全量读）。
+  - 补 `funnel`/`distribution`/`leaderboard` 的 chunk 逻辑。
+- [ ] **M3 — 最终快照**
+  - `dws_user_profile`/`dws_user_retention` 改为从 `dws_user_daily` 全量重算（删除 DWD 前必须完成）。
+  - 最后跑 `ads-build(retention,meta)`；`ads_leaderboard` week/month 从日粒度聚合统一算。
+- [ ] **M4 — 广告（可选）**
+  - 广告曝光/点击分块与热力图 ADS。
+- [ ] **M5 — 365 天后台回填 + 默认窗口修正**
+  - 后台串行回填 365 天，记录 checkpoint；失败从最近成功块续跑。
+  - 前端默认窗口锚定 `dataThrough`（`QueryWindow.DEFAULT_DAYS` 与 `to` 逻辑）。
+
+### 空间/时间预算
+- 7 天 chunk 峰值约 9.5 GB 物理；10 天约 13.5 GB；30 天约 41 GB。
+- 持久 `dws_user_daily` 约 3 GB 逻辑 / 6 GB 物理；`restaurant_daily` 约 0.5 GB / 1 GB。
+- 365 天 events-only 约 47 小时；加订单约 60 小时；加广告约 90~100 小时。
+- HDFS 当前剩 108 GB，按 7 天块 + 立即清理可控制在安全范围。
+
+## 5. 风险
+- 实时腿回放器：Node 未安装且只认 CSV.gz；已用 `scripts/jobs/vm-gen-replay.py` 从 parquet 生成 NDJSON 替代；Flume 1.9 的 `FLUME_JAVA_OPTS` 与 KafkaSink `ByteArraySerializer` 两个坑已记录在配置/脚本中。
+- 删除 ODS/DWD 前若未重算 `dws_user_profile`/`dws_user_retention`，留存/画像会缺数据。
+- `ads_leaderboard` 的 week/month 跨 chunk，必须日粒度聚合后再统一算。
+- 6 GB×3 VM 资源紧张：Flink/Spark 并行度 1-2，限制内存。
+- 磁盘：HDFS 108 GB、EX_DISK 27 GB、N1 root 25 GB；重作业前后必须检查。
+- 旧镜像/旧 qcow2 未清理，不能靠“删镜像”解决空间。
+
+## 6. 进度记录
+- 2026-12-06：完成 VM/HDFS/数据集元数据检查；确认 3 天冒烟方案；开始执行。
+- 2026-12-07：3 天批处理全阶段成功；ADS 入 MySQL；analytics-api/frontend 200；`init-hbase.sh` 修复提交（`17b8178`）；开始补实时腿（Flink/Kafka/Flume/NDJSON）。
+- 2026-12-07：实时腿验收完成。重建 Flink jar（旧 jar 的 `RedisCounterSink` 硬编码 `n2`）；N1 Redis 绑定 `192.168.122.31`；N2 TM 重启并调至 1536m；50k NDJSON 经 Flume → Kafka → Flink，`t_rt_*`、HDFS `track_stream`、`/api/analytics/overview/online` 均验证；`verify.sh` 6/6。
+- 2026-12-08：实时腿收尾提交，创建 `feat/chunked-backfill`，开始 M0/M1。
