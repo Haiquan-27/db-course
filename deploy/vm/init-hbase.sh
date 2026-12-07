@@ -20,7 +20,7 @@ HBSH
 # Create tables idempotently via ruby one-liners
 "$HB" shell <<'HBSH'
 def ensure_table(name, *args)
-  if exists?(name)
+  if exists(name)
     puts "exists: #{name}"
   else
     create(name, *args)
@@ -28,10 +28,10 @@ def ensure_table(name, *args)
   end
 end
 
-ensure_table('dim:user', {NAME => 'cf', VERSIONS => 1, COMPRESSION => 'SNAPPY', BLOOMFILTER => 'ROW', DATA_BLOCK_ENCODING => 'FAST_DIFF', BLOCKCACHE => true, BLOCKSIZE => 65536, IN_MEMORY => false})
-ensure_table('dim:restaurant', {NAME => 'cf', VERSIONS => 1, COMPRESSION => 'SNAPPY', BLOOMFILTER => 'ROW', DATA_BLOCK_ENCODING => 'FAST_DIFF', BLOCKCACHE => true, BLOCKSIZE => 65536, IN_MEMORY => false})
-ensure_table('dim:item', {NAME => 'cf', VERSIONS => 1, COMPRESSION => 'SNAPPY', BLOOMFILTER => 'ROW', DATA_BLOCK_ENCODING => 'FAST_DIFF', BLOCKCACHE => true, BLOCKSIZE => 65536, IN_MEMORY => false})
-ensure_table('dim:id_map', {NAME => 'cf', VERSIONS => 1, COMPRESSION => 'SNAPPY', BLOOMFILTER => 'ROW', DATA_BLOCK_ENCODING => 'FAST_DIFF', BLOCKCACHE => true, BLOCKSIZE => 65536, IN_MEMORY => false})
+ensure_table('dim:user', {NAME => 'cf', VERSIONS => 1, COMPRESSION => 'NONE', BLOOMFILTER => 'ROW', DATA_BLOCK_ENCODING => 'FAST_DIFF', BLOCKCACHE => true, BLOCKSIZE => 65536, IN_MEMORY => false})
+ensure_table('dim:restaurant', {NAME => 'cf', VERSIONS => 1, COMPRESSION => 'NONE', BLOOMFILTER => 'ROW', DATA_BLOCK_ENCODING => 'FAST_DIFF', BLOCKCACHE => true, BLOCKSIZE => 65536, IN_MEMORY => false})
+ensure_table('dim:item', {NAME => 'cf', VERSIONS => 1, COMPRESSION => 'NONE', BLOOMFILTER => 'ROW', DATA_BLOCK_ENCODING => 'FAST_DIFF', BLOCKCACHE => true, BLOCKSIZE => 65536, IN_MEMORY => false})
+ensure_table('dim:id_map', {NAME => 'cf', VERSIONS => 1, COMPRESSION => 'NONE', BLOOMFILTER => 'ROW', DATA_BLOCK_ENCODING => 'FAST_DIFF', BLOCKCACHE => true, BLOCKSIZE => 65536, IN_MEMORY => false})
 
 # splits (best-effort)
 begin
