@@ -41,6 +41,12 @@ public interface AdsMapper {
     /** 最新一天的平台指标；表为空时返回 null（前端据此显示"还没有数据"而不是 0001-01-01）。 */
     OverviewDaily selectLatestOverview();
 
+    /** ADS 里最早的一天；表为空时返回 null。默认查询窗口的起点用它，而不是服务器时钟。 */
+    LocalDate selectEarliestOverviewDt();
+
+    /** ADS 里最新的一天；表为空时返回 null。默认查询窗口的终点用它。 */
+    LocalDate selectLatestOverviewDt();
+
     // ------------------------------------------------------------------
     // 事件分析
     // ------------------------------------------------------------------

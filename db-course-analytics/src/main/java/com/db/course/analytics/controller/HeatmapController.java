@@ -32,7 +32,7 @@ public class HeatmapController {
             @RequestParam(required = false) String from,
             @RequestParam(required = false) String to,
             @RequestParam(required = false) String placement) {
-        QueryWindow w = QueryWindow.of(from, to);
+        QueryWindow w = service.window(from, to);
         return ApiResponse.ok(service.clickGrid(w.from(), w.to(), placement));
     }
 
@@ -41,7 +41,7 @@ public class HeatmapController {
     public ApiResponse<List<String>> placements(
             @RequestParam(required = false) String from,
             @RequestParam(required = false) String to) {
-        QueryWindow w = QueryWindow.of(from, to);
+        QueryWindow w = service.window(from, to);
         return ApiResponse.ok(service.placements(w.from(), w.to()));
     }
 }

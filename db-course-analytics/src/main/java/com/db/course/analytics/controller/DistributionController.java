@@ -43,7 +43,7 @@ public class DistributionController {
             @RequestParam String dimension,
             @RequestParam(name = "window", required = false) Integer window,
             @RequestParam(required = false) Integer windowDays) {
-        QueryWindow w = QueryWindow.of(from, to);
+        QueryWindow w = service.window(from, to);
         int days = windowDays != null ? windowDays : (window != null ? window : 30);
         if (days < 1 || days > 365) {
             throw new IllegalArgumentException("窗口天数要在 1..365 之间，收到 " + days);

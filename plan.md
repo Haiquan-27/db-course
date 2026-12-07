@@ -108,7 +108,7 @@
 ### 目标
 - 在不扩磁盘的前提下，把 365 天 events（以及可选的订单/评价/广告）跑完。
 - 每块只保留 staging 的 ODS/DWD，ADS 入 MySQL 后立即清理；持久保留 ADS、留存/画像状态、日粒度榜单、维表、checkpoint。
-- 前端默认窗口锚定 `dataThrough`，避免默认 30 天大部分为空。
+- 前端默认窗口锚定 ADS 实际数据范围 `[MIN(dt), MAX(dt)]`，避免默认 30 天大部分为空，也保证回填按历史顺序补数时每块落库即可见。
 
 ### 分阶段
 - [x] **M0 — checkpoint/runner 骨架**
@@ -130,7 +130,8 @@
   - 广告曝光/点击分块与热力图 ADS。
 - [ ] **M5 — 365 天后台回填 + 默认窗口修正**
   - 后台串行回填 365 天，记录 checkpoint；失败从最近成功块续跑。
-  - 前端默认窗口锚定 `dataThrough`（`QueryWindow.DEFAULT_DAYS` 与 `to` 逻辑）。
+  - [x] 前端默认窗口改为 ADS 实际数据范围（`QueryWindow` 新增 `availableFrom/availableTo`；`AdsQueryService.window` 读取 `MIN/MAX(dt)`）。
+  - [x] 每块清理后主动失效 `analytics:*` Redis 缓存（`vm-cleanup-chunk.sh`），新块不必等 5 分钟 TTL。
 
 ### 空间/时间预算
 - 7 天 chunk 峰值约 9.5 GB 物理；10 天约 13.5 GB；30 天约 41 GB。
@@ -154,3 +155,4 @@
 - 2026-12-07：实时腿验收完成。重建 Flink jar（旧 jar 的 `RedisCounterSink` 硬编码 `n2`）；N1 Redis 绑定 `192.168.122.31`；N2 TM 重启并调至 1536m；50k NDJSON 经 Flume → Kafka → Flink，`t_rt_*`、HDFS `track_stream`、`/api/analytics/overview/online` 均验证；`verify.sh` 6/6。
 - 2026-12-08：实时腿收尾提交，创建 `feat/chunked-backfill`，开始 M0/M1。
 - 2026-12-08：M0/M1 完成。首次 M1 在 ODS 对账失败：`count(*)` 统计了整表，把 3 天冒烟的 2026-11-23..25 分区也算进来（46,339,925 vs 窗口期望 32,435,911）。改为按 dt 窗口过滤后重跑通过。DWD 阶段又因 N1 root 被 shuffle spill 推到 90% 被判 UNHEALTHY、AM 被杀；搬迁 `anaconda3/backup/downloads/node-v20` 到 `/data` 后重跑，DWD/ADS 全部成功，ODS/DWD 分区清理完成，checkpoint `success`。
+- 2026-12-08：修复“前端只看到 3 天”。根因是 API 默认窗口按服务器“昨天往前 30 天”，只覆盖 2026-11-23..25，M1 的 2025-11-26..12-02 落在窗口外。改为默认 `[MIN(dt), MAX(dt)]`，`/api/analytics/overview` 默认返回 10 天（7 天 M1 + 3 天冒烟）；`vm-cleanup-chunk.sh` 增加 `analytics:*` 缓存失效。365 天回填仍在后台运行（chunk 2 `2025-12-03..12-09`）。

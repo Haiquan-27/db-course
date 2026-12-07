@@ -37,7 +37,7 @@ public class EventAnalysisController {
             @RequestParam(required = false) String from,
             @RequestParam(required = false) String to,
             @RequestParam(required = false) String eventName) {
-        QueryWindow w = QueryWindow.of(from, to);
+        QueryWindow w = service.window(from, to);
         return ApiResponse.ok(service.eventDaily(w.from(), w.to(), eventName));
     }
 
@@ -52,7 +52,7 @@ public class EventAnalysisController {
     public ApiResponse<List<String>> names(
             @RequestParam(required = false) String from,
             @RequestParam(required = false) String to) {
-        QueryWindow w = QueryWindow.of(from, to);
+        QueryWindow w = service.window(from, to);
         return ApiResponse.ok(service.eventNames(w.from(), w.to()));
     }
 }

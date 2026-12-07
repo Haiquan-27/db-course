@@ -38,9 +38,34 @@ public record QueryWindow(LocalDate from, LocalDate to) {
     }
 
     public static QueryWindow of(String from, String to, int defaultDays) {
+        return of(from, to, defaultDays, null, null);
+    }
+
+    /**
+     * 带上"ADS 里实际有数据的日期范围"的版本。
+     *
+     * <p>默认窗口不能永远锚在服务器时钟的"昨天"：分块回填是按历史顺序补数的，
+     * 最新已算出的日期（{@code availableTo}）往往早于集群当前日期，而最早一天
+     * （{@code availableFrom}）又远在一年前。若仍按"昨天往前 30 天"取默认值，
+     * 补出来的数据会落在窗口之外，页面看起来"什么都没变"。
+     *
+     * <p>因此：<b>from/to 都不传时</b>，直接用 {@code [availableFrom, availableTo]}
+     * —— 每跑完一个 chunk 写入 MySQL，它天然落在这个窗口里，刷新即可见；
+     * 只要显式传了 to 而没传 from，仍按原来的"to 往前 defaultDays 天"。
+     */
+    public static QueryWindow of(String from, String to, int defaultDays,
+                                 LocalDate availableFrom, LocalDate availableTo) {
         LocalDate asOf = LocalDate.now(ZoneOffset.UTC).minusDays(1);
-        LocalDate end = isBlank(to) ? asOf : parse("to", to);
-        LocalDate start = isBlank(from) ? end.minusDays(Math.max(1, defaultDays) - 1L) : parse("from", from);
+        LocalDate fallbackTo = availableTo != null ? availableTo : asOf;
+        LocalDate end = isBlank(to) ? fallbackTo : parse("to", to);
+        LocalDate start;
+        if (!isBlank(from)) {
+            start = parse("from", from);
+        } else if (isBlank(to) && availableFrom != null) {
+            start = availableFrom;
+        } else {
+            start = end.minusDays(Math.max(1, defaultDays) - 1L);
+        }
 
         if (start.isAfter(end)) {
             throw new IllegalArgumentException("from(" + start + ") 不能晚于 to(" + end + ")");

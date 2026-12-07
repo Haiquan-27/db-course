@@ -46,6 +46,29 @@ class QueryWindowTest {
     }
 
     @Test
+    @DisplayName("给定可用数据范围时：from/to 都不传就用整段范围")
+    void defaultsToAvailableRangeWhenBothBlank() {
+        LocalDate availableFrom = LocalDate.parse("2025-11-26");
+        LocalDate availableTo = LocalDate.parse("2026-11-25");
+
+        QueryWindow w = QueryWindow.of(null, null, QueryWindow.DEFAULT_DAYS, availableFrom, availableTo);
+
+        assertEquals(availableFrom, w.from(), "分块回填按历史顺序补数，默认窗口必须覆盖最早一天");
+        assertEquals(availableTo, w.to(), "最新一天就是数据的终点");
+        assertEquals(365, w.days());
+    }
+
+    @Test
+    @DisplayName("显式传 to 时仍按 to 往回推，不扩展到全部可用范围")
+    void explicitToStillUsesRelativeSpan() {
+        QueryWindow w = QueryWindow.of(null, "2026-03-31", QueryWindow.DEFAULT_DAYS,
+                LocalDate.parse("2025-11-26"), LocalDate.parse("2026-11-25"));
+
+        assertEquals(LocalDate.parse("2026-03-31"), w.to());
+        assertEquals(LocalDate.parse("2026-03-02"), w.from());
+    }
+
+    @Test
     @DisplayName("from 晚于 to 时报错，而不是安静地返回空结果")
     void rejectsInvertedRange() {
         IllegalArgumentException e = assertThrows(IllegalArgumentException.class,

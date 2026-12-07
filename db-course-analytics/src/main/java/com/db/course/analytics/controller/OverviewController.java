@@ -34,7 +34,7 @@ public class OverviewController {
     public ApiResponse<List<OverviewDaily>> overview(
             @RequestParam(required = false) String from,
             @RequestParam(required = false) String to) {
-        QueryWindow w = QueryWindow.of(from, to);
+        QueryWindow w = service.window(from, to);
         return ApiResponse.ok(service.overview(w.from(), w.to()));
     }
 

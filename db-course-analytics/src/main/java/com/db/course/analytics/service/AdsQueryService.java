@@ -13,6 +13,7 @@ import com.db.course.analytics.model.OverviewDaily;
 import com.db.course.analytics.model.RealtimeEventStat;
 import com.db.course.analytics.model.RetentionCohort;
 import com.db.course.analytics.monitor.AnalyticsMetrics;
+import com.db.course.analytics.support.QueryWindow;
 import com.fasterxml.jackson.core.type.TypeReference;
 import io.micrometer.core.instrument.Timer;
 import lombok.RequiredArgsConstructor;
@@ -115,6 +116,23 @@ public class AdsQueryService {
     public String dataThrough() {
         OverviewDaily latest = mapper.selectLatestOverview();
         return latest == null || latest.getDt() == null ? null : latest.getDt().toString();
+    }
+
+    /**
+     * 解析查询窗口。
+     *
+     * <p>from/to 都不传时，用 ADS 里实际存在的数据范围（最早一天..最新一天），
+     * 而不是服务器时钟的"昨天往前 30 天"。分块回填是乱序/按历史顺序补数的：
+     * 补出来的 chunk 可能落在一个固定的 30 天窗口之外，页面就会一直显示旧数据。
+     * 锚定实际范围后，每写入一个 chunk，它天然落在默认窗口里，刷新即可见。
+     */
+    public QueryWindow window(String from, String to) {
+        return window(from, to, QueryWindow.DEFAULT_DAYS);
+    }
+
+    public QueryWindow window(String from, String to, int defaultDays) {
+        return QueryWindow.of(from, to, defaultDays,
+                mapper.selectEarliestOverviewDt(), mapper.selectLatestOverviewDt());
     }
 
     // =====================================================================

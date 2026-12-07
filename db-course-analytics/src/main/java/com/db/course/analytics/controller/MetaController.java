@@ -38,7 +38,7 @@ public class MetaController {
     public ApiResponse<Map<String, Object>> meta(
             @RequestParam(required = false) String from,
             @RequestParam(required = false) String to) {
-        QueryWindow w = QueryWindow.of(from, to);
+        QueryWindow w = adsQueryService.window(from, to);
 
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("window", Map.of("from", w.from(), "to", w.to(), "days", w.days()));

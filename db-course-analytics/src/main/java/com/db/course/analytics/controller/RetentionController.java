@@ -50,7 +50,7 @@ public class RetentionController {
             @RequestParam(defaultValue = "30") int maxDayN) {
         // 留存看的是"从哪天开始的一批人后来还回来没有"，窗口默认给 90 天：
         // 队列本身要铺开，30 天只够放下一列 d30。
-        QueryWindow w = QueryWindow.of(from, to, 90);
+        QueryWindow w = adsQueryService.window(from, to, 90);
         if (maxDayN < 0 || maxDayN > 365) {
             throw new IllegalArgumentException("maxDayN 要在 0..365 之间，收到 " + maxDayN);
         }

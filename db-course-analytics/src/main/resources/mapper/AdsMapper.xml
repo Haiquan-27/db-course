@@ -33,6 +33,14 @@
         LIMIT 1
     </select>
 
+    <select id="selectEarliestOverviewDt" resultType="java.time.LocalDate">
+        SELECT MIN(dt) FROM ads_overview_daily
+    </select>
+
+    <select id="selectLatestOverviewDt" resultType="java.time.LocalDate">
+        SELECT MAX(dt) FROM ads_overview_daily
+    </select>
+
     <!-- ================= 事件分析 ================= -->
 
     <select id="selectEventDaily" resultType="com.db.course.analytics.model.EventDaily">

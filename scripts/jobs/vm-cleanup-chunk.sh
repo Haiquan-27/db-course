@@ -136,4 +136,20 @@ if [ "$DROP_PARTITIONS" = "1" ] && [ ${#stmts[@]} -gt 0 ]; then
   fi
 fi
 
+# Drop the API's Redis query cache once the chunk is fully in MySQL.
+#
+# The cache is deliberately short-lived (default 300s), but during a backfill the
+# point of a chunk is that it shows up on the page as soon as it lands. Waiting for
+# the TTL means the operator sees "nothing changed" for five minutes after every
+# successful chunk. Only `analytics:*` keys are touched, so the realtime counters
+# written by Flink into the same Redis are left alone.
+if [ "$DRY_RUN" = "0" ] && command -v redis-cli >/dev/null 2>&1; then
+  redis_host="${REDIS_HOST:-127.0.0.1}"
+  redis_port="${REDIS_PORT:-6379}"
+  flushed=$(redis-cli -h "$redis_host" -p "$redis_port" --scan --pattern 'analytics:*' 2>/dev/null \
+    | xargs -r -n 100 redis-cli -h "$redis_host" -p "$redis_port" del 2>/dev/null \
+    | awk '{s+=$1} END {print s+0}') || flushed=0
+  echo "[cleanup] flushed $flushed analytics cache key(s)"
+fi
+
 echo "== cleanup done =="
