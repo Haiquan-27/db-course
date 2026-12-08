@@ -125,9 +125,11 @@ echo "== main: $MAIN_CLASS =="
 echo "== args: ${APP_ARGS[*]} =="
 
 set -x
+# client mode: DatasetToOdsJob reads the manifest/dataset from N1 local /data.
+# cluster mode would place the driver on N2/N3 where /data is not mounted.
 spark-submit \
   --master yarn \
-  --deploy-mode cluster \
+  --deploy-mode client \
   --name "db-course-${STAGE}" \
   --class "$MAIN_CLASS" \
   --conf spark.yarn.submit.waitAppCompletion=true \
