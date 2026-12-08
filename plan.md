@@ -1,9 +1,8 @@
 # VM 3-Host Master 适配计划（本地执行）
 
-> 状态：`vm-3host-master` 实时腿已验收；`feat/chunked-backfill` 的 M0/M1（7 天分块冒烟）已完成，准备推进全量回填前的基础设施加固
-> 当前分支：`vm-3host-master`（`17b8178` + 实时腿收尾提交，仅本地，不推送）
-> 下一分支：`feat/chunked-backfill`（基于 `vm-3host-master`；不再使用 “mode b” 这种内部代号）
-> 数据窗口：数据集全量 365 天（`2025-11-26` .. `2026-11-25`，UTC）；批处理冒烟窗口 `2026-11-23` .. `2026-11-25`
+> 状态：`feat/chunked-backfill` 执行中；365 天全量因 EX_DISK/qcow2 空间限制不可行，计划收缩为 **1-2 个月窗口**（见 0/5）。
+> 当前分支：`feat/chunked-backfill`（本地未推送）
+> 数据窗口：数据集全量 365 天（`2025-11-26` .. `2026-11-25`，UTC）；实际回填窗口调整为 1-2 个月（优先 `2025-11-26` 起 42-60 天，按磁盘情况封顶）；批处理冒烟窗口 `2026-11-23` .. `2026-11-25`
 > 约束：不改 `native-vm-singleton`；不改 `docs/superpowers/**`；不引入 K8s/Helm/NFS/S3 数仓；不推送 origin；本地 sudo 先询问；VM 内 sudo 用 `echo admin | sudo -S -p ''`。
 
 ## 0. 已确认决策
@@ -16,6 +15,7 @@
 - [x] 批处理窗口固定为 `2026-11-23` .. `2026-11-25`；Flink cancel 用 `PATCH /jobs/{jid}?mode=cancel`；Kafka 压缩 GZIP；HDFS authority `hdfs://n1:9000`。
 - [x] HBase 只使用 N1+N3 quorum ZK（`n1,n3`）；N2 standalone ZK 归 Kafka；HBase CF 压缩用 `NONE`；`init-hbase.sh` 用 `exists(name)`。
 - [x] analytics API 与 Redis 同机 N1，`REDIS_HOST=127.0.0.1`；JDK17 + `-Xmx512m`。
+- [x] 2026-12-08：EX_DISK 反复被 VM qcow2（HDFS/YARN/日志落盘）涨满导致 VM 暂停；三台 VM 已压缩缩容（n1 56G->28G，n2 53G->39G，n3 54G->39G，EX_DISK 恢复 40G 可用）。**365 天全量回填暂停，目标窗口收缩为 1-2 个月（42-60 天封顶）**，避免再次打满磁盘。
 
 ## 1. 现状检查结论
 
@@ -164,3 +164,4 @@
 - 2026-12-08：chunk 2（2025-12-03..12-09）成功，DWD 34,788,415 行。为补齐分布口径，暂停 runner，把 `dws-build(user_daily)` 加入 events 分块管道后重启（chunk 1/2 `[skip]`，chunk 3 重跑）。`dws_user_daily` 持久保留；`ads_distribution` 不放进每块，等回填结束后由 `vm-finalize-distribution.sh` 补建缺失 dws（当前检测到 2025-11-26..12-09 共 14 天）并分批重算。`AdsBuildJob` 增加 `--lookback-from`，避免批次首日 30 天窗口被截断。
 - 2026-12-08：chunk 3（2025-12-10..12-16）用新管道跑通：`dataset-to-ods → dwd-build → dws-build → ads-build → ads-to-mysql → cleanup`；`dws_user_daily` 新增 7 个分区，ODS/DWD 仍被清理；overview/event 累计 24 天。chunk 4 继续后台运行。
 - 2026-12-08：VM 重启后恢复服务；发现 analytics 默认 root/root 导致 503（已用 dbcourse 账号重启）。`vm-run-stage.sh` 改为 dataset-to-ods 走 `local[4]`（/data 仅 N1 USB 挂载，YARN executor 在 N2/N3 读不到本地 parquet 是 finalize/events-365d 失败根因）。取消 finalize 独立链路，改为统一 catchup：`events-catchup-20251216` 用 `dataset-to-ods(events) -> dwd-build(event,funnel) -> dws-build(user_daily) -> ads-build(overview,event,funnel) -> ads-to-mysql` 重跑 11-26..12-16 三块，补齐缺失 dws + funnel；完成后自动续跑 `events-365d`（chunk 4+）。distribution/retention/leaderboard/click_grid 留待回填末尾统一算；订单链路 M2 单独做。
+- 2026-12-08：`events-365d` 实际推进到 6 块成功（`2025-11-26..2026-01-06`，共 42 天），第 7 块 `2026-01-07..2026-01-13` running 时 EX_DISK 再次满导致 n1/n3 暂停、runner 中断。已将 n1/n2/n3 qcow2 压缩缩容（`qemu-img convert -c`）并清理 `~/Work` 中转文件；EX_DISK 恢复 40G 可用。VM 已重新启动，当前仅 MySQL 已拉起用于查 checkpoint。因磁盘无法支撑 365 天，后续回填窗口封顶 1-2 个月（以 60 天/`2025-11-26..2026-01-24` 为上限候选，按实际空间再收缩）；不再继续跑 365 天。
