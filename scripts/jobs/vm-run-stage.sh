@@ -124,15 +124,22 @@ echo "== jar: $JAR =="
 echo "== main: $MAIN_CLASS =="
 echo "== args: ${APP_ARGS[*]} =="
 
+# dataset-to-ods reads raw parquet from N1-local /data (USB disk, not on N2/N3).
+# Running it on YARN distributes tasks to N2/N3 executors that cannot see /data.
+# Other stages read/write HDFS/Hive and keep using YARN.
+MASTER="yarn"
+DEPLOY_MODE_ARGS=(--deploy-mode client)
+if [ "$STAGE" = "dataset-to-ods" ]; then
+  MASTER="local[4]"
+  DEPLOY_MODE_ARGS=()
+fi
+
 set -x
-# client mode: DatasetToOdsJob reads the manifest/dataset from N1 local /data.
-# cluster mode would place the driver on N2/N3 where /data is not mounted.
 spark-submit \
-  --master yarn \
-  --deploy-mode client \
+  --master "$MASTER" \
+  "${DEPLOY_MODE_ARGS[@]}" \
   --name "db-course-${STAGE}" \
   --class "$MAIN_CLASS" \
-  --conf spark.yarn.submit.waitAppCompletion=true \
   --conf spark.sql.sources.partitionOverwriteMode=dynamic \
   --conf spark.sql.hive.convertMetastoreOrc=true \
   "${SPARK_EXTRA[@]}" \

@@ -99,8 +99,8 @@ run_catchup_range() {
   log "== dws catch-up $s .. $e =="
   local -a cmd=(bash "$HERE/vm-run-chunked.sh" --start "$s" --end "$e" --days 7
     --job-name "${JOB_NAME}-dws"
-    --stages 'dataset-to-ods|--tables events;dwd-build|--tables event;dws-build|--tables user_daily'
-    --cleanup-tables 'ods.events,dwd.dwd_event')
+    --stages 'dataset-to-ods|--tables events;dwd-build|--tables event,funnel;dws-build|--tables user_daily;ads-build|--tables overview,event,funnel;ads-to-mysql|'
+    --cleanup-tables 'ods.events,dwd.dwd_event,dwd.dwd_funnel_step')
   [ "$DRY_RUN" = "1" ] && cmd+=(--dry-run)
   "${cmd[@]}"
 }

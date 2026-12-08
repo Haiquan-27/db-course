@@ -126,6 +126,7 @@
   - [x] events 分块管道从第 3 块起加入 `dws-build(user_daily)`，`dws_user_daily` 按 dt 持久保留；cleanup 仍只删 ODS/DWD。
   - [x] `AdsBuildJob` 新增 `--lookback-from`：分布表分批判量时，30 天窗口可以回溯到本批起点之前。
   - [x] 新增 `scripts/jobs/vm-finalize-distribution.sh`：回填结束后补建缺失的 `dws_user_daily`，再按 7 天批次重算 `ads_distribution` 并写入 MySQL。
+  - [x] events 分块管道补入 `funnel`（dwd-build event,funnel + ads-build overview,event,funnel），cleanup 含 `dwd.dwd_funnel_step`；`dataset-to-ods` 改为本机 local 执行避免 N2/N3 读不到 `/data`。
 - [ ] **M3 — 最终快照**
   - `dws_user_profile`/`dws_user_retention` 改为从 `dws_user_daily` 全量重算（删除 DWD 前必须完成）。
   - 最后跑 `ads-build(retention,meta)`；`ads_leaderboard` week/month 从日粒度聚合统一算。
@@ -162,3 +163,4 @@
 - 2026-12-08：修复“前端只看到 3 天”。根因是 API 默认窗口按服务器“昨天往前 30 天”，只覆盖 2026-11-23..25，M1 的 2025-11-26..12-02 落在窗口外。改为默认 `[MIN(dt), MAX(dt)]`，`/api/analytics/overview` 默认返回 10 天（7 天 M1 + 3 天冒烟）；`vm-cleanup-chunk.sh` 增加 `analytics:*` 缓存失效。365 天回填仍在后台运行（chunk 2 `2025-12-03..12-09`）。
 - 2026-12-08：chunk 2（2025-12-03..12-09）成功，DWD 34,788,415 行。为补齐分布口径，暂停 runner，把 `dws-build(user_daily)` 加入 events 分块管道后重启（chunk 1/2 `[skip]`，chunk 3 重跑）。`dws_user_daily` 持久保留；`ads_distribution` 不放进每块，等回填结束后由 `vm-finalize-distribution.sh` 补建缺失 dws（当前检测到 2025-11-26..12-09 共 14 天）并分批重算。`AdsBuildJob` 增加 `--lookback-from`，避免批次首日 30 天窗口被截断。
 - 2026-12-08：chunk 3（2025-12-10..12-16）用新管道跑通：`dataset-to-ods → dwd-build → dws-build → ads-build → ads-to-mysql → cleanup`；`dws_user_daily` 新增 7 个分区，ODS/DWD 仍被清理；overview/event 累计 24 天。chunk 4 继续后台运行。
+- 2026-12-08：VM 重启后恢复服务；发现 analytics 默认 root/root 导致 503（已用 dbcourse 账号重启）。`vm-run-stage.sh` 改为 dataset-to-ods 走 `local[4]`（/data 仅 N1 USB 挂载，YARN executor 在 N2/N3 读不到本地 parquet 是 finalize/events-365d 失败根因）。取消 finalize 独立链路，改为统一 catchup：`events-catchup-20251216` 用 `dataset-to-ods(events) -> dwd-build(event,funnel) -> dws-build(user_daily) -> ads-build(overview,event,funnel) -> ads-to-mysql` 重跑 11-26..12-16 三块，补齐缺失 dws + funnel；完成后自动续跑 `events-365d`（chunk 4+）。distribution/retention/leaderboard/click_grid 留待回填末尾统一算；订单链路 M2 单独做。

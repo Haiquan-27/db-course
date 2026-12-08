@@ -99,8 +99,8 @@ END="$(date -u -d "$END" +%F)" || die "bad --end"
 
 case "$PIPELINE" in
   events)
-    [ -n "$STAGES_SPEC" ] || STAGES_SPEC='dataset-to-ods|--tables events;dwd-build|--tables event;dws-build|--tables user_daily;ads-build|--tables overview,event;ads-to-mysql|'
-    [ -n "$CLEANUP_TABLES" ] || CLEANUP_TABLES='ods.events,dwd.dwd_event'
+    [ -n "$STAGES_SPEC" ] || STAGES_SPEC='dataset-to-ods|--tables events;dwd-build|--tables event,funnel;dws-build|--tables user_daily;ads-build|--tables overview,event,funnel;ads-to-mysql|'
+    [ -n "$CLEANUP_TABLES" ] || CLEANUP_TABLES='ods.events,dwd.dwd_event,dwd.dwd_funnel_step'
     ;;
   full)
     [ -n "$STAGES_SPEC" ] || STAGES_SPEC='dataset-to-ods|--tables users,restaurants,menu_items,orders,order_items,reviews,ad_impressions,ad_clicks,events;id-map|;dim-to-hbase|;dwd-build|;dws-build|;ads-build|;ads-to-mysql|'
