@@ -130,10 +130,11 @@ echo "== args: ${APP_ARGS[*]} =="
 MASTER="yarn"
 DEPLOY_MODE_ARGS=(--deploy-mode client)
 if [ "$STAGE" = "dataset-to-ods" ]; then
-  MASTER="local[4]"
+  MASTER="local[2]"
   DEPLOY_MODE_ARGS=()
   mkdir -p /data/spark-tmp
   SPARK_EXTRA+=(--conf "spark.local.dir=/data/spark-tmp")
+  SPARK_EXTRA+=(--driver-memory 2g)
 fi
 
 set -x

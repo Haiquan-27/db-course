@@ -99,8 +99,19 @@ END="$(date -u -d "$END" +%F)" || die "bad --end"
 
 case "$PIPELINE" in
   events)
-    [ -n "$STAGES_SPEC" ] || STAGES_SPEC='dataset-to-ods|--tables events;dwd-build|--tables event,funnel;dws-build|--tables user_daily;ads-build|--tables overview,event,funnel;ads-to-mysql|'
-    [ -n "$CLEANUP_TABLES" ] || CLEANUP_TABLES='ods.events,dwd.dwd_event,dwd.dwd_funnel_step'
+    # ad_clicks+ad_event+click_grid added so heatmap can be backfilled incrementally.
+    # ad_impressions is intentionally omitted from ingest (very large); buildAdEvent
+    # will read existing/missing impressions range as-is.
+    [ -n "$STAGES_SPEC" ] || STAGES_SPEC='dataset-to-ods|--tables events,ad_clicks;dwd-build|--tables event,funnel,ad_event;dws-build|--tables user_daily;ads-build|--tables overview,event,funnel,click_grid;ads-to-mysql|'
+    [ -n "$CLEANUP_TABLES" ] || CLEANUP_TABLES='ods.events,ods.ad_clicks,dwd.dwd_event,dwd.dwd_funnel_step,dwd.dwd_ad_event'
+    ;;
+  orders)
+    # Incremental order-chain backfill (M2). Rebuilds DWD order facts and
+    # refreshes overview+funnel ADS for the chunk. dwd_event is NOT rebuilt here
+    # (events pipeline owns it); funnel rebuild needs dwd_event for steps 1-3, so
+    # use this on chunks where dwd_event still exists, or after an event rebuild.
+    [ -n "$STAGES_SPEC" ] || STAGES_SPEC='dataset-to-ods|--tables orders,order_items,reviews;dwd-build|--tables order,order_item,review,funnel;ads-build|--tables overview,funnel;ads-to-mysql|'
+    [ -n "$CLEANUP_TABLES" ] || CLEANUP_TABLES='ods.orders,ods.order_items,ods.reviews,dwd.dwd_order,dwd.dwd_order_item,dwd.dwd_review,dwd.dwd_funnel_step'
     ;;
   full)
     [ -n "$STAGES_SPEC" ] || STAGES_SPEC='dataset-to-ods|--tables users,restaurants,menu_items,orders,order_items,reviews,ad_impressions,ad_clicks,events;id-map|;dim-to-hbase|;dwd-build|;dws-build|;ads-build|;ads-to-mysql|'
