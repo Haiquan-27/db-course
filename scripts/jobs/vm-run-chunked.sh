@@ -191,7 +191,8 @@ run_chunk_pipeline() {
 
 count_chunk_rows() {
   local s="$1" e="$2" out
-  out="$("$SPARK_HOME/bin/spark-sql" \
+  # This is best-effort metadata only; never block the pipeline on it.
+  out="$(timeout 60 "$SPARK_HOME/bin/spark-sql" \
     --conf spark.hadoop.fs.defaultFS="$HDFS_URI" \
     --conf spark.sql.warehouse.dir="$WAREHOUSE_ROOT" \
     --conf spark.hadoop.hive.metastore.uris="$HIVE_METASTORE_URI" \
